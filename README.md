@@ -16,7 +16,9 @@ end-of-day for history) and is never presented as real-time.
 | 4a | Stock classification from NSE's own lists (sector, size category, dated history); breadth of the stored universe; market regime (trend, breadth, VIX, size leadership); sector strength and rotation for NSE sector and thematic indices and computed equal-weight sector composites; daily analytics job → [docs/REGIME_SECTORS.md](docs/REGIME_SECTORS.md) | Done |
 | 4b | Composite score out of 100 per horizon (swing, positional, investment) from eight rule-based components, with a separate risk score and hard filters that a high score cannot override; stored daily for every recently traded stock → [docs/SCORING.md](docs/SCORING.md) | Done |
 | 5 | Signals per horizon (strong buy to avoid, or insufficient data) with entry zone, stop, two targets, risk/reward, invalidation and an explanation that separates facts, calculations, assumptions and opinion; market, sector, trend and risk caps; position sizing (fixed fractional, ATR) and portfolio limits; an audit log of every change of call → [docs/SIGNALS.md](docs/SIGNALS.md) | Done |
-| 6–9 | Backtesting and validation, web app, portfolio and alerts, hardening | Planned |
+| 6a | Backtesting of the signal rules over stored history with no look-ahead: conservative fill rules on daily bars, NSE delivery charges and slippage, win rate and expectancy with intervals, calibration of confidence, quarterly folds, a portfolio with fixed-fractional sizing against Nifty 50; runs on GitHub and is stored per run, with its biases → [docs/BACKTEST.md](docs/BACKTEST.md) | Done; the rules remain unvalidated (about a year of index history) |
+| 6b | Longer index history, survivorship correction, forward (paper) performance from the signal log | Planned |
+| 7–9 | Web app, portfolio and alerts, hardening | Planned |
 
 ## Layout
 
@@ -24,8 +26,8 @@ end-of-day for history) and is never presented as real-time.
 packages/core    domain schemas (zod), IST time, freshness, INR formatting
 packages/data    MCP client, NSE bhavcopy + live providers, NSE classification files, StockScans parsers, data-quality checks
 packages/db      Postgres schema (Drizzle), migrations, idempotent repositories, lineage, analytics tables
-packages/quant   indicators, price action, chart patterns, fundamentals, regime and sectors, scoring, signals, risk: pure functions, no I/O
-apps/ingest      ingestion and analytics CLI / scheduled jobs
+packages/quant   indicators, price action, chart patterns, fundamentals, regime and sectors, scoring, signals, risk, backtest: pure functions, no I/O
+apps/ingest      ingestion, analytics and backtest CLI / scheduled jobs
 ```
 
 ## Develop

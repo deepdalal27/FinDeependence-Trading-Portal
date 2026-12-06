@@ -11,6 +11,8 @@
  *   pnpm ingest analytics [--full]                # breadth, market regime and sector strength from stored data
  *   pnpm ingest daily                             # scheduled update and resumable backfill (see below)
  *   pnpm ingest quality                           # recent runs and data-quality issues found so far
+ *   pnpm ingest backtest --horizon SWING [--from D] [--to D] [--every N] [--symbols A,B] [--out trades.json]
+ *                                                 # signal rules over stored history (Phase 6)
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
@@ -28,7 +30,9 @@ import { addMonths } from "@fd/core";
 import { createNseCallers, NseHistoricalProvider, NseLiveProvider } from "@fd/data";
 import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, schema, summarizeIssues } from "@fd/db";
 import { desc } from "drizzle-orm";
+import { writeFileSync } from "node:fs";
 import { runAnalytics, summarizeSignals } from "./analytics.js";
+import { runBacktest } from "./backtest.js";
 import { DEFAULT_INDICES } from "./indices.js";
 import { ingestBreadth, ingestClassification, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
 
@@ -44,6 +48,11 @@ const { positionals, values } = parseArgs({
     "max-minutes": { type: "string" },
     "max-db-mb": { type: "string" },
     full: { type: "boolean", default: false },
+    horizon: { type: "string", default: "SWING" },
+    from: { type: "string" },
+    to: { type: "string" },
+    every: { type: "string" },
+    out: { type: "string" },
   },
 });
 
@@ -149,6 +158,18 @@ async function main() {
         }
         log(`daily: done; database ${await sizeMb()} MB`);
         if (failed.length) throw new Error(`daily: ${failed.length} step(s) failed: ${failed.join(", ")}`);
+        break;
+      }
+      case "backtest": {
+        const horizon = (values.horizon ?? "SWING").toUpperCase();
+        if (horizon !== "SWING" && horizon !== "POSITIONAL") throw new Error("backtest --horizon is SWING or POSITIONAL (investment needs fundamentals)");
+        const isDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+        const { summary, trades, ...stats } = await runBacktest(deps, {
+          horizon, from: isDate(values.from), to: isDate(values.to), every: positiveArg(values.every),
+          symbols: values.symbols?.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean), code: process.env.GITHUB_SHA ?? null,
+        });
+        if (values.out) writeFileSync(values.out, JSON.stringify({ summary, trades }));
+        console.log(JSON.stringify({ ...stats, summary }, null, 2));
         break;
       }
       case "quality": {

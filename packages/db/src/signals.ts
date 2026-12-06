@@ -5,7 +5,7 @@ import type { IsoDate } from "@fd/core";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import { excluded } from "./repo.js";
-import { signalLog, signals } from "./schema.js";
+import { backtestRuns, signalLog, signals } from "./schema.js";
 
 const BATCH = 500;
 
@@ -139,4 +139,24 @@ export async function readSignalLog(db: Db, by: { symbol: string; horizon?: stri
       ? and(eq(signalLog.symbol, by.symbol), eq(signalLog.horizon, by.horizon))
       : eq(signalLog.symbol, by.symbol);
   return db.select().from(signalLog).where(where).orderBy(desc(signalLog.date), desc(signalLog.id), asc(signalLog.horizon));
+}
+
+export interface BacktestRunRow {
+  horizon: string;
+  fromDate: IsoDate;
+  toDate: IsoDate;
+  code: string | null;
+  params: unknown;
+  summary: unknown;
+}
+
+/** Stores a backtest's settings and summary; returns its id. */
+export async function insertBacktestRun(db: Db, row: BacktestRunRow, runId: string | null): Promise<number> {
+  const [r] = await db.insert(backtestRuns).values({ ...row, runId }).returning({ id: backtestRuns.id });
+  return r!.id;
+}
+
+/** Recent backtests, newest first. */
+export async function readBacktestRuns(db: Db, limit = 20) {
+  return db.select().from(backtestRuns).orderBy(desc(backtestRuns.createdAt), desc(backtestRuns.id)).limit(limit);
 }

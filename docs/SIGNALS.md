@@ -68,7 +68,7 @@ counts (see [PATTERNS.md](PATTERNS.md)).
   (target 1 × the risk), otherwise that measured move; the second is the next level at least half a risk beyond the
   first within the second measured move, otherwise that move.
 - **Risk/reward** is each target's distance from the planned entry divided by the distance to the stop. It leaves
-  out brokerage, taxes and slippage (Phase 6 adds them to backtests).
+  out brokerage, taxes and slippage (backtests include them: [BACKTEST.md](BACKTEST.md)).
 - **Gap risk.** The largest opening gap down of the last year, and whether one like it would open below the stop:
   on such a day a stop cannot cap the loss.
 - **Time stop.** An entry that has not reached the first target within the horizon's session count is reviewed.
@@ -176,7 +176,8 @@ about 25 MB of signals and 20 MB of scores, rewritten each run; the log grows on
 
 ## Known limits
 
-- **Unvalidated.** Thresholds, caps and plan parameters are hypotheses until Phase 6; confidence is not calibrated.
+- **Unvalidated.** Thresholds, caps and plan parameters are hypotheses; [BACKTEST.md](BACKTEST.md) measures them
+  over the stored history, which is too short to validate them. Confidence is not calibrated.
 - **No fundamentals in the automated pipeline yet,** so every investment-horizon call is INSUFFICIENT DATA, and
   positional calls rest on technical evidence (with their coverage stated).
 - **No smoothing between sessions.** A composite sitting on a band boundary can change call on consecutive days;
@@ -184,5 +185,5 @@ about 25 MB of signals and 20 MB of scores, rewritten each run; the log grows on
   notification for it.
 - **End of day only.** Stops and breakouts are judged on daily closes; nothing is monitored during the session.
 - **Long only;** SELL and REDUCE are for holders.
-- **Costs** (brokerage, statutory charges, slippage) are not in the risk/reward; Phase 6 includes them.
+- **Costs** (brokerage, statutory charges, slippage) are not in the risk/reward; backtests include them.
 - **No announcement feed:** corporate events are not checked (the score's ADVERSE_EVENTS filter says so).

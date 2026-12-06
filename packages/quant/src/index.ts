@@ -13,3 +13,4 @@ export * from "./regime/index.js";
 export * from "./scoring/index.js";
 export * from "./signals/index.js";
 export * from "./risk/index.js";
+export * from "./backtest/index.js";

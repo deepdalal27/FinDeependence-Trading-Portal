@@ -1,0 +1,27 @@
+{
+  "name": "findeependence-trading-portal",
+  "private": true,
+  "version": "0.1.0",
+  "description": "FinDeependence — Indian equity market intelligence and quantitative research platform (read-only / paper trading).",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22" },
+  "type": "module",
+  "scripts": {
+    "typecheck": "pnpm -r --parallel run typecheck",
+    "build": "pnpm -r run build",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:live": "LIVE_MCP_TESTS=1 vitest run --project live",
+    "ingest": "pnpm --filter @fd/ingest run cli",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^22.19.0",
+    "eslint": "^9.39.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "^4.0.0"
+  }
+}

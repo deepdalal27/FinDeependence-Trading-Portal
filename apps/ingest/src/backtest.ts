@@ -174,7 +174,9 @@ export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise
         const before = prev.get(score.symbol);
         prev.set(score.symbol, sig.recommendation);
         // A new buy: the call becomes a buy (the first session only sets the starting calls).
-        if (s === 0 || !BUYS.has(sig.recommendation) || (before && BUYS.has(before)) || !sig.plan || sig.plan.entryType === "HOLDING") continue;
+        if (s === 0 || !BUYS.has(sig.recommendation) || (before && BUYS.has(before))) continue;
+        const p = sig.plan;
+        if (!p || p.entryType === "HOLDING") continue;
         stats.newBuys = (stats.newBuys ?? 0) + 1;
         if ((liveUntil.get(score.symbol) ?? "") >= d) {
           skippedLive++;
@@ -182,7 +184,6 @@ export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise
         }
         const bars = barsOf.get(score.symbol)!;
         const after = bars.slice(idxOf.get(score.symbol)! + 1);
-        const p = sig.plan;
         const result = simulateTrade({ entryType: p.entryType, entryLow: p.entryLow, entryHigh: p.entryHigh, stop: p.stop, target1: p.target1, target2: p.target2 }, after, rules);
         const window = p.entryType === "BREAKOUT" ? rules.breakoutWindow + 1 : rules.fillWindow;
         liveUntil.set(score.symbol, result.status === "NO_ENTRY" ? (after[Math.min(after.length, window) - 1]?.date ?? d) : result.exits.at(-1)!.date);
@@ -228,7 +229,7 @@ export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise
   return { ...stats, summary, trades };
 }
 
-type Closed = BacktestTrade & { result: Extract<SimResult, { status: "CLOSED" }> };
+type Closed = BacktestTrade & { result: Exclude<SimResult, { status: "NO_ENTRY" }> & { status: "CLOSED" } };
 
 function summarize(
   trades: readonly BacktestTrade[],

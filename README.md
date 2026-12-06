@@ -12,7 +12,8 @@ end-of-day for history) and is never presented as real-time.
 | 2 | Data foundation: schemas, NSE providers, validation, corporate actions, storage, ingestion → [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) | Done; daily loads run on GitHub Actions into Neon (free) |
 | 3a | Indicator engine: trend, momentum, volume, volatility, verified against TA-Lib and StockScans → [docs/INDICATORS.md](docs/INDICATORS.md) | Done |
 | 3b | Price action (gaps, 52-week range, structure, support/resistance, breakouts, consolidation, weekly/monthly bars) and chart patterns with objective rules → [docs/PATTERNS.md](docs/PATTERNS.md) | Done |
-| 3c–9 | Fundamentals, regime and scoring, signals, backtesting, web app, portfolio, alerts, hardening | Planned |
+| 3c | Fundamentals: StockScans statements, ratios, shareholding and peers; growth, returns, health, lender and ownership metrics; valuation and DCF; red flags; point-in-time with no look-ahead → [docs/FUNDAMENTALS.md](docs/FUNDAMENTALS.md) | Done |
+| 4–9 | Regime and scoring, signals, backtesting, web app, portfolio, alerts, hardening | Planned |
 
 ## Layout
 
@@ -20,7 +21,7 @@ end-of-day for history) and is never presented as real-time.
 packages/core    domain schemas (zod), IST time, freshness, INR formatting
 packages/data    MCP client, NSE bhavcopy + live providers, StockScans parsers, data-quality checks
 packages/db      Postgres schema (Drizzle), migrations, idempotent repositories, lineage
-packages/quant   indicators, price action and chart patterns: pure functions, no I/O
+packages/quant   indicators, price action, chart patterns, fundamentals: pure functions, no I/O
 apps/ingest      ingestion CLI / scheduled jobs
 ```
 

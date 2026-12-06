@@ -1,6 +1,6 @@
 import type { CorporateAction, DailyBar } from "@fd/core";
 import { describe, expect, it } from "vitest";
-import { adjustForCorporateActions, parseCorporateActionFactor } from "./corporate-actions.js";
+import { adjustForCorporateActions, adjustPriceBars, isPriceScalingAction, parseCorporateActionFactor } from "./corporate-actions.js";
 
 const prov = { source: "NSE_BHAVCOPY_MCP" as const, tool: "t", retrievedAt: "2026-12-06T00:00:00.000Z", exchangeTimestamp: null, ingestionRunId: null };
 const bar = (date: string, close: number, volume = 1000): DailyBar => ({
@@ -41,5 +41,16 @@ describe("adjustForCorporateActions", () => {
     const adj = adjustForCorporateActions([bar("2025-08-25", 1964.1), bar("2025-08-26", 973.4)], [ca("2025-08-26", "BONUS", 0.5)]);
     expect(adj[0]!.close).toBeCloseTo(982.05, 6);
     expect(adj[1]!.close).toBe(973.4);
+  });
+});
+
+describe("adjustPriceBars (lean bars)", () => {
+  it("matches adjustForCorporateActions on prices, volume and factor, whatever order the actions come in", () => {
+    const bars = [bar("2024-01-01", 400), bar("2024-03-01", 210), bar("2024-06-01", 200), bar("2024-09-01", 101), bar("2025-01-01", 100)];
+    const actions = [ca("2024-09-01", "BONUS", 0.5), ca("2024-03-01", "SPLIT", 0.5), ca("2024-07-01", "DIVIDEND", 1)];
+    const full = adjustForCorporateActions(bars, actions);
+    const lean = adjustPriceBars(bars.map(({ date, open, high, low, close, volume }) => ({ date, open, high, low, close, volume })), actions.filter(isPriceScalingAction));
+    expect(lean.map((b) => [b.date, b.close, b.volume, b.adjFactor])).toEqual(full.map((b) => [b.date, b.close, b.volume, b.adjFactor]));
+    expect(lean.map((b) => b.adjFactor)).toEqual([0.25, 0.5, 0.5, 1, 1]);
   });
 });

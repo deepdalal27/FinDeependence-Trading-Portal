@@ -4,9 +4,10 @@
  * data-quality issue and skipped, never guessed. SENSEX is a BSE index: not available from NSE's servers.
  *
  * `kind` drives later analytics: "broad" for the market regime, "cap" for size-segment strength,
- * "sector" for sector rotation, "volatility" for risk context.
+ * "sector" for sector rotation, "thematic" for themes ranked separately (NSE's own live feed groups these as
+ * thematic), "volatility" for risk context.
  */
-export type IndexKind = "broad" | "cap" | "sector" | "volatility";
+export type IndexKind = "broad" | "cap" | "sector" | "thematic" | "volatility";
 
 export const BENCHMARK_INDEX = "Nifty 50";
 
@@ -32,7 +33,7 @@ export const TRACKED_INDICES: ReadonlyArray<{ name: string; kind: IndexKind }> =
   { name: "Nifty Financial Services", kind: "sector" },
   { name: "Nifty NBFC", kind: "sector" },
   { name: "Nifty Insurance", kind: "sector" },
-  { name: "Nifty Capital Markets", kind: "sector" },
+  { name: "Nifty Capital Markets", kind: "thematic" },
   { name: "Nifty IT", kind: "sector" },
   { name: "Nifty Auto", kind: "sector" },
   { name: "Nifty FMCG", kind: "sector" },
@@ -41,26 +42,26 @@ export const TRACKED_INDICES: ReadonlyArray<{ name: string; kind: IndexKind }> =
   { name: "Nifty Hospitals", kind: "sector" },
   { name: "Nifty Metal", kind: "sector" },
   { name: "Nifty Realty", kind: "sector" },
-  { name: "Nifty Energy", kind: "sector" },
+  { name: "Nifty Energy", kind: "thematic" },
   { name: "Nifty Oil & Gas", kind: "sector" },
   { name: "Nifty Power", kind: "sector" },
   { name: "Nifty Media", kind: "sector" },
   { name: "Nifty Consumer Durables", kind: "sector" },
-  { name: "Nifty India Consumption", kind: "sector" },
-  { name: "Nifty Infrastructure", kind: "sector" },
+  { name: "Nifty India Consumption", kind: "thematic" },
+  { name: "Nifty Infrastructure", kind: "thematic" },
   { name: "Nifty Construction", kind: "sector" },
   { name: "Nifty Cement", kind: "sector" },
   { name: "Nifty Capital Goods", kind: "sector" },
   { name: "Nifty Chemicals", kind: "sector" },
-  { name: "Nifty Commodities", kind: "sector" },
+  { name: "Nifty Commodities", kind: "thematic" },
   { name: "Nifty Telecommunications", kind: "sector" },
   { name: "Nifty Retail", kind: "sector" },
-  { name: "Nifty India Defence", kind: "sector" },
-  { name: "Nifty India Manufacturing", kind: "sector" },
-  { name: "Nifty Services Sector", kind: "sector" },
-  { name: "Nifty MNC", kind: "sector" },
-  { name: "Nifty CPSE", kind: "sector" },
-  { name: "Nifty PSE", kind: "sector" },
+  { name: "Nifty India Defence", kind: "thematic" },
+  { name: "Nifty India Manufacturing", kind: "thematic" },
+  { name: "Nifty Services Sector", kind: "thematic" },
+  { name: "Nifty MNC", kind: "thematic" },
+  { name: "Nifty CPSE", kind: "thematic" },
+  { name: "Nifty PSE", kind: "thematic" },
   { name: "India VIX", kind: "volatility" },
 ];
 

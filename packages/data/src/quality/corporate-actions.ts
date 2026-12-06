@@ -74,3 +74,26 @@ export function adjustForCorporateActions(bars: readonly DailyBar[], actions: re
 export function actionsOn(actions: readonly CorporateAction[], date: IsoDate): CorporateAction[] {
   return actions.filter((a) => a.exDate === date);
 }
+
+/**
+ * The same split/bonus adjustment for any bar shape carrying OHLC and volume (used by analytics, which reads lean
+ * bars). `actions` must already be the price-scaling ones (split and bonus with a factor other than 1).
+ */
+export function adjustPriceBars<T extends { date: IsoDate; open: number; high: number; low: number; close: number; volume: number }>(
+  bars: readonly T[],
+  actions: ReadonlyArray<{ exDate: IsoDate; adjustmentFactor: number }>,
+): Array<T & { adjFactor: number }> {
+  const byDateDesc = [...actions].sort((a, b) => compareDates(b.exDate, a.exDate));
+  const out = new Array<T & { adjFactor: number }>(bars.length);
+  let f = 1;
+  let k = 0;
+  for (let i = bars.length - 1; i >= 0; i--) {
+    const bar = bars[i]!;
+    // every action whose ex-date is after this bar applies to it
+    while (k < byDateDesc.length && compareDates(bar.date, byDateDesc[k]!.exDate) < 0) f *= byDateDesc[k++]!.adjustmentFactor;
+    out[i] = f === 1
+      ? { ...bar, adjFactor: 1 }
+      : { ...bar, open: bar.open * f, high: bar.high * f, low: bar.low * f, close: bar.close * f, volume: Math.round(bar.volume / f), adjFactor: f };
+  }
+  return out;
+}

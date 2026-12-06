@@ -14,6 +14,7 @@ export const DataSource = z.enum([
   "NSE_BHAVCOPY_MCP", // NSE public MCP: end-of-day bhavcopy history
   "NSE_LIVE_MCP", // NSE public MCP: delayed live snapshot (1–3 min)
   "STOCKSCANS_MCP", // StockScans MCP (fundamentals, classifications)
+  "NSE_PUBLIC_FILES", // CSV files NSE publishes for download: index constituent lists (NSE Indices) and the equity list
   "DERIVED", // computed in this application from the sources above
 ]);
 export type DataSource = z.infer<typeof DataSource>;
@@ -145,7 +146,7 @@ export type MarketBreadth = z.infer<typeof MarketBreadth>;
 
 export const QualitySeverity = z.enum(["INFO", "WARNING", "ERROR"]);
 export const DataQualityIssue = z.object({
-  entity: z.enum(["DAILY_BAR", "INDEX_BAR", "CORPORATE_ACTION", "LIVE_QUOTE", "FUNDAMENTAL", "INGESTION"]),
+  entity: z.enum(["DAILY_BAR", "INDEX_BAR", "CORPORATE_ACTION", "LIVE_QUOTE", "FUNDAMENTAL", "INGESTION", "CLASSIFICATION", "ANALYTICS"]),
   key: z.string(),
   date: isoDate.nullable(),
   code: z.string(),

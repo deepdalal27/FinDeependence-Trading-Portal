@@ -103,18 +103,26 @@ export class NseHistoricalProvider {
   /**
    * Daily bars for [from, to], fetched newest-first in 3-month chunks chained through `next_end_date`.
    * An empty chunk (e.g. a suspension) does not end the walk; the walk ends once it passes `from`.
+   *
+   * The server answers "Symbol not found" for any range before a symbol's first session under its current name
+   * (a listing or a rename inside the window), even when it holds later history. So after a chunk has been read,
+   * that answer ends the walk with the history there is. On the first chunk it means the server does not know
+   * the symbol, and it throws, unless the caller already holds bars for the symbol (`listed`): then the whole
+   * range is before its history and the result is empty.
    */
-  async getDailyBars(symbol: string, from: IsoDate, to: IsoDate): Promise<DailyBar[]> {
+  async getDailyBars(symbol: string, from: IsoDate, to: IsoDate, opts: { listed?: boolean } = {}): Promise<DailyBar[]> {
     const out = new Map<string, DailyBar>();
     let end: IsoDate = to;
     const maxChunks = Math.ceil(monthsBetween(from, to) / STOCK_CHUNK_MONTHS) + 2;
     for (let i = 0; i < maxChunks && compareDates(end, from) >= 0; i++) {
-      const res = await this.caller.callTool("get_stock_history", {
-        symbol,
-        months: STOCK_CHUNK_MONTHS,
-        endDate: end,
-      });
-      const raw = parseToolJson("get_stock_history", res, RawStockHistory);
+      let raw: z.infer<typeof RawStockHistory>;
+      try {
+        const res = await this.caller.callTool("get_stock_history", { symbol, months: STOCK_CHUNK_MONTHS, endDate: end });
+        raw = parseToolJson("get_stock_history", res, RawStockHistory);
+      } catch (err) {
+        if (isUnknownSymbolError(err) && (i > 0 || opts.listed)) break; // walked back past the start of its history
+        throw err;
+      }
       const prov = this.prov("get_stock_history");
       for (const b of raw.data) {
         if (compareDates(b.date, from) < 0 || compareDates(b.date, to) > 0) continue;

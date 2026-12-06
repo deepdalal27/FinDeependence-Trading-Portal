@@ -39,6 +39,31 @@ describe("NseHistoricalProvider.getDailyBars", () => {
     expect(caller.calls.map((c) => c.args.endDate)).toEqual(["2025-11-30", "2025-08-29"]);
   });
 
+  it("ends the walk where a listing or rename inside the window starts the symbol's history", async () => {
+    // The server answers "Symbol not found" for ranges before a symbol's first session: seen for ADANIENSOL
+    // (renamed in 2023) and AGARWALEYE (listed February 2025), which both have later history.
+    const caller = new FakeToolCaller("nse-bhavcopy", {
+      get_stock_history: (a) => (a.endDate === "2026-12-04" ? fx.reliance_recent : { error: "Symbol not found: RELIANCE", hint: "Use search_symbols tool to find valid symbols" }),
+    });
+    const bars = await new NseHistoricalProvider(caller, { now }).getDailyBars("RELIANCE", "2021-12-06", "2026-12-04");
+    expect(bars.map((b) => b.date)).toEqual(["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]);
+    expect(caller.calls).toHaveLength(2);
+  });
+
+  it("a range wholly before a known symbol's history is empty; for an unknown symbol it throws", async () => {
+    const caller = new FakeToolCaller("nse-bhavcopy", { get_stock_history: () => ({ error: "Symbol not found: NEWCO" }) });
+    const p = new NseHistoricalProvider(caller, { now });
+    await expect(p.getDailyBars("NEWCO", "2021-12-06", "2024-12-05", { listed: true })).resolves.toEqual([]);
+    await expect(p.getDailyBars("NEWCO", "2021-12-06", "2024-12-05")).rejects.toBeInstanceOf(ProviderResponseError);
+  });
+
+  it("other errors on an older chunk still throw", async () => {
+    const caller = new FakeToolCaller("nse-bhavcopy", {
+      get_stock_history: (a) => (a.endDate === "2026-12-04" ? fx.reliance_recent : { error: "upstream timeout" }),
+    });
+    await expect(new NseHistoricalProvider(caller, { now }).getDailyBars("RELIANCE", "2026-01-01", "2026-12-04")).rejects.toThrow(/timeout/);
+  });
+
   it("throws on a server error body instead of returning an empty series", async () => {
     const caller = new FakeToolCaller("nse-bhavcopy", { get_stock_history: () => ({ error: "Symbol not found" }) });
     await expect(new NseHistoricalProvider(caller).getDailyBars("NOPE", "2026-01-01", "2026-02-01")).rejects.toBeInstanceOf(

@@ -200,8 +200,18 @@ export async function ingestStockHistory(deps: JobDeps, symbols: readonly string
 
         // Fetch every missing range first, so that a split or bonus visible in the new bars can be looked up
         // before anything is validated or stored.
+        // A range older than the stored bars may lie wholly before the symbol's history in the source (a listing
+        // or rename after `wanted`); `listed` makes that an empty answer rather than an unknown symbol.
         const batches: Array<{ from: IsoDate; to: IsoDate; bars: DailyBar[] }> = [];
-        for (const [from, to] of ranges) batches.push({ from, to, bars: await hist.getDailyBars(symbol, from, to) });
+        for (const [from, to] of ranges) {
+          const older = wm?.earliestDate != null && compareDates(to, wm.earliestDate) < 0;
+          batches.push({ from, to, bars: await hist.getDailyBars(symbol, from, to, { listed: older }) });
+        }
+        const oldest = batches.find((b) => b.from === wanted);
+        const firstBar = oldest?.bars[0]?.date ?? null;
+        if (firstBar && compareDates(firstBar, addDays(wanted, HISTORY_START_SLACK_DAYS)) > 0) {
+          issues.push({ entity: "DAILY_BAR", key: symbol, date: firstBar, code: "HISTORY_STARTS_LATER", severity: "INFO", message: `The source's history for ${symbol} starts ${firstBar} (a listing, a rename or a long suspension); nothing earlier (asked from ${wanted})` });
+        }
 
         // Validate per series (EQ, BE, …) since a series change breaks continuity. An append is checked against
         // the last stored bar, so even a one-bar daily update is compared with the previous session.

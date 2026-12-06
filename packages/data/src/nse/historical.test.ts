@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import fx from "../__fixtures__/nse-bhavcopy.json" with { type: "json" };
+import { FakeToolCaller } from "../__fixtures__/fake-caller.js";
+import { ProviderResponseError } from "../mcp/types.js";
+import { NseHistoricalProvider } from "./historical.js";
+
+const now = () => new Date("2026-12-06T11:00:00Z");
+
+describe("NseHistoricalProvider.getDailyBars", () => {
+  it("normalises bhavcopy rows: 0 placeholders become null, VWAP is derived, provenance is attached", async () => {
+    const caller = new FakeToolCaller("nse-bhavcopy", {
+      get_stock_history: (a) => (a.endDate === "2026-12-04" ? fx.reliance_recent : { symbol: "RELIANCE", data: [], next_end_date: "2026-08-28" }),
+    });
+    const p = new NseHistoricalProvider(caller, { now, ingestionRunId: "run-1" });
+    const bars = await p.getDailyBars("RELIANCE", "2026-11-30", "2026-12-04");
+    expect(bars).toHaveLength(5);
+    const last = bars.at(-1)!;
+    expect(last.date).toBe("2026-12-04");
+    expect(last.close).toBe(1341.6);
+    expect(last.deliveryQty).toBeNull(); // feed publishes 0 => not available
+    expect(last.vwap).toBeCloseTo(2.22274305647e10 / 16641669, 6);
+    expect(last.vwap!).toBeGreaterThan(last.low);
+    expect(last.vwap!).toBeLessThan(last.high);
+    expect(last.provenance).toMatchObject({ source: "NSE_BHAVCOPY_MCP", tool: "get_stock_history", ingestionRunId: "run-1" });
+    expect(caller.calls[0]!.args).toEqual({ symbol: "RELIANCE", months: 3, endDate: "2026-12-04" });
+  });
+
+  it("chains chunks through next_end_date and keeps walking past an empty chunk", async () => {
+    const caller = new FakeToolCaller("nse-bhavcopy", {
+      get_stock_history: (a) => {
+        if (a.endDate === "2025-11-30") return { symbol: "X", data: [], next_end_date: "2025-08-29" };
+        if (a.endDate === "2025-08-29") return fx.hdfcbank_bonus_window;
+        return { symbol: "X", data: [], next_end_date: "2025-05-21" };
+      },
+    });
+    const p = new NseHistoricalProvider(caller, { now });
+    const bars = await p.getDailyBars("HDFCBANK", "2025-08-01", "2025-11-30");
+    expect(bars.map((b) => b.date)).toEqual(["2025-08-22", "2025-08-25", "2025-08-26", "2025-08-28"]);
+    expect(caller.calls.map((c) => c.args.endDate)).toEqual(["2025-11-30", "2025-08-29"]);
+  });
+
+  it("throws on a server error body instead of returning an empty series", async () => {
+    const caller = new FakeToolCaller("nse-bhavcopy", { get_stock_history: () => ({ error: "Symbol not found" }) });
+    await expect(new NseHistoricalProvider(caller).getDailyBars("NOPE", "2026-01-01", "2026-02-01")).rejects.toBeInstanceOf(
+      ProviderResponseError,
+    );
+  });
+});
+
+describe("NseHistoricalProvider other tools", () => {
+  const caller = new FakeToolCaller("nse-bhavcopy", {
+    get_index_history: () => fx.nifty_recent,
+    get_corporate_actions: () => fx.reliance_corporate_actions,
+    get_market_breadth: () => fx.breadth_2026_12_04,
+    get_cache_status: () => fx.get_cache_status,
+  });
+  const p = new NseHistoricalProvider(caller, { now });
+
+  it("index bars: zero volume/turnover is 'not published'", async () => {
+    const bars = await p.getIndexBars("Nifty 50", "2026-12-02", "2026-12-04");
+    expect(bars).toHaveLength(3);
+    expect(bars[1]!.volume).toBeNull();
+    expect(bars[1]!.turnoverCr).toBeNull();
+    expect(bars[2]!.volume).toBe(296632748);
+    expect(bars[2]!.pe).toBe(20.93);
+  });
+
+  it("corporate actions: maps demergers and keeps the server factor", async () => {
+    const { actions, warning } = await p.getCorporateActions("RELIANCE", "2021-12-01", "2026-12-06");
+    expect(warning).toBeNull();
+    expect(actions.find((a) => a.exDate === "2024-10-28")).toMatchObject({ actionType: "BONUS", adjustmentFactor: 0.5 });
+    expect(actions.find((a) => a.exDate === "2023-07-20")?.actionType).toBe("DEMERGER");
+  });
+
+  it("breadth and cache status", async () => {
+    const b = await p.getMarketBreadth("2026-12-04");
+    expect(b).toMatchObject({ advances: 1606, declines: 2007, adRatio: 0.8 });
+    const s = await p.getCacheStatus();
+    expect(s).toMatchObject({ from: "2021-12-06", to: "2026-12-04", totalSymbols: 7117 });
+  });
+});

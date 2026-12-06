@@ -1,8 +1,8 @@
 import type { DailyBar, LiveQuote } from "@fd/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  applyClassification, listSymbolsWithBars, readClassificationsAsOf, readEquityBars, readMarketRegime, readScalingActions, readSectorStrength,
-  readUniverseBreadth, upsertMarketRegime, upsertSectorStrength, upsertUniverseBreadth, type ClassificationInput,
+  applyClassification, listSymbolsWithBars, readClassificationsAsOf, readClassificationsNearest, readEquityBars, readMarketRegime, readScalingActions, readSectorStrength,
+  readStockScores, readUniverseBreadth, upsertMarketRegime, upsertSectorStrength, upsertStockScores, upsertUniverseBreadth, type ClassificationInput,
 } from "./analytics.js";
 import { openDb, type DbHandle } from "./client.js";
 import { upsertCorporateActions, upsertDailyBars, upsertInstrumentsFromQuotes } from "./repo.js";
@@ -43,6 +43,11 @@ describe("classification history", () => {
     expect(after.get("AAA")).toMatchObject({ marketCapCategory: "LARGE", validFrom: "2026-12-08" });
     expect(after.get("CCC")).toMatchObject({ listed: false, marketCapCategory: "UNKNOWN", name: "CCC Ltd", indices: [] });
     expect(await readClassificationsAsOf(h.db, "2026-11-30")).toEqual([]); // nothing known before the first download
+    // For analysing a session just before the first download (a Friday, downloaded on Sunday), the first one is used.
+    const nearest = await readClassificationsNearest(h.db, "2026-11-27");
+    expect(nearest.asOf).toBe("2026-12-01");
+    expect(nearest.rows.find((r) => r.symbol === "AAA")).toMatchObject({ marketCapCategory: "MID", validFrom: "2026-12-01" });
+    expect((await readClassificationsNearest(h.db, "2026-12-08")).asOf).toBe("2026-12-08");
 
     // Current values are copied onto instruments.
     const inst = new Map((await h.db.select().from(instruments)).map((r) => [r.symbol, r]));
@@ -111,5 +116,19 @@ describe("derived analytics", () => {
     const rows = await readSectorStrength(h.db, "2026-12-04");
     expect(rows.map((x) => [x.scheme, x.name, x.rank])).toEqual([["SECTOR_EQUAL_WEIGHT", "Information Technology", 1], ["SECTOR_INDEX", "Nifty IT", 2]]);
     expect((await readSectorStrength(h.db, "2026-12-04", "SECTOR_INDEX")).length).toBe(1);
+  });
+
+  it("scores keep one row per stock: the next session replaces it, a stock not rescored keeps its last row", async () => {
+    const score = {
+      symbol: "TCS", date: "2026-12-03", barDate: "2026-12-03", close: 3100, sector: "Information Technology", marketCapCategory: "LARGE",
+      swing: 61.2, swingStatus: "SCORED", positional: 58.4, positionalStatus: "SCORED", investment: null, investmentStatus: "INSUFFICIENT_DATA",
+      technical: 60, momentum: 55, fundamental: null, risk: 20, riskLevel: "LOW", failedFilters: [] as string[], detail: { horizons: {} },
+    };
+    await upsertStockScores(h.db, [score, { ...score, symbol: "INFY" }], null);
+    await upsertStockScores(h.db, [{ ...score, date: "2026-12-04", barDate: "2026-12-04", positional: 40.1, positionalStatus: "BLOCKED", failedFilters: ["LIQUIDITY"] }], null);
+    expect(await readStockScores(h.db, "2026-12-04")).toEqual([
+      { ...score, date: "2026-12-04", barDate: "2026-12-04", positional: 40.1, positionalStatus: "BLOCKED", failedFilters: ["LIQUIDITY"] },
+    ]);
+    expect((await readStockScores(h.db, "2026-12-03")).map((r) => r.symbol)).toEqual(["INFY"]);
   });
 });

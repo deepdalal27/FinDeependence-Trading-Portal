@@ -23,12 +23,22 @@ until then the regime and sector labels describe the data, they do not predict i
   has no sector and an UNKNOWN size: not guessed.
 - Checks on every download: each stock in at most one size list, size lists inside the Total Market list, Nifty 50
   inside Nifty 100, one sector per stock, list sizes near nominal. Anything that does not fit is recorded as a
-  data-quality issue. A file in a new format fails the step and the previous classification stays.
+  data-quality issue. A file in a new format (a changed header, or more than 5% unusable rows) fails the step and the
+  previous classification stays; a single unusable row is skipped and reported, and a malformed ISIN is dropped and
+  reported. Example from the first download: after a demerger, NSE lists a placeholder constituent (`DUMMYINXGN`,
+  ISIN "DUM510W01014") until the new company lists; it is kept, without an ISIN, and the lists then hold 251 and
+  751 stocks.
+- **Mirrors.** niftyindices.com refused GitHub's servers once on the first day (HTTP 403, minutes after serving
+  them), so each list is also fetched from NSE's archive server (`nsearchives.nseindia.com/content/indices/`, the
+  same files) when the first address fails, and the equity list from `archives.nseindia.com`. The stored provenance
+  names the hosts used.
 - **History.** `instrument_classifications` keeps one row per stock per change, dated by the download that first
   showed it (`valid_from`, IST). A stock that disappears from the equity list gets a "not listed" row, unless the
   download has under 90% of the stocks listed before (a truncated file must not delist half the market). Analysis of a
   past date reads the classification current then. History starts with the first download (December 2026): there is no
-  point-in-time classification before that, which Phase 6 backtests must take into account.
+  point-in-time classification before that, which Phase 6 backtests must take into account. A session just before
+  the first download (a Friday, when the files were fetched on the Sunday) uses that first download, and the
+  analytics run records that it did (CLASSIFICATION_AFTER_SESSION).
 
 ## Breadth from the stored universe
 

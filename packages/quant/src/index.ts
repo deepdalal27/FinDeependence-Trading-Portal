@@ -10,3 +10,4 @@ export * from "./patterns.js";
 export * from "./resample.js";
 export * from "./fundamentals/index.js";
 export * from "./regime/index.js";
+export * from "./scoring/index.js";

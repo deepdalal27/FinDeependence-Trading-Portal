@@ -182,7 +182,19 @@ function summarize(r: Awaited<ReturnType<typeof runAnalytics>>["result"]) {
     leadingSectorIndices: top(r.sectorIndices),
     leadingThemes: top(r.thematicIndices),
     leadingSectorComposites: top(r.sectorComposites),
+    scores: r.scoreSummary,
+    // Highest composite scores (decision support, not recommendations: signals come in Phase 5).
+    highestSwing: highest(r.scores, "SWING"),
+    highestPositional: highest(r.scores, "POSITIONAL"),
   };
+}
+
+function highest(scores: Awaited<ReturnType<typeof runAnalytics>>["result"]["scores"], h: "SWING" | "POSITIONAL" | "INVESTMENT", n = 10) {
+  return scores
+    .filter((s) => s.horizons[h].status === "SCORED")
+    .sort((a, b) => b.horizons[h].composite! - a.horizons[h].composite!)
+    .slice(0, n)
+    .map((s) => `${s.symbol} ${s.horizons[h].composite!.toFixed(0)} (${s.sector ?? "no sector"}, risk ${s.risk.level ?? "n/a"})`);
 }
 
 main().catch((err) => {

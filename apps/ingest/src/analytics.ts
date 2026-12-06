@@ -1,18 +1,21 @@
 /**
  * Daily analytics from the stored data (no source calls): breadth of the stock universe, the market regime,
- * and sector strength, for NSE's sector indices and for equal-weight composites of each NSE sector.
+ * sector strength (NSE's sector indices and equal-weight composites of each NSE sector), and the composite score
+ * of every stock that traded recently.
  *
  * Incremental: breadth and regime are computed for sessions not stored yet plus the last few sessions again
- * (bars that arrive late, e.g. a backfill finishing, change them); `full` recomputes every session.
+ * (bars that arrive late, e.g. a backfill finishing, change them); `full` recomputes every session. Scores are
+ * for the latest session only and always use the same window of bars, so a full and an incremental run agree.
  */
 import { addDays, type DataQualityIssue, type IsoDate } from "@fd/core";
 import { adjustPriceBars } from "@fd/data";
 import {
-  listSymbolsWithBars, readClassificationsAsOf, readEquityBars, readExchangeAdvanceDecline, readIndexBars, readScalingActions, readUniverseBreadth,
-  upsertMarketRegime, upsertSectorStrength, upsertUniverseBreadth, type SectorStrengthRow, type UniverseBreadthRow,
+  listSymbolsWithBars, readClassificationsNearest, readEquityBars, readExchangeAdvanceDecline, readIndexBars, readScalingActions, readUniverseBreadth,
+  upsertMarketRegime, upsertSectorStrength, upsertStockScores, upsertUniverseBreadth, type SectorStrengthRow, type StockScoreRow, type UniverseBreadthRow,
 } from "@fd/db";
 import {
-  BreadthAccumulator, EqualWeightComposites, regimeSeries, sectorStrength, type BreadthPoint, type IndexBarLike, type RegimeReport, type SectorReport,
+  BreadthAccumulator, EqualWeightComposites, regimeSeries, scoreStocks, sectorStrength, stockFeatures, type BreadthPoint, type Horizon, type IndexBarLike,
+  type RegimeReport, type SectorReport, type StockFeatures, type StockScore,
 } from "@fd/quant";
 import { BENCHMARK_INDEX, TRACKED_INDICES } from "./indices.js";
 import { inRun, type JobDeps, type JobStats } from "./jobs.js";
@@ -29,6 +32,12 @@ const SYMBOL_CHUNK = 150;
 export const ALL_STOCKS_COMPOSITE = "All classified stocks";
 /** Members a sector composite needs on a session. */
 const MIN_COMPOSITE_MEMBERS = 3;
+/**
+ * Bars per stock that the score sees: enough for the 200-session average and its slope (220), the 52-week range
+ * and one-year beta, drawdown and Mansfield strength (252), with a little to spare. Always the same window, so a
+ * score does not depend on how much history happened to be read.
+ */
+export const SCORE_BARS = 260;
 
 export const REGIME_INDICES = {
   vix: "India VIX",
@@ -44,16 +53,26 @@ export interface AnalyticsOptions {
   full?: boolean;
 }
 
+export interface ScoreSummary {
+  scored: number;
+  /** Stocks per status, per horizon. */
+  status: Record<Horizon, Record<StockScore["horizons"][Horizon]["status"], number>>;
+  /** Stocks failing each hard filter. */
+  failedFilters: Record<string, number>;
+}
+
 export interface AnalyticsResult {
   latest: IsoDate | null;
   regime: RegimeReport | null;
   sectorIndices: SectorReport | null;
   thematicIndices: SectorReport | null;
   sectorComposites: SectorReport | null;
+  scores: StockScore[];
+  scoreSummary: ScoreSummary | null;
 }
 
 export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): Promise<JobStats & { result: AnalyticsResult }> {
-  const result: AnalyticsResult = { latest: null, regime: null, sectorIndices: null, thematicIndices: null, sectorComposites: null };
+  const result: AnalyticsResult = { latest: null, regime: null, sectorIndices: null, thematicIndices: null, sectorComposites: null, scores: [], scoreSummary: null };
   const stats = await inRun(deps, "analytics", { full: !!opts.full }, async (runId, stats, issues) => {
     const { db } = deps;
     const note = (key: string, code: string, message: string, severity: DataQualityIssue["severity"] = "WARNING") =>
@@ -74,15 +93,26 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
     const sectorDates = calendar.slice(-SECTOR_HISTORY_SESSIONS).filter((d) => wanted.has(d));
     stats.sessions = targets.length;
 
-    // ---- one pass over the stored stocks: universe breadth, sector composites and sector breadth ----
+    // ---- one pass over the stored stocks: universe breadth, sector composites, sector breadth, score features ----
     const from = addDays(targets[0]!, -LOOKBACK_CALENDAR_DAYS);
-    const classes = (await readClassificationsAsOf(db, latest)).filter((c) => c.listed && c.sector);
+    const cls = await readClassificationsNearest(db, latest);
+    if (cls.asOf && cls.asOf > latest) {
+      note("classification", "CLASSIFICATION_AFTER_SESSION", `No classification on or before ${latest}; used the first download (${cls.asOf})`, "INFO");
+    }
+    const listed = cls.rows.filter((c) => c.listed);
+    const classes = listed.filter((c) => c.sector);
     const sectorOf = new Map(classes.map((c) => [c.symbol, c.sector!]));
+    const capOf = new Map(listed.map((c) => [c.symbol, c.marketCapCategory]));
     if (!classes.length) note("classification", "NO_CLASSIFICATION", "No stock classification stored yet: sector composites skipped");
     const scaling = await readScalingActions(db);
     const universe = new BreadthAccumulator();
     const bySector = new Map<string, BreadthAccumulator>();
     const composites = new EqualWeightComposites(calendar);
+    // Stocks scored: those with a close in the last RECOMPUTE_SESSIONS sessions (one without a close on the latest
+    // session is scored INSUFFICIENT_DATA for stale data); longer-suspended or delisted stocks keep their last score.
+    const scoreFrom = calendar[Math.max(0, calendar.length - RECOMPUTE_SESSIONS)]!;
+    const benchCloses = bench.map((b) => ({ date: b.date, close: b.close }));
+    const features: StockFeatures[] = [];
     const symbols = await listSymbolsWithBars(db, from, latest);
     stats.symbols = symbols.length;
     stats.barsRead = 0;
@@ -90,7 +120,12 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
       const chunk = await readEquityBars(db, symbols.slice(i, i + SYMBOL_CHUNK), from, latest);
       for (const [symbol, bars] of chunk) {
         stats.barsRead += bars.length;
-        const adjusted = adjustPriceBars(bars, scaling.get(symbol) ?? []).map((b) => ({ date: b.date, close: b.close }));
+        const full = adjustPriceBars(bars, scaling.get(symbol) ?? []);
+        const last = full.at(-1);
+        if (last && last.date >= scoreFrom) {
+          features.push(stockFeatures({ symbol, bars: full.slice(-SCORE_BARS), series: last.series, benchmark: benchCloses }));
+        }
+        const adjusted = full.map((b) => ({ date: b.date, close: b.close }));
         universe.add(adjusted);
         const sector = sectorOf.get(symbol);
         if (!sector) continue;
@@ -157,13 +192,51 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
     } else if (classes.length) note("composites", "NO_COMPOSITES", "Too few classified stocks with stored closes for equal-weight sector composites");
     stats.sectorRows = await upsertSectorStrength(db, rows, runId);
 
+    // ---- composite scores for the latest session ----
+    const scores = scoreStocks(features, {
+      asOf: latest,
+      regime: result.regime?.date === latest ? result.regime : null,
+      sectorOf: (s) => sectorOf.get(s) ?? null,
+      capCategoryOf: (s) => capOf.get(s) ?? null,
+      sectors: new Map((result.sectorComposites?.sectors ?? []).map((s) => [s.name, s])),
+    });
+    stats.scores = await upsertStockScores(db, scores.map((s) => scoreRow(latest, s)), runId);
+    result.scores = scores;
+    result.scoreSummary = summarizeScores(scores);
+    if (!scores.length) note("scores", "NO_SCORES", `No stock has a close in the last ${RECOMPUTE_SESSIONS} sessions: nothing scored`);
+
     const r = result.regime;
+    const pos = result.scoreSummary?.status.POSITIONAL;
     deps.log?.(
       `analytics: ${latest} regime ${r?.label ?? "n/a"}${r?.score != null ? ` (score ${r.score.toFixed(0)})` : ""}; ` +
-        `${points.length} breadth sessions from ${symbols.length} stocks; leading sector indices: ${result.sectorIndices?.leading.join(", ") || "n/a"}`,
+        `${points.length} breadth sessions from ${symbols.length} stocks; leading sector indices: ${result.sectorIndices?.leading.join(", ") || "n/a"}; ` +
+        `${scores.length} stocks scored (positional: ${pos ? `${pos.SCORED} scored, ${pos.BLOCKED} blocked, ${pos.INSUFFICIENT_DATA} insufficient data` : "n/a"})`,
     );
   });
   return { ...stats, result };
+}
+
+function scoreRow(date: IsoDate, s: StockScore): StockScoreRow {
+  const h = s.horizons;
+  return {
+    symbol: s.symbol, date, barDate: s.date, close: s.close, sector: s.sector, marketCapCategory: s.capCategory,
+    swing: h.SWING.composite, swingStatus: h.SWING.status, positional: h.POSITIONAL.composite, positionalStatus: h.POSITIONAL.status,
+    investment: h.INVESTMENT.composite, investmentStatus: h.INVESTMENT.status,
+    technical: s.summary.technical, momentum: s.summary.momentum, fundamental: s.summary.fundamental, risk: s.summary.risk, riskLevel: s.risk.level,
+    failedFilters: s.filters.filter((f) => f.status === "FAIL").map((f) => f.code),
+    detail: s,
+  };
+}
+
+export function summarizeScores(scores: readonly StockScore[]): ScoreSummary {
+  const blank = () => ({ SCORED: 0, BLOCKED: 0, INSUFFICIENT_DATA: 0 });
+  const status: ScoreSummary["status"] = { SWING: blank(), POSITIONAL: blank(), INVESTMENT: blank() };
+  const failedFilters: Record<string, number> = {};
+  for (const s of scores) {
+    for (const h of ["SWING", "POSITIONAL", "INVESTMENT"] as const) status[h][s.horizons[h].status]++;
+    for (const f of s.filters) if (f.status === "FAIL") failedFilters[f.code] = (failedFilters[f.code] ?? 0) + 1;
+  }
+  return { scored: scores.length, status, failedFilters };
 }
 
 function toRow(p: BreadthPoint): UniverseBreadthRow {

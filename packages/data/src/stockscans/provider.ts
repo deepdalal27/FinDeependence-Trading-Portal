@@ -1,7 +1,24 @@
-import type { Provenance } from "@fd/core";
+import type {
+  CompanySnapshot,
+  DataQualityIssue,
+  FundamentalsBundle,
+  LenderAssetQuality,
+  PeerComparison,
+  Provenance,
+  ShareholdingPattern,
+} from "@fd/core";
 import { ProviderResponseError, type ToolCaller } from "../mcp/types.js";
 import type { FetchContext } from "../nse/historical.js";
+import {
+  SNAPSHOT_METRICS,
+  parseLenderAssetQuality,
+  parsePeersMarkdown,
+  parseRatiosMarkdown,
+  parseShareholdingMarkdown,
+  snapshotFromRatios,
+} from "./company.js";
 import { findTable, parseCsvBlock, parseMarkdownTables, parseNumberCell, tableToRecords } from "./markdown.js";
+import { parseStatementsMarkdown, resolveCompanies, type ParsedStatements } from "./statements.js";
 
 export interface AnnualFinancialRow {
   period: string; // "FY26", "TTM", "Q2 FY27"
@@ -97,6 +114,83 @@ export class StockScansProvider {
   async getPriceHistory(company: string, tf: "1D" | "1W" | "1M" = "1D", bars = 260): Promise<PriceCandle[]> {
     const text = await this.text("getPriceHistory", { companyKey: company, tf, bars });
     return parsePriceHistoryCsv(text);
+  }
+
+  /** Full line-item statements: up to 12 fiscal years (with TTM) or the last 12 quarters. */
+  async getStatements(
+    company: string,
+    period: "annual" | "quarterly" = "annual",
+    source: "consolidated" | "standalone" = "consolidated",
+    years = 12,
+  ): Promise<ParsedStatements> {
+    const args: Record<string, unknown> = { companyKey: company, period, source };
+    if (period === "annual") args.years = years;
+    const text = await this.text("getFinancialStatements", args);
+    return parseStatementsMarkdown(text, this.prov("getFinancialStatements"), company);
+  }
+
+  /** Share counts, classification, result dates and the source's valuation medians, for up to 20 companies. */
+  async getSnapshots(companies: string[]): Promise<Map<string, CompanySnapshot>> {
+    const text = await this.text("getRatios", { companyKeys: companies, metrics: [...SNAPSHOT_METRICS] });
+    const names = new Map(resolveCompanies(text).map((c) => [c.ticker, c.name]));
+    const prov = this.prov("getRatios");
+    const out = new Map<string, CompanySnapshot>();
+    for (const [ticker, metrics] of parseRatiosMarkdown(text)) {
+      out.set(ticker, snapshotFromRatios(ticker, names.get(ticker) ?? null, metrics, prov));
+    }
+    return out;
+  }
+
+  async getShareholding(company: string, quarters = 8): Promise<ShareholdingPattern> {
+    const text = await this.text("getShareholding", { companyKey: company, quarters });
+    return parseShareholdingMarkdown(text, this.prov("getShareholding"), company);
+  }
+
+  async getPeers(company: string, limit = 10): Promise<PeerComparison> {
+    const text = await this.text("getPeers", { companyKey: company, limit });
+    return parsePeersMarkdown(text, this.prov("getPeers"), company);
+  }
+
+  /** Lender NIM, GNPA, NNPA, CASA and capital adequacy (the source takes these from standalone results). */
+  async getLenderAssetQuality(company: string): Promise<LenderAssetQuality | null> {
+    const text = await this.text("getFinancials", { companyKeys: [company], period: "annual" });
+    return parseLenderAssetQuality(text, this.prov("getFinancials"), company);
+  }
+
+  /**
+   * Everything the fundamental engine reads for one company, in 5–6 calls. Annual statements are required;
+   * every other part degrades to null with a WARNING issue, so one failing tool does not lose the rest.
+   */
+  async getFundamentalsBundle(company: string): Promise<{ bundle: FundamentalsBundle; issues: DataQualityIssue[] }> {
+    const annual = await this.getStatements(company, "annual");
+    const symbol = annual.statements.symbol;
+    const issues: DataQualityIssue[] = [...annual.issues];
+    const optional = async <T>(what: string, fn: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await fn();
+      } catch (err) {
+        issues.push({
+          entity: "FUNDAMENTAL",
+          key: symbol,
+          date: null,
+          code: "FETCH_FAILED",
+          severity: "WARNING",
+          message: `${what}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300),
+        });
+        return null;
+      }
+    };
+    const quarterly = await optional("quarterly statements", async () => {
+      const q = await this.getStatements(company, "quarterly");
+      issues.push(...q.issues);
+      return q.statements;
+    });
+    const snapshot = await optional("ratios snapshot", async () => (await this.getSnapshots([symbol])).get(symbol) ?? null);
+    const shareholding = await optional("shareholding", () => this.getShareholding(symbol));
+    const peers = await optional("peers", () => this.getPeers(symbol));
+    const lender = annual.statements.layout === "BANK" || annual.statements.layout === "NBFC";
+    const assetQuality = lender ? await optional("asset quality", () => this.getLenderAssetQuality(symbol)) : null;
+    return { bundle: { symbol, annual: annual.statements, quarterly, snapshot, shareholding, assetQuality, peers }, issues };
   }
 }
 

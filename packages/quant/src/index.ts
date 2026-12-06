@@ -8,3 +8,4 @@ export * from "./engine.js";
 export * from "./priceaction.js";
 export * from "./patterns.js";
 export * from "./resample.js";
+export * from "./fundamentals/index.js";

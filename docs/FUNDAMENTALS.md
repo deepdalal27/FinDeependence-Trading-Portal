@@ -1,0 +1,247 @@
+# Fundamental research engine (Phase 3c)
+
+`packages/data/src/stockscans` reads StockScans' financial statements, ratios, shareholding and peers into typed
+records. `packages/quant/src/fundamentals` turns them into growth, profitability, financial health, quality,
+lender, ownership and valuation metrics, a DCF where the history supports one, and red flags. The engine is pure
+functions with no I/O, so every number can be recomputed from the inputs.
+
+Every metric carries its value **or the reason it is missing**, its formula, the period it covers, whether it is
+*reported* by the source or *calculated* here, and notes where a reading needs care (an exceptional item, a
+closing balance used for want of an opening one). A missing input gives a missing metric, never a zero.
+
+`analyzeFundamentals(bundle, { price, corporateActions, priceHistory, asOf })` returns `INSUFFICIENT_DATA`, with
+the reasons, when there are no annual statements, fewer than two fiscal years, no revenue or PAT in the latest
+year, or when the latest annual statements are more than 18 months older than the analysis date.
+
+## Data and how it is read
+
+| StockScans tool | Used for |
+|---|---|
+| `getFinancialStatements` | Annual P&L, balance sheet and cash flow (up to 12 years, plus a TTM column); quarterly P&L (8–12 quarters) |
+| `getRatios` | Share count now and 1–2 years back, sector and industry, latest dividend, the source's own P/E medians |
+| `getShareholding` | Promoter, FII, DII and public holding for 8 quarters; promoter pledge now, a quarter ago and a year ago |
+| `getPeers` | The industry peer table (market cap, P/E, P/B, EV/EBITDA, growth, margins, returns) |
+| `getFinancials` | Bank asset quality: gross and net NPA, NIM, CASA, capital adequacy (standalone) |
+
+**Consolidated first.** Consolidated statements are used when the company publishes them; otherwise standalone,
+and the report says which (`basis`). Bank asset-quality ratios are standalone, as banks report them.
+
+**Layouts.** StockScans gives lenders a different statement layout (interest expended, financing profit,
+deposits, advances). The parser records the layout: `INDUSTRIAL`, `BANK`, `NBFC` or `INSURER`. Each gets only the
+metrics that mean something for it (below).
+
+**What the recorded responses showed** (five companies, retrieved 6 Dec 2026), and how the parser handles it:
+
+- A printed **0 can mean "not available"**. For lines that cannot really be zero (revenue, expenses, depreciation,
+  total assets, total liabilities, equity capital) a 0 is read as missing. A 0 in the TTM column where the latest
+  fiscal year is non-zero is also read as missing (HDFC Bank's TTM depreciation). Each case is logged as a
+  `ZERO_AS_MISSING` data-quality note.
+- **Other income includes exceptional items**, which are also shown on their own line. Core figures (ROCE,
+  interest cover, core P/E) take exceptional items out.
+- **Borrowings include lease liabilities** (Ind AS 116), so debt to equity, net debt and enterprise value include
+  leases.
+- **EPS is restated** for later bonus issues and splits (it is on the share basis of the retrieval date). The share
+  counts in `getRatios`' history are **not** restated. Both are handled with the exchange's corporate-action factors.
+- **Definitions differ between StockScans tools.** `getRatios` ROCE averages opening and closing capital employed
+  (Polycab 34.6%); `getFinancials` ROE and ROCE use closing balances (22.6% and 31.5%). This engine averages and
+  matches `getRatios`; the closing-balance versions reproduce `getFinancials` exactly. `getRatios` ROE uses profit
+  attributable to owners (24.5%) where this engine uses consolidated PAT (24.8%). `getRatios` P/B and current
+  ratio use a later half-year balance sheet; this engine uses the latest fiscal year.
+- Lines the parser does not map are logged (`UNMAPPED_LINE_ITEM`), never dropped silently. Ratio rows the source
+  prints (margins, growth %) are kept as *reported*, separate from the line items.
+- **Accounting identities are checked** on every period: operating profit + other income − interest −
+  depreciation = PBT (lenders: financing profit + other income − depreciation = PBT), PBT − tax = PAT, and the
+  balance sheet balances. Mismatches beyond rounding are flagged. All five recorded companies pass.
+
+**For the hosted app:** StockScans is reached with Deep's own sign-in, which a deployed server cannot use. How the
+app gets fundamentals in production is an open decision (ask StockScans for API access, a Claude-assisted import,
+or another free source such as exchange XBRL filings). The engine does not depend on the source: anything that
+fills the same records works.
+
+## Point in time
+
+Analysis "as of" a past date must use only what was public then, or backtests flatter themselves.
+
+- A period counts once its results were **due** under SEBI LODR: **45 days** after a quarter, **60 days** after the
+  fiscal year (the fourth quarter comes with the annual results). The shareholding pattern counts **21 days**
+  after the quarter. This is conservative: a company that reports early is not used until the deadline.
+- Retrieval-time facts (share count, dividend, the source's P/E medians, the peer table, the pledge figures) are
+  used only when the analysis date is no more than 7 days before they were retrieved.
+- Without `asOf`, everything in the bundle is used (the live case). A reference price dated 8 or more days before
+  the data was retrieved makes the analysis point-in-time at the price date.
+- **Limits.** Sources restate history (mergers, accounting changes); this is point-in-time in *timing*, not "as
+  first reported". Sector and industry are today's classification; no history is available.
+- **Test:** on the 15th of every month from January 2023 to November 2026, for Polycab, HDFC Bank and Castrol,
+  every figure published after the date is replaced with nonsense, and the report must not change at all. An engine
+  that leaks quarterly results or the retrieval-time share count fails this test (checked by planting both leaks).
+
+**Trailing twelve months (TTM)** is the sum of the last four consecutive public quarters (flow lines only).
+When four are not available it falls back to the source's TTM column (only when current), then to the latest
+fiscal year, and says which (`trailing.source`).
+
+## Metrics
+
+Returns use the **average** of opening and closing balances; when the prior year is missing, the closing balance,
+with a note. Growth against a zero or negative base is not computed. A CAGR needs the fiscal year exactly N years
+before the latest one, and positive values at both ends.
+
+### Growth (all layouts; EBITDA only for non-financial companies)
+
+| Metric | Definition |
+|---|---|
+| Revenue, EBITDA, PAT, EPS CAGR | 3 and 5 years (10 years for revenue and PAT) on fiscal years |
+| YoY growth | Latest fiscal year vs the one before |
+| TTM growth | Last four quarters vs the four before |
+| Quarter YoY growth | Latest quarter vs the same quarter a year earlier |
+| Revenue growth QoQ | Latest quarter vs the previous one (seasonal; shown with a note) |
+| EBITDA margin change | Latest quarter vs the same quarter a year earlier, in percentage points |
+| Revenue up-years | Fiscal years of the last five with revenue above the year before |
+
+### Profitability and efficiency
+
+| Metric | Definition |
+|---|---|
+| Gross margin | (revenue − material cost − manufacturing cost) ÷ revenue |
+| EBITDA margin | operating profit before other income ÷ revenue; also on TTM |
+| EBIT margin | (EBITDA − depreciation) ÷ revenue |
+| Net margin | PAT ÷ revenue (total income for lenders) |
+| Effective tax rate | tax ÷ PBT |
+| ROE | PAT ÷ average equity (equity capital + reserves); not shown when equity is negative |
+| ROA | PAT ÷ average total assets |
+| ROCE | core EBIT ÷ average (equity + borrowings incl. leases); core EBIT = PBT − exceptional items + finance cost |
+| ROIC | operating EBIT × (1 − tax rate) ÷ average (equity + borrowings − cash); treasury investments stay in the base |
+| Asset turnover | revenue ÷ average total assets |
+
+### Financial health (non-financial companies)
+
+| Metric | Definition |
+|---|---|
+| Debt to equity | borrowings incl. leases ÷ equity |
+| Net debt; net debt to EBITDA | borrowings − cash (liquid investments outside cash equivalents are not netted) |
+| Interest coverage | core EBIT ÷ finance cost, so a one-off gain cannot make debt look serviceable |
+| Current ratio | current assets ÷ current liabilities |
+| Operating and free cash flow | FCF = operating cash flow − capex + asset-sale proceeds |
+| Cash conversion | operating cash flow ÷ EBITDA; operating cash flow ÷ PAT over 3 years |
+| Capex to revenue | capex ÷ revenue |
+| Working capital | receivable days on revenue; inventory and payable days on cost of goods; cash conversion cycle; each with the prior year |
+
+### Quality and consistency (five years)
+
+ROCE median and low, EBITDA margin median and standard deviation, operating cash flow ÷ PAT, capex ÷ operating
+cash flow, and years of falling revenue (a cyclicality proxy).
+
+### Lenders (banks and NBFCs)
+
+Assets to equity; for banks, loan book growth and 3-year CAGR, deposit growth and credit-deposit ratio; for NBFCs,
+balance-sheet growth as a stand-in for the loan book (the source does not separate NBFC loans). Gross and net
+NPA, NIM, CASA and capital adequacy as reported, with the one-year change in gross NPA and NIM. Leverage, interest
+cover, working capital and the DCF do not apply to lenders. Credit cost and provisioning coverage are not in the
+source and are listed as not assessed.
+
+### Insurers
+
+Growth in income, PAT and EPS, returns on equity and assets, book value and ownership. Embedded value, solvency,
+persistency and combined ratio are not in the source and are listed as not assessed.
+
+### Ownership
+
+Promoter, FII and DII holding with one-year changes, the promoter pledge, and **share-count change over two
+years after undoing bonus issues and splits** (using the exchange's adjustment factors). Without corporate-action
+data, a share count that roughly doubled is left blank rather than called dilution.
+
+## Valuation
+
+Needs a reference price: the **unadjusted close** on its date. The retrieval-time share count and the restated
+EPS are both converted to the price date's share basis with the bonus and split factors, so a bonus between the
+two dates cannot double or halve a multiple.
+
+| Metric | Definition |
+|---|---|
+| Market capitalisation | price × shares |
+| P/E | price ÷ TTM EPS; blank when trailing earnings are not positive. Notes when exceptional items are material (≥ 10% of PBT) |
+| Core P/E | price ÷ latest fiscal-year EPS without exceptional items, net of the year's tax rate |
+| P/B | market cap ÷ latest equity |
+| PEG | P/E ÷ 3-year EPS CAGR (past growth, not a forecast) |
+| Earnings, dividend and FCF yield | TTM EPS ÷ price; latest dividend ÷ market cap; latest FCF ÷ market cap |
+| EV, EV/EBITDA, EV/sales, price/sales | EV = market cap + borrowings incl. leases − cash; on TTM EBITDA and revenue (non-financial only) |
+| Relative | P/E vs the source's own 5-year median and industry median; P/E, P/B and EV/EBITDA vs the peer median (the company excluded; needs 3 peers with values) |
+| Own P/E history | month-end adjusted closes ÷ the trailing EPS public at each month end; median, range and the current percentile once 24 months exist |
+
+## DCF
+
+A discounted cash flow on free cash flow to the firm, run only for non-financial companies and only when the
+history supports it: five fiscal years of FCF, positive in at least three, with a positive three-year average.
+
+- **FCF** = operating cash flow − capex + asset sales. Under Ind AS, interest paid usually sits in financing cash
+  flow, so this approximates cash flow to the firm; it is discounted at a firm-level rate and net debt is
+  subtracted to reach equity.
+- **Defaults** (each can be overridden, and every assumption is returned with the result): discount rate 12%,
+  terminal growth 5%, 10 explicit years, base FCF = the three-year average, first-year growth = the 5-year revenue
+  CAGR (3-year if shorter) bounded to 0–20%, fading in a straight line to the terminal rate.
+- **Outputs:** enterprise and equity value, value per share, upside vs the price, the share of value from the
+  terminal value, and a **reverse DCF**: the first-year growth the market price implies, found by bisection.
+- When net debt exceeds the modelled business value, there is no per-share value; the arithmetic is still shown.
+- Every DCF result says: *"Model estimate under the stated assumptions; not a price target or a forecast."*
+
+Example, Polycab at ₹7,349 (4 Dec 2026): base FCF ₹1,213 Cr, first-year growth 20% (the revenue CAGR of 26.9%
+capped), giving ₹2,222 a share with 57% of the value in the terminal value. The reverse DCF says the price implies
+about 54% first-year growth fading to 5%. The gap says how much growth the market is pricing in, not that the
+stock is worth ₹2,222: DCF values move a lot with their assumptions, which is why both directions are shown.
+
+## Red flags
+
+Each flag lists the **facts** it rests on (figure, period) separately from its **interpretation**, which is a
+judgement and is worded as one. Severities are INFO, WARNING and CRITICAL; flags are sorted most severe first.
+All thresholds are configurable.
+
+| Flag | Rule (defaults) |
+|---|---|
+| Stale financials | Latest fiscal year ended more than 18 months before the analysis date (also makes the report INSUFFICIENT_DATA) |
+| Negative net worth | Equity ≤ 0 (critical) |
+| Loss-making | TTM PAT < 0 |
+| One-off earnings | Exceptional items ≥ 10% of PBT; critical when PBT without them is not positive |
+| Weak cash conversion | Operating cash flow ÷ PAT over 3 years < 70%; critical when the 3-year cash flow is negative |
+| Receivables / inventory build-up | Receivable days up more than 20 (inventory days more than 30) in a year, and the balance growing 15 points faster than revenue |
+| Debt surge | Borrowings up more than 50% in a year, with debt to equity above 0.5 |
+| High leverage | Debt to equity above 1.5 or net debt to EBITDA above 3 (critical above 3 or 5) |
+| Weak interest cover | Interest cover below 3 (critical below 1.5), on core EBIT |
+| Low current ratio | Below 1 (info: normal for some businesses) |
+| Other-income dependence | Other income excluding exceptional items above 25% of PBT (info) |
+| Low tax rate | Below 15% in at least two of the last three years, all three profitable (info) |
+| Negative FCF streak | FCF negative in 3 of the last 5 years (info) |
+| Dilution | Share count up more than 5% in two years after bonus and split adjustment (critical above 20%) |
+| Promoter pledge | Any pledge (info), 10% (warning), 25% (critical); a rise of 5 points in a year is at least a warning |
+| Promoter selling | Holding down 1 point in a year (info), 2 points (warning) |
+| High NPA | Gross NPA 5% (critical 8%) or net NPA 2% (critical 4%) |
+| Rising NPA | Gross NPA up 0.5 points in a year |
+| Low capital | Capital adequacy below 13% for banks (critical 11.5%), 18% for NBFCs (critical 15%) |
+| NIM compression | NIM down 0.3 points in a year (info) |
+
+**Not assessed, and listed on every report:** related-party transactions, auditor qualifications, contingent
+liabilities, and management and governance quality. They need annual-report text that the structured data does
+not carry. The engine does not pretend to have checked them.
+
+## How it is checked
+
+- **Real companies** from recorded StockScans responses: Polycab (industrial, net cash), Vodafone Idea (negative
+  net worth, one-off gain), HDFC Bank (bank, 1:1 bonus in August 2025), Bajaj Finance (NBFC) and Castrol India
+  (calendar-year, standalone). Expected values are independent hand calculations from the recorded tables. Where
+  StockScans prints the same ratio with the same definition, it matches: Polycab ROCE 34.6%, interest cover 15.87,
+  P/E 34.92, market cap ₹1,10,757 Cr; closing-balance ROE and ROCE reproduce `getFinancials`. Vodafone Idea's
+  reported profit is flagged as resting entirely on an exceptional gain, and its interest cover is −0.1 on core
+  EBIT, not the 2.6 that the one-off gain would suggest.
+- **Rules** on small synthetic companies: each red flag at and just around its threshold, the DCF against the
+  Gordon growth formula and a hand-worked three-year case, the reverse DCF recovering the growth it was built
+  with, the SEBI deadlines to the day, the P/E band, bonus and split conversion, and core EPS.
+- **No look-ahead**, as described above.
+
+## Known limits
+
+- One statement source; no cross-check against exchange XBRL filings yet.
+- Point-in-time in timing only; restated history is used as restated.
+- NBFC loan book approximated by total assets; credit costs and provisioning coverage not available.
+- Liquid investments outside cash equivalents are not netted from debt; ROIC keeps treasury investments in the
+  capital base. Both are noted on the metrics.
+- Segment data, concall commentary and announcements are not used yet; they belong to the research layer (Phase 7).
+- These metrics describe the past. They feed the composite score (Phase 4) with weights that are hypotheses until
+  the backtests (Phase 6) test them out of sample.

@@ -86,7 +86,15 @@ importers:
         specifier: ^0.31.0
         version: 0.31.11
 
-  packages/quant: {}
+  packages/quant:
+    dependencies:
+      '@fd/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@fd/data':
+        specifier: workspace:*
+        version: link:../data
 
 packages:
 

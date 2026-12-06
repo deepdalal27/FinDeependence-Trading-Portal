@@ -9,3 +9,5 @@ export * from "./quality/validate.js";
 export * from "./stockscans/markdown.js";
 export * from "./stockscans/provider.js";
 export * from "./config.js";
+export * from "./stockscans/statements.js";
+export * from "./stockscans/company.js";

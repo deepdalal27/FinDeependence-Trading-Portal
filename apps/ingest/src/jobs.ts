@@ -1,5 +1,8 @@
 import { addDays, addMonths, compareDates, istDate, type CorporateAction, type DailyBar, type DataQualityIssue, type IsoDate } from "@fd/core";
-import { NseHistoricalProvider, NseLiveProvider, ProviderResponseError, sessionsFromIndexBars, validateDailySeries, validateIndexSeries, type ToolCaller } from "@fd/data";
+import {
+  isUnknownSymbolError, NseHistoricalProvider, NseLiveProvider, ProviderResponseError, sessionsFromIndexBars, validateDailySeries,
+  validateIndexSeries, type ToolCaller,
+} from "@fd/data";
 import {
   databaseSizeBytes, extendWatermark, finishRun, getWatermark, readCorporateActions, readIndexBars, readLastDailyBarBefore,
   recordIssues, startRun, upsertBreadth, upsertCorporateActions, upsertDailyBars, upsertIndexBars, upsertInstrumentsFromQuotes,
@@ -217,6 +220,13 @@ export async function ingestStockHistory(deps: JobDeps, symbols: readonly string
         consecutiveFailures = 0;
         if ((i + 1) % 25 === 0 || i + 1 === symbols.length) deps.log?.(`history ${i + 1}/${symbols.length} (${symbol})`);
       } catch (err) {
+        if (isUnknownSymbolError(err)) {
+          // listed in the live feed but not (yet) in the history server: noted, retried next run, not a failure
+          stats.notInSource = (stats.notInSource ?? 0) + 1;
+          consecutiveFailures = 0;
+          issues.push({ entity: "INGESTION", key: symbol, date: null, code: "SYMBOL_NOT_IN_HISTORY_SOURCE", severity: "INFO", message: (err as Error).message });
+          continue;
+        }
         stats.failures!++;
         consecutiveFailures++;
         issues.push(ingestIssue(symbol, (err as Error).message));

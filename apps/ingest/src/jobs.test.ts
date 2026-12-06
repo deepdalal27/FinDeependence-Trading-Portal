@@ -80,6 +80,19 @@ describe("ingestion jobs (fake MCP servers, real database)", () => {
     expect(flaky.calls.filter((c) => c === "get_stock_history").length).toBe(historyCallsBefore);
   }, 30_000);
 
+  it("a symbol the history server does not know is noted, not counted as a failure", async () => {
+    const source = new Fake("nse-bhavcopy", {
+      get_cache_status: () => fx.get_cache_status,
+      get_corporate_actions: (a) => ({ symbol: String(a.symbol), actions: [] }),
+      get_stock_history: (a) => (a.symbol === "NEWLIST" ? { error: "server error: Symbol not found: NEWLIST" } : { symbol: String(a.symbol), data: [] }),
+    });
+    const res = await ingestStockHistory({ db: h.db, bhavcopy: source, live }, ["NEWLIST", "OLDCO"], 1);
+    expect(res).toMatchObject({ status: "SUCCEEDED", failures: 0, notInSource: 1, symbols: 1 });
+    const codes = (await h.db.select().from(schema.dataQualityIssues)).filter((i) => i.key === "NEWLIST").map((i) => i.code);
+    expect(codes).toEqual(["SYMBOL_NOT_IN_HISTORY_SOURCE"]);
+    expect(await getWatermark(h.db, "daily_bars", "NEWLIST")).toBeNull(); // retried next run
+  });
+
   it("a failing symbol makes the run PARTIAL and is logged, without stopping others", async () => {
     const broken = new Fake("nse-bhavcopy", { get_cache_status: () => fx.get_cache_status, get_corporate_actions: () => fx.reliance_corporate_actions, get_stock_history: () => ({ symbol: "X", data: "not-an-array" }) });
     const res = await ingestStockHistory({ db: h.db, bhavcopy: broken, live }, ["TCS", "INFY"], 1);

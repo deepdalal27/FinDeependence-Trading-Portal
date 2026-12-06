@@ -34,6 +34,14 @@ export interface FetchContext {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/**
+ * The history server does not know the symbol (seen for some recent listings and renamed symbols that the live
+ * feed already lists). Not a data error: the symbol simply has no history here yet.
+ */
+export function isUnknownSymbolError(err: unknown): boolean {
+  return err instanceof ProviderResponseError && /symbol not found|unknown symbol|no such symbol/i.test(err.message);
+}
+
 /** The NSE servers answer some upstream outages with an error body that says to retry. */
 export function isTransientProviderError(err: unknown): boolean {
   return err instanceof ProviderResponseError && /try again|could not be fetched|temporar|timed? ?out/i.test(err.message);

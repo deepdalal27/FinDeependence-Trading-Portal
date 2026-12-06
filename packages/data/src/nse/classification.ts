@@ -89,22 +89,62 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-function records(file: string, text: string, expectedHeader: readonly string[]): Array<Record<string, string>> {
+const SYMBOL = /^[A-Z0-9][A-Z0-9&_.-]*$/;
+const ISIN = /^IN[A-Z0-9]{10}$/;
+
+const issue = (key: string, code: string, severity: DataQualityIssue["severity"], message: string): DataQualityIssue => ({
+  entity: "CLASSIFICATION", key, date: null, code, severity, message,
+});
+
+/** A row that could not be used, with its 1-based line number in the file. */
+interface BadRow {
+  line: number;
+  detail: string;
+}
+
+/** Above this share of unusable rows the file's format has probably changed, and nothing from it is used. */
+export const MAX_BAD_ROW_SHARE = 0.05;
+
+/**
+ * Rows as records keyed by the header. A changed header throws; a row with the wrong number of fields is
+ * returned as null so the caller can report and skip it.
+ */
+function records(file: string, text: string, expectedHeader: readonly string[]): Array<{ line: number; record: Record<string, string> | null }> {
   const [header, ...rows] = parseCsv(text);
   const got = (header ?? []).map((h) => h.trim());
   if (got.length !== expectedHeader.length || got.some((h, i) => h !== expectedHeader[i])) {
     throw new ClassificationFormatError(file, `unexpected header "${got.join(",")}" (expected "${expectedHeader.join(",")}")`);
   }
-  return rows.map((r, n) => {
-    if (r.length !== got.length) throw new ClassificationFormatError(file, `row ${n + 2} has ${r.length} fields, expected ${got.length}`);
-    return Object.fromEntries(got.map((h, i) => [h, r[i]!.trim()]));
-  });
+  return rows.map((r, n) => ({ line: n + 2, record: r.length === got.length ? Object.fromEntries(got.map((h, i) => [h, r[i]!.trim()])) : null }));
+}
+
+/** Throws when too many rows were unusable (a format change); otherwise reports each one and lets the file through. */
+function settleBadRows(file: string, bad: readonly BadRow[], total: number, issues: DataQualityIssue[]): void {
+  if (bad.length === 0) return;
+  if (bad.length > total * MAX_BAD_ROW_SHARE) {
+    throw new ClassificationFormatError(file, `${bad.length} of ${total} rows unusable; first: row ${bad[0]!.line}: ${bad[0]!.detail}`);
+  }
+  for (const b of bad) issues.push(issue(`${file} row ${b.line}`, "ROW_SKIPPED", "WARNING", `${file} row ${b.line} skipped: ${b.detail}`));
+}
+
+const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+/**
+ * An ISIN as published, or null when it is malformed. Invisible characters, spaces and lower case are repaired
+ * (and reported as INFO); anything else is reported as a WARNING and the stock is kept without an ISIN.
+ */
+function readIsin(file: string, line: number, symbol: string, raw: string, issues: DataQualityIssue[]): string | null {
+  if (ISIN.test(raw)) return raw;
+  const repaired = raw.replace(ZERO_WIDTH, "").replace(/\s+/g, "").toUpperCase();
+  if (ISIN.test(repaired)) {
+    issues.push(issue(symbol, "ISIN_REPAIRED", "INFO", `${file} row ${line}: ISIN ${JSON.stringify(raw)} read as ${repaired}`));
+    return repaired;
+  }
+  issues.push(issue(symbol, "INVALID_ISIN", "WARNING", `${file} row ${line}: ISIN ${JSON.stringify(raw)} is not a valid ISIN; kept the stock without one`));
+  return null;
 }
 
 // ---------- files ----------
-
-const SYMBOL = /^[A-Z0-9][A-Z0-9&_.-]*$/;
-const ISIN = /^IN[A-Z0-9]{10}$/;
 
 export const CONSTITUENT_HEADER = ["Company Name", "Industry", "Symbol", "Series", "ISIN Code"] as const;
 
@@ -113,7 +153,7 @@ const ConstituentRow = z.object({
   Industry: z.string().min(1),
   Symbol: z.string().regex(SYMBOL),
   Series: z.string().min(1),
-  "ISIN Code": z.string().regex(ISIN),
+  "ISIN Code": z.string(),
 });
 
 export interface Constituent {
@@ -122,16 +162,36 @@ export interface Constituent {
   sector: string;
   symbol: string;
   series: string;
-  isin: string;
+  /** Null when the published ISIN is malformed (reported as INVALID_ISIN). */
+  isin: string | null;
 }
 
-export function parseConstituentList(file: string, text: string): Constituent[] {
-  return records(file, text, CONSTITUENT_HEADER).map((r, n) => {
-    const p = ConstituentRow.safeParse(r);
-    if (!p.success) throw new ClassificationFormatError(file, `row ${n + 2}: ${p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
+/**
+ * Reads one constituent list. Unusable rows (wrong field count, bad symbol, no name or sector) are skipped and a
+ * malformed ISIN is dropped, each reported in `issues`; a changed header or more than MAX_BAD_ROW_SHARE of
+ * unusable rows throws ClassificationFormatError.
+ */
+export function parseConstituentList(file: string, text: string, issues: DataQualityIssue[] = []): Constituent[] {
+  const rows = records(file, text, CONSTITUENT_HEADER);
+  const out: Constituent[] = [];
+  const bad: BadRow[] = [];
+  const found: DataQualityIssue[] = [];
+  for (const { line, record } of rows) {
+    if (!record) {
+      bad.push({ line, detail: `wrong number of fields (expected ${CONSTITUENT_HEADER.length})` });
+      continue;
+    }
+    const p = ConstituentRow.safeParse(record);
+    if (!p.success) {
+      bad.push({ line, detail: p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") });
+      continue;
+    }
     const v = p.data;
-    return { name: v["Company Name"], sector: v.Industry, symbol: v.Symbol, series: v.Series, isin: v["ISIN Code"] };
-  });
+    out.push({ name: v["Company Name"], sector: v.Industry, symbol: v.Symbol, series: v.Series, isin: readIsin(file, line, v.Symbol, v["ISIN Code"], found) });
+  }
+  settleBadRows(file, bad, rows.length, issues);
+  issues.push(...found);
+  return out;
 }
 
 export const EQUITY_LIST_HEADER = ["SYMBOL", "NAME OF COMPANY", "SERIES", "DATE OF LISTING", "PAID UP VALUE", "MARKET LOT", "ISIN NUMBER", "FACE VALUE"] as const;
@@ -162,20 +222,34 @@ export interface ListedEquity {
   isin: string | null;
 }
 
-export function parseEquityList(text: string): ListedEquity[] {
-  return records("EQUITY_L.csv", text, EQUITY_LIST_HEADER).map((r, n) => {
+/** Reads NSE's equity list; unusable rows are skipped and reported as for the constituent lists. */
+export function parseEquityList(text: string, issues: DataQualityIssue[] = []): ListedEquity[] {
+  const file = "EQUITY_L.csv";
+  const rows = records(file, text, EQUITY_LIST_HEADER);
+  const out: ListedEquity[] = [];
+  const bad: BadRow[] = [];
+  for (const { line, record: r } of rows) {
+    if (!r) {
+      bad.push({ line, detail: `wrong number of fields (expected ${EQUITY_LIST_HEADER.length})` });
+      continue;
+    }
     const symbol = r.SYMBOL!;
-    if (!SYMBOL.test(symbol)) throw new ClassificationFormatError("EQUITY_L.csv", `row ${n + 2}: unexpected symbol "${symbol}"`);
+    if (!SYMBOL.test(symbol)) {
+      bad.push({ line, detail: `unexpected symbol ${JSON.stringify(symbol)}` });
+      continue;
+    }
     const isin = r["ISIN NUMBER"]!;
-    return {
+    out.push({
       symbol,
       name: r["NAME OF COMPANY"]!,
       series: r.SERIES!,
       listingDate: parseNseListingDate(r["DATE OF LISTING"]!),
       faceValue: positiveNumber(r["FACE VALUE"]!),
       isin: ISIN.test(isin) ? isin : null,
-    };
-  });
+    });
+  }
+  settleBadRows(file, bad, rows.length, issues);
+  return out;
 }
 
 // ---------- classification ----------
@@ -204,10 +278,6 @@ export interface ClassificationSnapshot {
   provenance: Provenance;
 }
 
-const issue = (key: string, code: string, severity: DataQualityIssue["severity"], message: string): DataQualityIssue => ({
-  entity: "CLASSIFICATION", key, date: null, code, severity, message,
-});
-
 /**
  * Combines the downloaded files into one classification per stock. Checks the lists against each other
  * (each stock in at most one size list, size lists inside the Total Market, one sector per stock) and reports
@@ -217,9 +287,10 @@ export function buildClassification(
   lists: ReadonlyMap<string, readonly Constituent[]>,
   equities: readonly ListedEquity[],
   provenance: Provenance,
+  parseIssues: readonly DataQualityIssue[] = [],
 ): ClassificationSnapshot {
   const asOf = istDate(new Date(provenance.retrievedAt));
-  const issues: DataQualityIssue[] = [];
+  const issues: DataQualityIssue[] = [...parseIssues];
   const listSizes: Record<string, number> = {};
   const member = new Map<string, Set<string>>(); // symbol → index names
   const cap = new Map<string, CapCategory>();
@@ -286,7 +357,7 @@ export function buildClassification(
     }
     seenEquity.add(e.symbol);
     const c = fromLists.get(e.symbol);
-    if (c && e.isin && c.isin !== e.isin) issues.push(issue(e.symbol, "ISIN_CONFLICT", "WARNING", `${e.symbol}: ISIN ${e.isin} in the equity list, ${c.isin} in the index lists`));
+    if (c?.isin && e.isin && c.isin !== e.isin) issues.push(issue(e.symbol, "ISIN_CONFLICT", "WARNING", `${e.symbol}: ISIN ${e.isin} in the equity list, ${c.isin} in the index lists`));
     stocks.set(e.symbol, {
       symbol: e.symbol, name: e.name, isin: e.isin ?? c?.isin ?? null, series: e.series, listingDate: e.listingDate, faceValue: e.faceValue,
       sector: sector.get(e.symbol) ?? null, marketCapCategory: category(e.symbol), indices: indicesOf(e.symbol),
@@ -355,8 +426,9 @@ export function createPublicFileFetcher(opts: { timeoutMs?: number; retries?: nu
 /** Downloads every list and the equity file, then builds the classification. */
 export async function fetchClassification(fetchText: FetchText, ctx: { now?: () => Date; ingestionRunId?: string | null } = {}): Promise<ClassificationSnapshot> {
   const lists = new Map<string, Constituent[]>();
-  for (const src of CONSTITUENT_LISTS) lists.set(src.key, parseConstituentList(src.url.split("/").pop()!, await fetchText(src.url)));
-  const equities = parseEquityList(await fetchText(EQUITY_LIST_URL));
+  const parseIssues: DataQualityIssue[] = [];
+  for (const src of CONSTITUENT_LISTS) lists.set(src.key, parseConstituentList(src.url.split("/").pop()!, await fetchText(src.url), parseIssues));
+  const equities = parseEquityList(await fetchText(EQUITY_LIST_URL), parseIssues);
   const provenance: Provenance = {
     source: "NSE_PUBLIC_FILES",
     tool: "niftyindices.com IndexConstituent lists + nsearchives EQUITY_L.csv",
@@ -364,5 +436,5 @@ export async function fetchClassification(fetchText: FetchText, ctx: { now?: () 
     exchangeTimestamp: null,
     ingestionRunId: ctx.ingestionRunId ?? null,
   };
-  return buildClassification(lists, equities, provenance);
+  return buildClassification(lists, equities, provenance, parseIssues);
 }

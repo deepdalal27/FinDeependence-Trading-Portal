@@ -23,5 +23,7 @@ run("NSE classification files (live)", () => {
     expect(bySector.size).toBeGreaterThanOrEqual(15);
     expect(bySector.size).toBeLessThanOrEqual(30);
     console.log(JSON.stringify({ asOf: snap.asOf, listSizes: snap.listSizes, byCap: Object.fromEntries(byCap), bySector: Object.fromEntries([...bySector].sort()), issues: snap.issues.length, issueCodes: [...new Set(snap.issues.map((i) => i.code))] }, null, 2));
+    // What the files got wrong, so a change in them is visible in the run's log.
+    for (const i of snap.issues.filter((x) => x.severity !== "INFO").slice(0, 30)) console.log(`${i.severity} ${i.code} ${i.key}: ${i.message}`);
   });
 });

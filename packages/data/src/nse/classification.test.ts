@@ -1,3 +1,4 @@
+import type { DataQualityIssue } from "@fd/core";
 import { describe, expect, it } from "vitest";
 import {
   buildClassification, ClassificationFormatError, CONSTITUENT_LISTS, fetchClassification, parseConstituentList, parseCsv, parseEquityList,
@@ -52,7 +53,31 @@ describe("CSV parsing", () => {
     expect(rows[0]).toEqual({ name: "Adani Enterprises Ltd.", sector: "Metals & Mining", symbol: "ADANIENT", series: "EQ", isin: "INE423A01024" });
     expect(() => parse("x.csv", "Company,Sector,Symbol\nA,B,C")).toThrow(ClassificationFormatError);
     expect(() => parse("x.csv", `${HEADER}\nAdani,Metals,adanient,EQ,INE423A01024`)).toThrow(/Symbol/);
-    expect(() => parse("x.csv", `${HEADER}\nAdani,Metals,ADANIENT,EQ`)).toThrow(/4 fields/);
+    expect(() => parse("x.csv", `${HEADER}\nAdani,Metals,ADANIENT,EQ`)).toThrow(/wrong number of fields/);
+  });
+
+  it("one bad row is skipped and reported; many bad rows mean the format changed", () => {
+    // 40 good rows (fictional symbols, valid ISIN pattern) and one with a broken symbol.
+    const good = Array.from({ length: 40 }, (_, i) => `Company ${i} Ltd.,Capital Goods,CO${i},EQ,INE${String(i).padStart(3, "0")}A01019`);
+    const issues: DataQualityIssue[] = [];
+    const rows = parseConstituentList("list.csv", [HEADER, ...good.slice(0, 20), "Broken Ltd.,Capital Goods,broken sym,EQ,INE999A01019", ...good.slice(20)].join("\n"), issues);
+    expect(rows).toHaveLength(40);
+    expect(issues).toEqual([expect.objectContaining({ code: "ROW_SKIPPED", severity: "WARNING", key: "list.csv row 22" })]);
+    // Three bad rows in 43 is over the 5% limit.
+    const three = [HEADER, ...good, "A,B,bad1,EQ,X", "A,B,bad2,EQ,X", "A,B,bad3,EQ,X"].join("\n");
+    expect(() => parseConstituentList("list.csv", three)).toThrow(/3 of 43 rows unusable/);
+  });
+
+  it("a malformed ISIN keeps the stock without one; invisible characters and lower case are repaired", () => {
+    const issues: DataQualityIssue[] = [];
+    const rows = parseConstituentList(
+      "list.csv",
+      [HEADER, "Demerged Co Ltd.,Capital Goods,DUMMYCO,EQ,DUMMY0000001", "Abb India Ltd.,Capital Goods,ABB,EQ,ine117a01022\u200B"].join("\n"),
+      issues,
+    );
+    expect(rows.map((r) => [r.symbol, r.isin])).toEqual([["DUMMYCO", null], ["ABB", "INE117A01022"]]);
+    expect(issues.map((i) => [i.key, i.code, i.severity])).toEqual([["DUMMYCO", "INVALID_ISIN", "WARNING"], ["ABB", "ISIN_REPAIRED", "INFO"]]);
+    expect(issues[0]!.message).toContain('"DUMMY0000001"');
   });
 
   it("reads NSE's equity list, whose header has stray spaces", () => {
@@ -121,5 +146,18 @@ describe("classification", () => {
     expect(snap.asOf).toBe("2026-12-06"); // 23:30 IST
     expect(snap.provenance).toMatchObject({ source: "NSE_PUBLIC_FILES", ingestionRunId: "run-1" });
     expect(snap.stocks.length).toBe(12);
+  });
+
+  it("problems found while parsing reach the snapshot's issues", async () => {
+    const l = lists();
+    const fetchText = async (url: string) => {
+      const src = CONSTITUENT_LISTS.find((s) => s.url === url);
+      if (src?.key === "microcap250") return `${csv("AXISCADES", "AARTIPHARM")}Placeholder Ltd.,Capital Goods,DUMMYCO,EQ,DUMMY0000001\r\n`;
+      if (src) return csv(...l.get(src.key)!.map((c) => c.symbol as Sym));
+      return [EQUITY_HEADER, ...EQUITY_ROWS].join("\n");
+    };
+    const snap = await fetchClassification(fetchText);
+    expect(snap.issues.find((i) => i.code === "INVALID_ISIN")).toMatchObject({ key: "DUMMYCO", severity: "WARNING" });
+    expect(snap.stocks.find((s) => s.symbol === "DUMMYCO")).toMatchObject({ isin: null, marketCapCategory: "MICRO" });
   });
 });

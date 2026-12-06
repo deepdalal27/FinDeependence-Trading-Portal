@@ -1,0 +1,31 @@
+{
+  "get_cache_status": {"total_records":3438019,"total_evicted":0,"total_symbols":7117,"total_dates":1234,"cache_from":"2021-12-06","cache_to":"2026-12-04","retention_years":5,"cache_hits":103499,"cache_misses":1047,"hit_rate_pct":99.0,"load_time_ms":22768,"est_data_mb":393.5,"jvm_heap_used_mb":1451,"jvm_heap_max_mb":4096,"jvm_heap_free_mb":1006},
+  "reliance_recent": {"symbol":"RELIANCE","from_date":"2026-11-30","to_date":"2026-12-04","trading_days":5,"source":"in-memory-cache","query_ms":0,"data":[
+    {"symbol":"RELIANCE","series":"EQ","ltp":1383.4,"open":1389.0,"high":1391.0,"low":1373.7,"close":1383.4,"prevClose":1382.6,"volume":13388167,"totalTradedValue":1.85306689413E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2026-11-30"},
+    {"symbol":"RELIANCE","series":"EQ","ltp":1369.1,"open":1378.0,"high":1388.0,"low":1367.7,"close":1369.1,"prevClose":1383.4,"volume":20591561,"totalTradedValue":2.82856764683E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2026-12-01"},
+    {"symbol":"RELIANCE","series":"EQ","ltp":1349.1,"open":1362.1,"high":1368.0,"low":1340.0,"close":1349.1,"prevClose":1369.1,"volume":16139138,"totalTradedValue":2.17379915928E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2026-12-02"},
+    {"symbol":"RELIANCE","series":"EQ","ltp":1335.7,"open":1358.1,"high":1360.4,"low":1330.5,"close":1335.7,"prevClose":1349.1,"volume":25838580,"totalTradedValue":3.46128011763E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2026-12-03"},
+    {"symbol":"RELIANCE","series":"EQ","ltp":1341.6,"open":1335.5,"high":1346.7,"low":1322.6,"close":1341.6,"prevClose":1335.7,"volume":16641669,"totalTradedValue":2.22274305647E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2026-12-04"}
+  ],"chunk_months":3,"next_end_date":"2026-11-29"},
+  "hdfcbank_bonus_window": {"symbol":"HDFCBANK","from_date":"2025-08-22","to_date":"2025-08-29","trading_days":4,"source":"in-memory-cache","query_ms":0,"data":[
+    {"symbol":"HDFCBANK","series":"EQ","ltp":1965.5,"open":1989.9,"high":1996.0,"low":1957.1,"close":1964.6,"prevClose":1991.2,"volume":9916751,"totalTradedValue":1.95227142691E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2025-08-22"},
+    {"symbol":"HDFCBANK","series":"EQ","ltp":1969.2,"open":1960.2,"high":1977.4,"low":1957.0,"close":1964.1,"prevClose":1964.6,"volume":8759022,"totalTradedValue":1.72313884244E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2025-08-25"},
+    {"symbol":"HDFCBANK","series":"EQ","ltp":972.3,"open":979.5,"high":985.7,"low":968.0,"close":973.4,"prevClose":1964.1,"volume":16917731,"totalTradedValue":1.64654100309E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2025-08-26"},
+    {"symbol":"HDFCBANK","series":"EQ","ltp":961.8,"open":967.0,"high":972.2,"low":955.0,"close":957.8,"prevClose":973.4,"volume":25438255,"totalTradedValue":2.44738860278E10,"ch52WeekHigh":0.0,"ch52WeekLow":0.0,"mktType":"N","deliveryQty":0,"date":"2025-08-28"}
+  ],"chunk_months":3,"next_end_date":"2025-05-21"},
+  "reliance_corporate_actions": {"symbol":"RELIANCE","from":"2021-12-01","to":"2026-12-06","count":7,"actions":[
+    {"exDate":"2022-08-18","actionType":"DIVIDEND","purpose":"Dividend - Rs 8 Per Share","adjustmentFactor":1.0},
+    {"exDate":"2023-07-20","actionType":"OTHER","purpose":"Demerger","adjustmentFactor":1.0},
+    {"exDate":"2023-08-21","actionType":"DIVIDEND","purpose":"Dividend - Rs 9 Per Share","adjustmentFactor":1.0},
+    {"exDate":"2024-08-19","actionType":"DIVIDEND","purpose":"Dividend - Rs 10 Per Share","adjustmentFactor":1.0},
+    {"exDate":"2024-10-28","actionType":"BONUS","purpose":"Bonus 1:1","adjustmentFactor":0.5},
+    {"exDate":"2025-08-14","actionType":"DIVIDEND","purpose":"Dividend - Rs 5.5 Per Share","adjustmentFactor":1.0},
+    {"exDate":"2026-06-05","actionType":"DIVIDEND","purpose":"Dividend - Rs 6 Per Share","adjustmentFactor":1.0}
+  ]},
+  "nifty_recent": {"index":"Nifty 50","from_date":"2026-12-02","to_date":"2026-12-04","trading_days":3,"data":[
+    {"indexName":"Nifty 50","open":25800.7,"high":25813.85,"low":25536.8,"close":25670.0,"pointsChange":-223.25,"pctChange":-0.86,"volume":312059069,"turnoverCr":29444.69,"pe":20.91,"pb":3.15,"divYield":1.33,"date":"2026-12-02"},
+    {"indexName":"Nifty 50","open":25779.85,"high":25820.0,"low":25480.75,"close":25648.5,"pointsChange":-21.5,"pctChange":-0.08,"volume":0,"turnoverCr":0.0,"pe":20.89,"pb":3.15,"divYield":1.33,"date":"2026-12-03"},
+    {"indexName":"Nifty 50","open":25677.65,"high":25802.65,"low":25457.15,"close":25698.9,"pointsChange":50.4,"pctChange":0.2,"volume":296632748,"turnoverCr":28669.54,"pe":20.93,"pb":3.15,"divYield":1.33,"date":"2026-12-04"}
+  ],"chunk_months":12,"next_end_date":"2025-12-01"},
+  "breadth_2026_12_04": {"date":"2026-12-04","total_stocks":3732,"advances":1606,"declines":2007,"unchanged":119,"ad_ratio":0.8,"total_volume":5445438239}
+}

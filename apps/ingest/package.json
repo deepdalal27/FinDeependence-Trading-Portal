@@ -1,0 +1,18 @@
+{
+  "name": "@fd/ingest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json",
+    "cli": "tsx --env-file-if-exists=../../.env src/cli.ts"
+  },
+  "dependencies": {
+    "@fd/core": "workspace:*",
+    "@fd/data": "workspace:*",
+    "@fd/db": "workspace:*",
+    "drizzle-orm": "^0.45.0"
+  },
+  "devDependencies": { "tsx": "^4.20.0" }
+}

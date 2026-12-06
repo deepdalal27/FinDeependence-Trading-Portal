@@ -1,0 +1,8 @@
+{
+  "reliance_quote": {"updatedAt":"2026-12-06T11:06:27.177804332Z","stock":{"type":"CM","symbol":"RELIANCE","series":"EQ","openPrice":1335.5,"highPrice":1346.7,"lowPrice":1322.6,"preClosePrice":1335.7,"lastTradedPrice":1341.6,"indicativeClosePrice":0.0,"change":5.9,"perChange":0.44,"volume":16641669,"value":2222.727878316,"fiftyTwoWeekHigh":1611.8,"fiftyTwoWeekLow":1152.2,"perChange30d":2.33,"latestTimestamp":"2026-12-04 16:00:28"}},
+  "derivatives_indices": {"nseTimestamp":"04-Dec-2026 15:40:00","updatedAt":"2026-12-06T11:06:37.130999288Z","returned":2,"indices":{"derivatives":[
+    {"indexName":"NIFTY 50","last":25698.9,"previousClose":25648.5,"change":50.4,"percChange":0.2,"open":25677.65,"high":25802.65,"low":25457.15,"timeVal":"04-Dec-2026 15:40"},
+    {"indexName":"NIFTY BANK","last":64118.75,"previousClose":63275.7,"change":843.05,"percChange":1.33,"open":63285.7,"high":64379.7,"low":62616.0,"timeVal":"04-Dec-2026 15:40"}
+  ]}},
+  "allstocks_status": {"available":true,"lastCrawled":"2026-12-06T11:06:27.177905687Z","crawlIntervalMinutes":1,"segmentCounts":{"EQUITY":3159,"SME":591,"CALL_AUCTION":758,"BONDS":6570,"TOTAL":10320}}
+}

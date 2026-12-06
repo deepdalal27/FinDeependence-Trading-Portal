@@ -1,0 +1,64 @@
+# Checks, from GitHub's own servers, that the app can reach NSE's public MCP feeds by itself, then runs a
+# scaled-down daily load into a throwaway database and prints what the data-quality checks found.
+# Nothing is stored: the database lives on the runner and is discarded when the job ends.
+name: NSE live check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ".github/workflows/nse-live-check.yml"
+      - "packages/data/src/mcp/**"
+      - "packages/data/src/nse/**"
+      - "packages/data/src/config.ts"
+      - "apps/ingest/src/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nse-live-check
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MCP_MAX_RPS: "3"
+      MCP_MAX_CONCURRENCY: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Throwaway database on the runner
+        run: echo "PGLITE_DIR=$RUNNER_TEMP/pglite" >> "$GITHUB_ENV"
+
+      - name: Raw reachability (HTTP status of an MCP initialize call)
+        continue-on-error: true
+        run: |
+          for url in https://mcp.nseindia.in/bhavcopy/cm/mcp https://mcp.nseindia.in/cmmkt/mcp; do
+            echo "== $url"
+            curl -sS -o body.txt -w "HTTP %{http_code} in %{time_total}s\n" --max-time 30 \
+              -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"fd-reachability-check","version":"0.1.0"}}}' \
+              "$url" || echo "curl failed with exit code $?"
+            head -c 300 body.txt; echo
+          done
+
+      - name: Live endpoint tests (pnpm test:live)
+        run: pnpm test:live
+
+      # The scheduled job's own command, scaled down: every step runs, and the 6-minute budget is reached on
+      # purpose so the clean stop is exercised too.
+      - name: Sample run of the daily load (1 year, 20 most traded stocks, 6-minute budget)
+        run: pnpm ingest daily --top 20 --years 1 --rest-years 1 --max-minutes 6
+
+      - name: Data-quality report
+        if: always()
+        run: pnpm ingest quality

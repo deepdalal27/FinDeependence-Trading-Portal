@@ -7,14 +7,15 @@
  *   pnpm ingest breadth --years 1
  *   pnpm ingest live                              # delayed snapshot + universe registration
  *   pnpm ingest daily                             # scheduled end-of-day update (indices, breadth, history, live)
+ *   pnpm ingest quality                           # recent runs and data-quality issues found so far
  */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { addMonths } from "@fd/core";
 import { createNseCallers, NseHistoricalProvider, NseLiveProvider } from "@fd/data";
-import { countRows, openDb, schema } from "@fd/db";
-import { eq } from "drizzle-orm";
+import { countRows, openDb, schema, summarizeIssues } from "@fd/db";
+import { desc, eq } from "drizzle-orm";
 import { DEFAULT_INDICES } from "./indices.js";
 import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory } from "./jobs.js";
 
@@ -78,6 +79,15 @@ async function main() {
         console.log(await ingestLiveSnapshot(deps));
         const rows = await handle.db.select({ s: schema.instruments.symbol }).from(schema.instruments).where(eq(schema.instruments.isActive, true));
         console.log(await ingestStockHistory(deps, rows.map((r) => r.s).sort(), years));
+        break;
+      }
+      case "quality": {
+        const runs = await handle.db
+          .select({ kind: schema.ingestionRuns.kind, status: schema.ingestionRuns.status, startedAt: schema.ingestionRuns.startedAt, stats: schema.ingestionRuns.stats })
+          .from(schema.ingestionRuns)
+          .orderBy(desc(schema.ingestionRuns.startedAt))
+          .limit(20);
+        console.log(JSON.stringify({ database: handle.kind, rows: await countRows(handle.db), recentRuns: runs, issues: await summarizeIssues(handle.db) }, null, 2));
         break;
       }
       default:

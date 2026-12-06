@@ -1,5 +1,5 @@
 import type { CorporateAction, DailyBar, DataQualityIssue, IndexBar, IsoDate, LiveIndexValue, LiveQuote, MarketBreadth, Provenance } from "@fd/core";
-import { and, asc, eq, getTableColumns, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, lte, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "./client.js";
 import {
@@ -266,4 +266,25 @@ export async function countRows(db: Db) {
     marketBreadth: await one("market_breadth"),
     dataQualityIssues: await one("data_quality_issues"),
   };
+}
+
+/**
+ * Data-quality issues grouped by entity, code and severity, most frequent first, with one example message
+ * each. Used by run reports, so a reviewer sees what a load found without querying the table.
+ */
+export async function summarizeIssues(db: Db, limit = 50) {
+  const n = sql<number>`count(*)::int`;
+  const rows = await db
+    .select({
+      entity: dataQualityIssues.entity,
+      code: dataQualityIssues.code,
+      severity: dataQualityIssues.severity,
+      count: n,
+      example: sql<string>`min(${dataQualityIssues.key} || coalesce(' ' || ${dataQualityIssues.date}::text, '') || ': ' || ${dataQualityIssues.message})`,
+    })
+    .from(dataQualityIssues)
+    .groupBy(dataQualityIssues.entity, dataQualityIssues.code, dataQualityIssues.severity)
+    .orderBy(desc(n), asc(dataQualityIssues.code))
+    .limit(limit);
+  return rows.map((r) => ({ ...r, count: Number(r.count) }));
 }

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDb, type DbHandle } from "./client.js";
 import {
   countRows, extendWatermark, finishRun, getWatermark, readCorporateActions, readDailyBars, recordIssues, startRun,
-  upsertCorporateActions, upsertDailyBars,
+  summarizeIssues, upsertCorporateActions, upsertDailyBars,
 } from "./repo.js";
 
 let h: DbHandle;
@@ -46,6 +46,16 @@ describe("repository", () => {
     await recordIssues(h.db, null, [issue]);
     await recordIssues(h.db, null, [issue]);
     expect((await countRows(h.db)).dataQualityIssues).toBe(1);
+  });
+
+  it("summarises issues by code, most frequent first", async () => {
+    const mk = (key: string, code: string, date: string | null) =>
+      ({ entity: "DAILY_BAR" as const, key, date, code, severity: "WARNING" as const, message: `${code} found` });
+    await recordIssues(h.db, null, [mk("TCS:EQ", "PRICE_JUMP", "2026-11-03"), mk("INFY:EQ", "PRICE_JUMP", "2026-11-04")]);
+    const s = await summarizeIssues(h.db);
+    expect(s[0]).toMatchObject({ entity: "DAILY_BAR", code: "PRICE_JUMP", severity: "WARNING", count: 2 });
+    expect(s[0]!.example).toBe("INFY:EQ 2026-11-04: PRICE_JUMP found");
+    expect(s.find((r) => r.code === "MISSING_SESSIONS")).toMatchObject({ count: 1, example: "RELIANCE:EQ: x" });
   });
 
   it("watermarks only widen", async () => {

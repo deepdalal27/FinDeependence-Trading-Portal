@@ -51,6 +51,29 @@ jobs:
             head -c 300 body.txt; echo
           done
 
+      # Classification sources (index constituent lists give each stock's industry and market-cap tier).
+      # Reported only: a source that is down or blocks GitHub's servers must not fail the check.
+      - name: Reachability of classification sources
+        continue-on-error: true
+        run: |
+          ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+          for url in \
+            https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv \
+            https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv \
+            https://www.niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv \
+            https://www.niftyindices.com/IndexConstituent/ind_niftysmallcap250list.csv \
+            https://www.niftyindices.com/IndexConstituent/ind_niftymicrocap250_list.csv \
+            https://www.niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv \
+            https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv \
+            https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv \
+            https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv \
+            https://www.amfiindia.com/otherdata/categorisation-of-stocks; do
+            echo "== $url"
+            curl -sSL --compressed -A "$ua" -o body.bin --max-time 30 \
+              -w "HTTP %{http_code} %{content_type} %{size_download} bytes in %{time_total}s\n" "$url" || echo "curl failed with exit code $?"
+            if file body.bin | grep -qi text; then echo "lines: $(wc -l < body.bin)"; head -n 3 body.bin | cut -c1-200; fi
+          done
+
       - name: Live endpoint tests (pnpm test:live)
         run: pnpm test:live
 

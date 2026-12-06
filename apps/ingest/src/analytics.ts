@@ -35,7 +35,7 @@ const SYMBOL_CHUNK = 150;
 /** Name of the equal-weight composite of every classified stock (the benchmark for sector composites). */
 export const ALL_STOCKS_COMPOSITE = "All classified stocks";
 /** Members a sector composite needs on a session. */
-const MIN_COMPOSITE_MEMBERS = 3;
+export const MIN_COMPOSITE_MEMBERS = 3;
 /**
  * Bars per stock that the score sees: enough for the 200-session average and its slope (220), the 52-week range
  * and one-year beta, drawdown and Mansfield strength (252), with a little to spare. Always the same window, so a

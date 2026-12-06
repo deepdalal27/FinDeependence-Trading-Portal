@@ -29,6 +29,13 @@
       "when": 1796590555003,
       "tag": "0003_signals",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796593004827,
+      "tag": "0004_backtest_runs",
+      "breakpoints": true
     }
   ]
 }

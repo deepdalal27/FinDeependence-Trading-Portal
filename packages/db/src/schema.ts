@@ -385,3 +385,20 @@ export const signalLog = pgTable(
   },
   (t) => [index("signal_log_symbol_idx").on(t.symbol, t.horizon, t.date), index("signal_log_date_idx").on(t.date)],
 );
+
+/**
+ * One backtest of the signal rules over stored history (Phase 6): its settings and summary statistics. The trades
+ * themselves are written to a file next to the run (a GitHub Actions artifact), not kept here.
+ */
+export const backtestRuns = pgTable("backtest_runs", {
+  id: serial("id").primaryKey(),
+  horizon: text("horizon").notNull(),
+  fromDate: date("from_date", { mode: "string" }).notNull(),
+  toDate: date("to_date", { mode: "string" }).notNull(),
+  /** Code version (commit) the rules came from. */
+  code: text("code"),
+  params: jsonb("params").notNull(),
+  summary: jsonb("summary").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  runId: uuid("run_id"),
+});

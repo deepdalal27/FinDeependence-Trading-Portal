@@ -1,13 +1,14 @@
 import type { CorporateAction, DailyBar, IndexBar } from "@fd/core";
 import { CONSTITUENT_LISTS, EQUITY_LIST_URL, type ToolCaller } from "@fd/data";
 import {
-  openDb, readClassificationsAsOf, readCurrentSignals, readMarketRegime, readSectorStrength, readSignalLog, readStockScores, readUniverseBreadth, schema,
+  openDb, readBacktestRuns, readClassificationsAsOf, readCurrentSignals, readMarketRegime, readSectorStrength, readSignalLog, readStockScores, readUniverseBreadth, schema,
   upsertCorporateActions, upsertDailyBars, upsertIndexBars, type DbHandle,
 } from "@fd/db";
 import type { StockScore } from "@fd/quant";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ALL_STOCKS_COMPOSITE, RECOMPUTE_SESSIONS, runAnalytics, SCORE_BARS, SECTOR_HISTORY_SESSIONS } from "./analytics.js";
+import { runBacktest } from "./backtest.js";
 import { ingestClassification } from "./jobs.js";
 
 const noCalls: ToolCaller = { serverId: "none", callTool: async () => ({ text: "", isError: true }) };
@@ -280,3 +281,70 @@ describe("analytics job (real database, stored bars only)", () => {
     expect((await runAnalytics(deps, { full: true, skipUnchangedFor: "commit-b" })).skipped).toBeUndefined();
   }, 120_000);
 });
+
+describe("backtest job (stored bars only)", () => {
+  const deps = () => ({ db: h.db, bhavcopy: noCalls, live: noCalls });
+  const from = ds[N - 60]!;
+  const to = ds[N - 20]!;
+
+  it("plays each new buy forward over the sessions after its signal, and stores a summary", async () => {
+    const res = await runBacktest(deps(), { horizon: "SWING", from, to, every: 2, code: "commit-x" });
+    expect(res.status).toBe("SUCCEEDED");
+    const s = res.summary!;
+    require_(s.sessions === 21, `sessions ${s.sessions}`);
+    expect(s.stocksPerSession).toBe(120);
+    expect(s.newBuys).toBeGreaterThan(0);
+    expect(s.newBuys).toBe(res.trades.length + s.skippedLive);
+    for (const t of res.trades) {
+      expect(t.signalDate >= from && t.signalDate <= to).toBe(true);
+      expect(["BUY", "STRONG_BUY"]).toContain(t.recommendation);
+      if (t.result.status !== "NO_ENTRY") {
+        expect(t.result.entryDate > t.signalDate).toBe(true); // orders start the session after the signal
+        expect(t.benchmarkReturnPct).not.toBeNull();
+      }
+    }
+    expect(s.entered).toBe(res.trades.filter((t) => t.result.status !== "NO_ENTRY").length);
+    expect(s.overall.trades + s.open).toBe(s.entered);
+    expect(s.byFold.length).toBeGreaterThan(0);
+    expect(s.biases.join(" ")).toMatch(/Survivorship/);
+    // The portfolio over the same sessions, next to Nifty 50 held throughout.
+    expect(s.portfolio.taken).toBeGreaterThan(0);
+    expect(s.portfolio.taken + s.portfolio.skipped.maxPositions + s.portfolio.skipped.cash + s.portfolio.skipped.size).toBe(s.entered);
+    expect(s.portfolio.curve[0]!.date).toBe(from);
+    expect(s.portfolio.stats).not.toBeNull();
+    expect(s.benchmark!.start).toBe(from);
+    const [run] = await readBacktestRuns(h.db, 1);
+    expect(run).toMatchObject({ horizon: "SWING", fromDate: from, toDate: to, code: "commit-x" });
+    expect((run!.summary as typeof s).entered).toBe(s.entered);
+  }, 120_000);
+
+  it("no look-ahead: the signals up to a session do not change when later bars change", async () => {
+    const signalsOf = (r: Awaited<ReturnType<typeof runBacktest>>) =>
+      r.trades.map((t) => [t.symbol, t.signalDate, t.recommendation, t.confidence, t.composite].join("|"));
+    const before = await runBacktest(deps(), { horizon: "SWING", from, to, every: 2 });
+    // Rewrite every stock's bars after the last signal session as a crash.
+    const later = ds.slice(N - 19);
+    const [orig] = [await h.db.select().from(schema.dailyBars).where(eq(schema.dailyBars.date, later[0]!))];
+    const crash = orig!.map((b) => ({
+      symbol: b.symbol, series: b.series, date: b.date, open: b.open * 0.5, high: b.open * 0.5, low: b.open * 0.4, close: b.open * 0.45, prevClose: null, last: null,
+      volume: b.volume, tradedValue: b.tradedValue, vwap: null, deliveryQty: null, provenance: prov("NSE_BHAVCOPY_MCP"),
+    }));
+    await upsertDailyBars(h.db, crash);
+    try {
+      const after = await runBacktest(deps(), { horizon: "SWING", from, to, every: 2 });
+      expect(signalsOf(after)).toEqual(signalsOf(before));
+      // ...while the trades open on that session see the crash.
+      const hit = after.trades.filter((t) => t.result.status !== "NO_ENTRY" && t.result.exits.some((x) => x.date === later[0]));
+      expect(hit.every((t) => t.result.status !== "NO_ENTRY" && t.result.exits.at(-1)!.reason.endsWith("STOP"))).toBe(true);
+    } finally {
+      await upsertDailyBars(h.db, orig!.map((b) => ({
+        symbol: b.symbol, series: b.series, date: b.date, open: b.open, high: b.high, low: b.low, close: b.close, prevClose: b.prevClose, last: b.last,
+        volume: b.volume, tradedValue: b.tradedValue, vwap: b.vwap, deliveryQty: b.deliveryQty, provenance: prov("NSE_BHAVCOPY_MCP"),
+      })));
+    }
+  }, 180_000);
+});
+
+function require_(cond: boolean, msg: string): void {
+  if (!cond) throw new Error(msg);
+}

@@ -42,6 +42,14 @@ export function isUnknownSymbolError(err: unknown): boolean {
   return err instanceof ProviderResponseError && /symbol not found|unknown symbol|no such symbol/i.test(err.message);
 }
 
+/**
+ * "No data for index 'X' between A and B": the range is outside what the server holds. Its index history is much
+ * shorter than its stock history (2 years against 5, found on the first full load in December 2026).
+ */
+export function isNoIndexDataError(err: unknown): boolean {
+  return err instanceof ProviderResponseError && /no data for index/i.test(err.message);
+}
+
 /** The NSE servers answer some upstream outages with an error body that says to retry. */
 export function isTransientProviderError(err: unknown): boolean {
   return err instanceof ProviderResponseError && /try again|could not be fetched|temporar|timed? ?out/i.test(err.message);
@@ -120,17 +128,28 @@ export class NseHistoricalProvider {
     return [...out.values()].sort((a, b) => compareDates(a.date, b.date));
   }
 
+  /**
+   * Daily bars for one index in [from, to], newest chunk first. The walk stops where the server's index history
+   * ends, so the result can start later than `from`; it is empty if the server has nothing in the range (an
+   * unknown index name, or a range entirely before its history).
+   */
   async getIndexBars(indexName: string, from: IsoDate, to: IsoDate): Promise<IndexBar[]> {
     const out = new Map<string, IndexBar>();
     let end: IsoDate = to;
     const maxChunks = Math.ceil(monthsBetween(from, to) / INDEX_CHUNK_MONTHS) + 2;
     for (let i = 0; i < maxChunks && compareDates(end, from) >= 0; i++) {
-      const res = await this.caller.callTool("get_index_history", {
-        indexName,
-        months: INDEX_CHUNK_MONTHS,
-        endDate: end,
-      });
-      const raw = parseToolJson("get_index_history", res, RawIndexHistory);
+      let raw: z.infer<typeof RawIndexHistory>;
+      try {
+        raw = parseToolJson(
+          "get_index_history",
+          await this.caller.callTool("get_index_history", { indexName, months: INDEX_CHUNK_MONTHS, endDate: end }),
+          RawIndexHistory,
+        );
+      } catch (err) {
+        // walking back past the start of the server's index history: everything there is has been read
+        if (isNoIndexDataError(err)) break;
+        throw err;
+      }
       const prov = this.prov("get_index_history");
       for (const b of raw.data) {
         if (compareDates(b.date, from) < 0 || compareDates(b.date, to) > 0) continue;

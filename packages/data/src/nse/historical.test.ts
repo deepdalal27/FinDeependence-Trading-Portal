@@ -87,6 +87,27 @@ describe("NseHistoricalProvider other tools", () => {
     expect(bars[2]!.pe).toBe(20.93);
   });
 
+  it("index bars: stop where the server's index history ends (2 years), and still fail on other errors", async () => {
+    // the server's own answer for a chunk before its index history (probed 2026-12-06)
+    const noData = (a: Record<string, unknown>) => ({
+      error: `No data for index '${String(a.indexName)}' between 2022-12-01 and 2023-12-01`,
+      similar_indices: ["NIFTY 50", "NIFTY 500"],
+      hint: "Use get_index_snapshot to list all available index names",
+    });
+    const walk = new FakeToolCaller("nse-bhavcopy", {
+      get_index_history: (a) => (String(a.endDate) >= "2026-01-01" ? fx.nifty_recent : noData(a)),
+    });
+    const bars = await new NseHistoricalProvider(walk, { now }).getIndexBars("Nifty 50", "2021-12-06", "2026-12-04");
+    expect(bars.map((b) => b.date)).toEqual(["2026-12-02", "2026-12-03", "2026-12-04"]);
+    expect(walk.calls.map((c) => c.args.endDate)).toEqual(["2026-12-04", "2025-12-01"]);
+
+    const none = new FakeToolCaller("nse-bhavcopy", { get_index_history: noData });
+    expect(await new NseHistoricalProvider(none, { now }).getIndexBars("Nifty Typo", "2021-12-06", "2026-12-04")).toEqual([]);
+
+    const down = new FakeToolCaller("nse-bhavcopy", { get_index_history: () => ({ error: "Internal error" }) });
+    await expect(new NseHistoricalProvider(down, { now }).getIndexBars("Nifty 50", "2025-12-06", "2026-12-04")).rejects.toThrow(ProviderResponseError);
+  });
+
   it("corporate actions: maps demergers and keeps the server factor", async () => {
     const { actions, warning } = await p.getCorporateActions("RELIANCE", "2021-12-01", "2026-12-06");
     expect(warning).toBeNull();

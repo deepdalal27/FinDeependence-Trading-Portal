@@ -1,5 +1,5 @@
 import type { CorporateAction, DailyBar, DataQualityIssue, IndexBar, IsoDate, LiveIndexValue, LiveQuote, MarketBreadth, Provenance } from "@fd/core";
-import { and, asc, desc, eq, getTableColumns, gte, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, lt, lte, ne, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "./client.js";
 import {
@@ -70,6 +70,17 @@ export async function finishRun(
     .update(ingestionRuns)
     .set({ status, stats, error, finishedAt: new Date().toISOString() })
     .where(eq(ingestionRuns.id, id));
+}
+
+/** The most recent finished run of a kind (RUNNING rows, including ones a crash left behind, are skipped). */
+export async function lastFinishedRun(db: Db, kind: string) {
+  const [row] = await db
+    .select({ id: ingestionRuns.id, status: ingestionRuns.status, params: ingestionRuns.params, stats: ingestionRuns.stats, startedAt: ingestionRuns.startedAt })
+    .from(ingestionRuns)
+    .where(and(eq(ingestionRuns.kind, kind), ne(ingestionRuns.status, "RUNNING")))
+    .orderBy(desc(ingestionRuns.startedAt))
+    .limit(1);
+  return row ?? null;
 }
 
 export async function recordIssues(db: Db, runId: string | null, issues: readonly DataQualityIssue[]): Promise<number> {

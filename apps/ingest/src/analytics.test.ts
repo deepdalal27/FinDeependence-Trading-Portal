@@ -1,8 +1,8 @@
 import type { CorporateAction, DailyBar, IndexBar } from "@fd/core";
 import { CONSTITUENT_LISTS, EQUITY_LIST_URL, type ToolCaller } from "@fd/data";
 import {
-  openDb, readClassificationsAsOf, readMarketRegime, readSectorStrength, readStockScores, readUniverseBreadth, schema, upsertCorporateActions,
-  upsertDailyBars, upsertIndexBars, type DbHandle,
+  openDb, readClassificationsAsOf, readCurrentSignals, readMarketRegime, readSectorStrength, readSignalLog, readStockScores, readUniverseBreadth, schema,
+  upsertCorporateActions, upsertDailyBars, upsertIndexBars, type DbHandle,
 } from "@fd/db";
 import type { StockScore } from "@fd/quant";
 import { eq } from "drizzle-orm";
@@ -197,11 +197,37 @@ describe("analytics job (real database, stored bars only)", () => {
     expect(detail("IT7").risk.metrics.maxDrawdown1yPct!).toBeLessThan(40);
     expect(detail("IT7").components.trend.score).toBeGreaterThan(50);
     expect(SCORE_BARS).toBeLessThan(N); // the window, not the whole history, is scored
+
+    // Signals: one per stock and horizon. Illiquid stocks are avoided whatever their score; rising IT stocks are
+    // never a reduce or sell; nothing has fundamentals, so no investment call is made (and none is logged).
+    expect(res).toMatchObject({ signals: 360 });
+    const sigs = await readCurrentSignals(h.db);
+    expect(sigs).toHaveLength(360);
+    const call = (symbol: string, horizon: string) => sigs.find((x) => x.symbol === symbol && x.horizon === horizon)!;
+    expect(call("MET0", "POSITIONAL")).toMatchObject({ recommendation: "AVOID", stop: null, since: latest });
+    for (let k = 0; k < 40; k++) expect(["STRONG_BUY", "BUY", "HOLD"]).toContain(call(`IT${k}`, "POSITIONAL").recommendation);
+    expect(sigs.filter((x) => x.horizon === "INVESTMENT").every((x) => x.recommendation === "INSUFFICIENT_DATA")).toBe(true);
+    const buys = sigs.filter((x) => x.recommendation === "BUY" || x.recommendation === "STRONG_BUY");
+    for (const b of buys) {
+      expect(b.stop!).toBeLessThan(b.entryLow!);
+      expect(b.target1!).toBeGreaterThan(b.entry!);
+      expect(b.rewardRisk1!).toBeGreaterThanOrEqual(1.5);
+    }
+    // A hold stores the holder's stop and the levels above, but no entry.
+    const holds = sigs.filter((x) => x.recommendation === "HOLD");
+    expect(holds.length).toBeGreaterThan(0);
+    for (const x of holds) expect(x).toMatchObject({ entryType: "HOLDING", entry: null, entryLow: null, entryHigh: null, stop: expect.any(Number) });
+    // First calls are logged, except "insufficient data".
+    const logged = await readSignalLog(h.db, { date: latest });
+    expect(logged).toHaveLength(sigs.filter((x) => x.recommendation !== "INSUFFICIENT_DATA").length);
+    expect(res).toMatchObject({ signalChanges: logged.length });
+    expect(logged.find((l) => l.symbol === "MET0" && l.horizon === "SWING")!.change).toMatch(/^First call: Avoid/);
   });
 
   it("later runs recompute only the recent sessions, and agree with the first run", async () => {
     const before = await readMarketRegime(h.db, "1900-01-01", "2999-12-31");
     const scoresAfterFirstRun = await readStockScores(h.db, ds.at(-1)!);
+    const signalsLoggedBefore = (await readSignalLog(h.db, { date: ds.at(-1)! })).length;
     const res = await runAnalytics({ db: h.db, bhavcopy: noCalls, live: noCalls });
     expect(res).toMatchObject({ status: "SUCCEEDED", sessions: RECOMPUTE_SESSIONS, breadthRows: RECOMPUTE_SESSIONS });
     const after = await readMarketRegime(h.db, "1900-01-01", "2999-12-31");
@@ -212,6 +238,10 @@ describe("analytics job (real database, stored bars only)", () => {
     // differ in the last floating-point digits.)
     const latest = res.result.latest!;
     expect(res).toMatchObject({ scores: 120 });
+    // The same data gives the same calls: nothing new in the log, and each call keeps the session it began.
+    expect(res).toMatchObject({ signals: 360, signalChanges: 0 });
+    expect((await readSignalLog(h.db, { date: latest })).length).toBe(signalsLoggedBefore);
+    expect((await readCurrentSignals(h.db)).every((x) => x.since === latest)).toBe(true);
     const again = await readStockScores(h.db, latest);
     const labels = (rows: typeof again) => rows.map((r) => [r.symbol, r.barDate, r.swingStatus, r.positionalStatus, r.investmentStatus, r.riskLevel, r.failedFilters]);
     expect(labels(again)).toEqual(labels(scoresAfterFirstRun));
@@ -223,4 +253,30 @@ describe("analytics job (real database, stored bars only)", () => {
       }
     });
   });
+
+  it("a repeat with the same code and unchanged data is skipped; new data or new code computes again", async () => {
+    const deps = { db: h.db, bhavcopy: noCalls, live: noCalls };
+    const first = await runAnalytics(deps, { skipUnchangedFor: "commit-a" });
+    expect(first).toMatchObject({ status: "SUCCEEDED", scores: 120 });
+    expect(first.skipped).toBeUndefined();
+
+    const logs: string[] = [];
+    const repeat = await runAnalytics({ ...deps, log: (m: string) => logs.push(m) }, { skipUnchangedFor: "commit-a" });
+    expect(repeat).toMatchObject({ status: "SUCCEEDED", skipped: 1 });
+    expect(repeat.result.latest).toBeNull();
+    expect(logs.join("\n")).toMatch(/unchanged .* skipped/);
+    // A skipped run is recorded with the same inputs, so the next repeat is skipped too.
+    expect(await runAnalytics(deps, { skipUnchangedFor: "commit-a" })).toMatchObject({ skipped: 1 });
+
+    // New code computes; so does a stored bar written again, even with the same values.
+    expect((await runAnalytics(deps, { skipUnchangedFor: "commit-b" })).skipped).toBeUndefined();
+    expect(await runAnalytics(deps, { skipUnchangedFor: "commit-b" })).toMatchObject({ skipped: 1 });
+    const again = stockBars("IT0", [100]).map((b) => ({ ...b, provenance: { ...b.provenance, retrievedAt: "2026-03-21T12:00:00.000Z" } }));
+    const [stored] = await h.db.select().from(schema.dailyBars).where(eq(schema.dailyBars.symbol, "IT0")).orderBy(schema.dailyBars.date).limit(1);
+    await upsertDailyBars(h.db, again.map((b) => ({ ...b, open: stored!.open, high: stored!.high, low: stored!.low, close: stored!.close, volume: stored!.volume, tradedValue: stored!.tradedValue })));
+    expect((await runAnalytics(deps, { skipUnchangedFor: "commit-b" })).skipped).toBeUndefined();
+    // Without a code version (a manual run) and with --full, nothing is skipped.
+    expect((await runAnalytics(deps)).skipped).toBeUndefined();
+    expect((await runAnalytics(deps, { full: true, skipUnchangedFor: "commit-b" })).skipped).toBeUndefined();
+  }, 120_000);
 });

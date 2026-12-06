@@ -6,8 +6,8 @@ from stored data (`pnpm ingest analytics`), and the formulas live in `packages/q
 own.
 
 **What the score is not.** It is not a recommendation. BUY / HOLD / SELL signals, entry zones, stops and targets
-come in Phase 5, built on top of it with their own rules (for example, a strong stock in an adverse market is not
-enough for a BUY). Every weight and threshold below is a **starting hypothesis**, the project's initial weights
+are built on top of it with their own rules ([SIGNALS.md](SIGNALS.md); for example, a strong stock in an adverse
+market is not enough for a BUY). Every weight and threshold below is a **starting hypothesis**, the project's initial weights
 for the positional horizon, not a tuned or validated value. Phase 6 tests them out of sample; until then the score
 describes the data, it does not predict returns.
 
@@ -105,7 +105,7 @@ filter detail says so.
 ## Risk score (0–100, higher is riskier)
 
 Kept apart from the composite: a calm stock is not a better idea, and a risky one is not a worse one; risk decides
-how much to commit (Phase 5), not whether a setup is attractive. Six measures, each mapped to 0, ⅓, ⅔ or 1 by bands:
+how much to commit ([SIGNALS.md](SIGNALS.md)), not whether a setup is attractive. Six measures, each mapped to 0, ⅓, ⅔ or 1 by bands:
 
 | Measure | Bands (risk rises past each) |
 |---|---|
@@ -131,7 +131,8 @@ the same components, not extra evidence.
 own last bar (`bar_date`), the three horizon composites and statuses, the headline numbers, the risk level, the
 failed filters, and `detail`, the full score with every component, rule and filter. A stock that stops trading
 keeps its last row with its date; read by date to get one session's scores. Scores can always be recomputed from
-the stored bars. A dated history of scores is not kept yet; Phase 5 logs every signal change.
+the stored bars. A dated history of scores is not kept; every change of signal is logged instead
+([SIGNALS.md](SIGNALS.md)).
 
 ## Known limits
 

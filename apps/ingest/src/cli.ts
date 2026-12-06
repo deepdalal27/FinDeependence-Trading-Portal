@@ -28,7 +28,7 @@ import { addMonths } from "@fd/core";
 import { createNseCallers, NseHistoricalProvider, NseLiveProvider } from "@fd/data";
 import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, schema, summarizeIssues } from "@fd/db";
 import { desc } from "drizzle-orm";
-import { runAnalytics } from "./analytics.js";
+import { runAnalytics, summarizeSignals } from "./analytics.js";
 import { DEFAULT_INDICES } from "./indices.js";
 import { ingestBreadth, ingestClassification, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
 
@@ -128,8 +128,9 @@ async function main() {
           }, true],
           [`stock history, all active, ${restYears}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db), restYears), true],
           ["analytics", async () => {
-            const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined });
-            return { ...stats, summary: summarize(result) };
+            // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
+            const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { skipUnchangedFor: process.env.GITHUB_SHA ?? null });
+            return stats.skipped ? stats : { ...stats, summary: summarize(result) };
           }, false],
         ];
         const failed: string[] = [];
@@ -183,10 +184,22 @@ function summarize(r: Awaited<ReturnType<typeof runAnalytics>>["result"]) {
     leadingThemes: top(r.thematicIndices),
     leadingSectorComposites: top(r.sectorComposites),
     scores: r.scoreSummary,
-    // Highest composite scores (decision support, not recommendations: signals come in Phase 5).
     highestSwing: highest(r.scores, "SWING"),
     highestPositional: highest(r.scores, "POSITIONAL"),
+    // Signals: decision support from rule-based scores, not investment advice.
+    signals: summarizeSignals(r.signals, r.signalChanges),
+    swingBuys: buys(r.signals, "SWING"),
+    positionalBuys: buys(r.signals, "POSITIONAL"),
+    signalChanges: r.signalChanges.slice(0, 15).map((c) => `${c.symbol} ${c.horizon.toLowerCase()}: ${c.change}`),
   };
+}
+
+function buys(sigs: Awaited<ReturnType<typeof runAnalytics>>["result"]["signals"], h: "SWING" | "POSITIONAL", n = 10) {
+  return sigs
+    .filter((s) => s.horizon === h && (s.recommendation === "BUY" || s.recommendation === "STRONG_BUY") && s.plan)
+    .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0) || (b.composite ?? 0) - (a.composite ?? 0))
+    .slice(0, n)
+    .map((s) => `${s.symbol} ${s.recommendation} (confidence ${s.confidence}, ${s.plan!.entryType.toLowerCase()} ${s.plan!.entryLow.toFixed(2)}–${s.plan!.entryHigh.toFixed(2)}, stop ${s.plan!.stop.toFixed(2)}, ${s.plan!.rewardRisk1.toFixed(1)}R)`);
 }
 
 function highest(scores: Awaited<ReturnType<typeof runAnalytics>>["result"]["scores"], h: "SWING" | "POSITIONAL" | "INVESTMENT", n = 10) {

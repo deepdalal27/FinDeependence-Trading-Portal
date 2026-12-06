@@ -2,11 +2,13 @@
  * Storage for classification history and derived analytics (breadth, market regime, sector strength, scores).
  * Derived rows carry the run that computed them; they can always be recomputed from the stored market data.
  */
-import type { IsoDate, MarketCapCategory, Provenance } from "@fd/core";
-import { and, asc, desc, gte, inArray, lte, sql } from "drizzle-orm";
+import { addDays, type IsoDate, type MarketCapCategory, type Provenance } from "@fd/core";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import { excluded } from "./repo.js";
-import { corporateActions, dailyBars, instrumentClassifications, instruments, marketBreadth, marketRegime, sectorStrength, stockScores, universeBreadth } from "./schema.js";
+import {
+  corporateActions, dailyBars, indexBars, instrumentClassifications, instruments, marketBreadth, marketRegime, sectorStrength, stockScores, universeBreadth,
+} from "./schema.js";
 
 const BATCH = 500;
 
@@ -145,6 +147,32 @@ export interface LeanBar {
 
 /** Equity trading series, in order of preference when a stock has two on one date. BE and BZ trade for trade. */
 export const EQUITY_SERIES = ["EQ", "BE", "BZ"] as const;
+
+/**
+ * A fingerprint of everything the analytics job reads: the benchmark's latest session, and the row count and latest
+ * write time of the equity bars in the job's window, the index bars, corporate actions, classifications and NSE's
+ * advance/decline counts. Every upsert refreshes `retrieved_at`, so any write changes it. Only small aggregates
+ * leave the database, so checking it costs almost no network transfer.
+ */
+export async function analyticsInputs(db: Db, benchmark: string, lookbackDays: number): Promise<Record<string, string>> {
+  const [b] = await db.select({ d: sql<string | null>`max(${indexBars.date})::text` }).from(indexBars).where(eq(indexBars.indexName, benchmark));
+  const latest = b?.d ?? null;
+  const agg = async (rows: Promise<Array<{ n: number; at: string | null }>>) => {
+    const [r] = await rows;
+    return `${r?.n ?? 0}|${r?.at ?? ""}`;
+  };
+  const fields = { n: sql<number>`count(*)::int` };
+  return {
+    latest: latest ?? "",
+    equityBars: latest
+      ? await agg(db.select({ ...fields, at: sql<string | null>`max(${dailyBars.retrievedAt})::text` }).from(dailyBars).where(gte(dailyBars.date, addDays(latest, -lookbackDays))))
+      : "",
+    indexBars: await agg(db.select({ ...fields, at: sql<string | null>`max(${indexBars.retrievedAt})::text` }).from(indexBars)),
+    corporateActions: await agg(db.select({ ...fields, at: sql<string | null>`max(${corporateActions.retrievedAt})::text` }).from(corporateActions)),
+    classifications: await agg(db.select({ ...fields, at: sql<string | null>`max(${instrumentClassifications.retrievedAt})::text` }).from(instrumentClassifications)),
+    exchangeBreadth: await agg(db.select({ ...fields, at: sql<string | null>`max(${marketBreadth.retrievedAt})::text` }).from(marketBreadth)),
+  };
+}
 
 /** Symbols with any equity-series bar in the range. */
 export async function listSymbolsWithBars(db: Db, from: IsoDate, to: IsoDate): Promise<string[]> {

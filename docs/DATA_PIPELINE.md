@@ -25,6 +25,10 @@
    stats) and its `data_quality_issues`.
 6. **Incremental updates** — `ingestion_watermarks` stores the queried range per dataset and key; later runs fetch
    only older history still missing and new sessions.
+7. **Corporate-action lookups** — NSE's lookup sometimes answers "could not be fetched … try again". The provider
+   retries such answers twice with a delay; if it still fails, the bars are stored anyway (they are unadjusted),
+   a `CA_UNAVAILABLE` issue is logged, and the corporate-action watermark is not advanced, so the next run fetches
+   the actions again. An error is never read as "no corporate actions".
 
 ## Corporate-action adjustment
 

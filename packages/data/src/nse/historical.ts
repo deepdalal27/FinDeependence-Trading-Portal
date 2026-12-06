@@ -10,7 +10,7 @@ import {
   type Provenance,
 } from "@fd/core";
 import { finiteOrNull, parseToolJson, positiveOrNull } from "../mcp/json.js";
-import type { ToolCaller } from "../mcp/types.js";
+import { ProviderResponseError, type ToolCaller } from "../mcp/types.js";
 import { parseCorporateActionFactor } from "../quality/corporate-actions.js";
 import type {
   RawIndexBar,
@@ -28,6 +28,15 @@ import type { z } from "zod";
 export interface FetchContext {
   ingestionRunId?: string | null;
   now?: () => Date;
+  /** Retries for answers the server marks as temporary ("try again shortly"). Default 2. */
+  transientRetries?: number;
+  transientDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** The NSE servers answer some upstream outages with an error body that says to retry. */
+export function isTransientProviderError(err: unknown): boolean {
+  return err instanceof ProviderResponseError && /try again|could not be fetched|temporar|timed? ?out/i.test(err.message);
 }
 
 export interface CacheStatus {
@@ -149,16 +158,31 @@ export class NseHistoricalProvider {
     from: IsoDate,
     to: IsoDate,
   ): Promise<{ actions: CorporateAction[]; warning: string | null }> {
-    const raw = parseToolJson(
-      "get_corporate_actions",
-      await this.caller.callTool("get_corporate_actions", { symbol, fromDate: from, toDate: to }),
-      RawCorporateActions,
+    const raw = await this.withTransientRetry(async () =>
+      parseToolJson(
+        "get_corporate_actions",
+        await this.caller.callTool("get_corporate_actions", { symbol, fromDate: from, toDate: to }),
+        RawCorporateActions,
+      ),
     );
     const prov = this.prov("get_corporate_actions");
     return {
       warning: raw.warning ?? null,
       actions: raw.actions.map((a) => normaliseCorporateAction(symbol, a, prov)),
     };
+  }
+
+  private async withTransientRetry<T>(fn: () => Promise<T>): Promise<T> {
+    const retries = this.ctx.transientRetries ?? 2;
+    const sleep = this.ctx.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        if (attempt >= retries || !isTransientProviderError(err)) throw err;
+        await sleep((this.ctx.transientDelayMs ?? 2_000) * (attempt + 1));
+      }
+    }
   }
 
   async getMarketBreadth(date: IsoDate): Promise<MarketBreadth> {

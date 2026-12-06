@@ -100,14 +100,27 @@ export async function ingestStockHistory(deps: JobDeps, symbols: readonly string
       try {
         const wm = await getWatermark(deps.db, "daily_bars", symbol);
         const ranges = missingRanges(wanted, status.to, wm?.earliestDate ?? null, wm?.latestDate ?? null);
-        if (ranges.length === 0) {
+        const caWm = await getWatermark(deps.db, "corporate_actions", symbol);
+        const caCurrent = caWm?.earliestDate != null && caWm.latestDate != null && compareDates(caWm.earliestDate, wanted) <= 0 && compareDates(caWm.latestDate, status.to) >= 0;
+        if (ranges.length === 0 && caCurrent) {
           stats.symbols++;
           continue;
         }
-        // corporate actions: always the full wanted window, so new announcements are picked up
-        const ca = await hist.getCorporateActions(symbol, wanted, status.to);
-        if (ca.warning) issues.push({ entity: "CORPORATE_ACTION", key: symbol, date: null, code: "CA_LIST_INCOMPLETE", severity: "WARNING", message: ca.warning });
-        stats.corporateActions += await upsertCorporateActions(deps.db, ca.actions);
+        // Corporate actions over the whole window, so new announcements are picked up. NSE's lookup fails
+        // transiently at times; then the bars are still stored (they are unadjusted anyway), the gap is
+        // logged, and the next run retries because the corporate-action watermark was not advanced.
+        if (!caCurrent) {
+          try {
+            const ca = await hist.getCorporateActions(symbol, wanted, status.to);
+            if (ca.warning) issues.push({ entity: "CORPORATE_ACTION", key: symbol, date: null, code: "CA_LIST_INCOMPLETE", severity: "WARNING", message: ca.warning });
+            stats.corporateActions += await upsertCorporateActions(deps.db, ca.actions);
+            if (!ca.warning) await extendWatermark(deps.db, "corporate_actions", symbol, wanted, status.to);
+          } catch (err) {
+            if (!(err instanceof ProviderResponseError)) throw err;
+            stats.caUnavailable = (stats.caUnavailable ?? 0) + 1;
+            issues.push({ entity: "CORPORATE_ACTION", key: symbol, date: null, code: "CA_UNAVAILABLE", severity: "WARNING", message: `${err.message} — jumps in this run may be flagged as unexplained; retried next run` });
+          }
+        }
         const actions = await readCorporateActions(deps.db, symbol);
         for (const [from, to] of ranges) {
           const bars = await hist.getDailyBars(symbol, from, to);

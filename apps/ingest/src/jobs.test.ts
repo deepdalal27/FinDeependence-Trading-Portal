@@ -60,8 +60,28 @@ describe("ingestion jobs (fake MCP servers, real database)", () => {
     expect(bhavcopy.calls.filter((c) => c === "get_stock_history").length).toBe(before); // nothing new to fetch
   });
 
+  it("an unavailable corporate-action lookup does not block bars, is logged, and is retried next run", async () => {
+    let caCalls = 0;
+    const flaky = new Fake("nse-bhavcopy", {
+      get_cache_status: () => fx.get_cache_status,
+      get_stock_history: (a) => (a.symbol === "RELIANCE" ? fx.reliance_recent : { symbol: String(a.symbol), data: [] }),
+      get_corporate_actions: () => (++caCalls === 1 ? { error: "NSE unavailable" } : fx.reliance_corporate_actions),
+    });
+    const deps = { db: h.db, bhavcopy: flaky, live };
+    const first = await ingestStockHistory(deps, ["RELIANCE"], 1);
+    expect(first).toMatchObject({ status: "SUCCEEDED", caUnavailable: 1 });
+    expect(await readDailyBars(h.db, "RELIANCE", "2026-11-30", "2026-12-04")).toHaveLength(5);
+    const codes = (await h.db.select().from(schema.dataQualityIssues)).map((i) => i.code);
+    expect(codes).toContain("CA_UNAVAILABLE");
+    // bars are current, but corporate actions are not: the next run fetches only the actions
+    const historyCallsBefore = flaky.calls.filter((c) => c === "get_stock_history").length;
+    const second = await ingestStockHistory(deps, ["RELIANCE"], 1);
+    expect(second.corporateActions).toBe(7);
+    expect(flaky.calls.filter((c) => c === "get_stock_history").length).toBe(historyCallsBefore);
+  }, 30_000);
+
   it("a failing symbol makes the run PARTIAL and is logged, without stopping others", async () => {
-    const broken = new Fake("nse-bhavcopy", { get_cache_status: () => fx.get_cache_status, get_corporate_actions: () => ({ error: "NSE unavailable" }) });
+    const broken = new Fake("nse-bhavcopy", { get_cache_status: () => fx.get_cache_status, get_corporate_actions: () => fx.reliance_corporate_actions, get_stock_history: () => ({ symbol: "X", data: "not-an-array" }) });
     const res = await ingestStockHistory({ db: h.db, bhavcopy: broken, live }, ["TCS", "INFY"], 1);
     expect(res.status).toBe("PARTIAL");
     expect(res.failures).toBe(2);

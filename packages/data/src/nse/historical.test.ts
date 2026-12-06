@@ -47,6 +47,28 @@ describe("NseHistoricalProvider.getDailyBars", () => {
   });
 });
 
+describe("corporate actions: transient upstream errors", () => {
+  // Observed during the audit: HDFCBANK's lookup first answered with this body, then succeeded on retry.
+  const transient = { error: "Corporate actions for HDFCBANK could not be fetched from NSE right now. This does NOT mean there are none — try again shortly." };
+  const ok = { symbol: "HDFCBANK", actions: [{ exDate: "2025-08-26", actionType: "BONUS", purpose: "Bonus 1:1", adjustmentFactor: 0.5 }] };
+
+  it("retries a 'try again' error and then returns the actions", async () => {
+    let n = 0;
+    const caller = new FakeToolCaller("nse-bhavcopy", { get_corporate_actions: () => (++n === 1 ? transient : ok) });
+    const p = new NseHistoricalProvider(caller, { sleep: async () => undefined });
+    const { actions } = await p.getCorporateActions("HDFCBANK", "2025-08-01", "2025-09-30");
+    expect(actions).toHaveLength(1);
+    expect(n).toBe(2);
+  });
+
+  it("gives up after the retry budget and never reports 'no actions'", async () => {
+    const caller = new FakeToolCaller("nse-bhavcopy", { get_corporate_actions: () => transient });
+    const p = new NseHistoricalProvider(caller, { sleep: async () => undefined, transientRetries: 1 });
+    await expect(p.getCorporateActions("HDFCBANK", "2025-08-01", "2025-09-30")).rejects.toThrow(/could not be fetched/);
+    expect(caller.calls).toHaveLength(2);
+  });
+});
+
 describe("NseHistoricalProvider other tools", () => {
   const caller = new FakeToolCaller("nse-bhavcopy", {
     get_index_history: () => fx.nifty_recent,

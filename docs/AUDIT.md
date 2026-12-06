@@ -19,11 +19,11 @@ checked by calling the tool, not assumed from its description._
 |---|---|---|
 | `get_cache_status` | 7,117 symbols, 1,234 sessions, **2021-12-06 → 2026-12-04** | Rolling 5-year window |
 | `get_stock_history` | Daily OHLC, prevClose, LTP, volume, traded value, series | **Max 3 months per call** (chain `next_end_date`). **Unadjusted prices.** `deliveryQty` and `ch52WeekHigh/Low` are always 0 → treated as *not published* |
-| `get_corporate_actions` | Ex-dates, type, factor (RELIANCE bonus 2024-10-28 → 0.5; HDFCBANK bonus 2025-08-26) | Demergers/rights carry factor 1 even though price changes → flagged, not adjusted |
+| `get_corporate_actions` | Ex-dates, type, factor (RELIANCE bonus 2024-10-28 → 0.5; HDFCBANK bonus 2025-08-26 → 0.5) | **Flaky upstream**: HDFCBANK first answered "could not be fetched from NSE right now … try again", then succeeded on retry → retried, and never read as "no actions". Demergers carry factor 1 (RELIANCE 2023-07-20) although the price changes → flagged, not adjusted; rights issues are treated the same way |
 | `get_index_history` | OHLC, volume, turnover, P/E, P/B, div. yield | Max 12 months per call. Volume/turnover sometimes 0 (Nifty 50 on 2026-12-03) → missing |
-| `get_index_snapshot` | 153 indices per session | **No SENSEX** (BSE) |
+| `get_index_snapshot` | 153 index names per session (recorded; the 51 tracked indices are checked against it in tests) | **No SENSEX** (BSE). Some newer indices publish close only (no open/high/low) |
 | `get_market_breadth` | Advances/declines/unchanged, A/D ratio (4 Dec: 1,606 / 2,007) | Daily only |
-| `get_bulk_quote`, `get_top_movers`, `get_52_week_high_low`, `get_volume_analysis`, `get_volatility`, `moving_average`, `get_price_performance`, `compare_*`, `get_index_valuation`, `search_symbols` | Convenience analytics | We compute these ourselves from stored bars so the logic is tested and auditable; used only for cross-checks |
+| `get_bulk_quote`, `get_top_movers`, `get_52_week_high_low`, `get_volume_analysis`, `get_volatility`, `moving_average`, `get_price_performance`, `compare_*`, `get_index_valuation`, `search_symbols` | Listed; not called in the audit | Convenience analytics. We compute these ourselves from stored bars so the logic is tested and auditable; at most used for cross-checks |
 
 ### B. NSE Live (cm-market) — `https://mcp.nseindia.in/cmmkt/mcp`, public, no auth
 
@@ -31,7 +31,7 @@ checked by calling the tool, not assumed from its description._
 |---|---|---|
 | `cm_get_allstocks_status` | All-stocks crawl every **1 min**; 3,159 equity, 591 SME, 758 call-auction | Snapshot, **not tick data** |
 | `cm_get_stock_quote`, `cm_get_equity_stocks` | LTP, OHLC, volume, value (₹ Cr), 52-week range, 30-day %, exchange timestamp | Max 500 rows per call → universe enumerated by symbol prefix |
-| `cm_get_live_indices`, `cm_get_index_quote` | ~140 indices with NSE timestamp | Outside 09:15–15:30 IST returns last published values |
+| `cm_get_live_indices`, `cm_get_index_quote` | ~140 indices with NSE timestamp | Outside 09:15–15:30 IST returns last published values. Live names differ from historical names ("NIFTY BANK" vs "Nifty Bank", "NIFTY MID SELECT" vs "Nifty Midcap Select") → explicit mapping needed in Phase 7 |
 | `cm_get_market_wrap`, gainers/losers tools | Pre-computed market summary | Gainers/losers refresh every 5 min |
 | — | **No intraday candle history at all** | Intraday bars can only be built by recording snapshots from now on |
 
@@ -59,7 +59,7 @@ LTP ≠ official close: e.g. WELINV on 4 Dec, live LTP ₹2,145.00 vs official c
 | Daily VWAP | Derived: traded value ÷ volume | ✅ | Intraday VWAP ❌ |
 | **Delivery %** | — | ❌ | Field present but always 0 |
 | 52-week high/low | Derived from adjusted history | ✅ | |
-| Corporate actions | NSE bhavcopy | ✅ / ⚠️ | Splits/bonuses ✅; demergers and rights ⚠️ flagged as discontinuities |
+| Corporate actions | NSE bhavcopy | ✅ / ⚠️ | Splits/bonuses ✅; demergers and rights ⚠️ flagged as discontinuities; lookups fail transiently and are retried |
 | NSE indices (NIFTY, BANK NIFTY, sectoral, cap-based, VIX) | NSE bhavcopy + live | ✅ | With P/E, P/B, dividend yield |
 | SENSEX / BSE indices | StockScans | ⚠️ | Only via StockScans |
 | Market breadth | NSE (A/D), StockScans (% above EMAs) | ✅ / ⚠️ | |

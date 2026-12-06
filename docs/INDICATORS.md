@@ -76,9 +76,9 @@ also exported on its own with configurable periods. "Bars needed" is the history
   session with no bar (a suspension, or a day the source published only a T+0 row, see `docs/DATA_PIPELINE.md`)
   shortens nothing and adds nothing; the data-quality checks record it as `MISSING_SESSIONS`. The signal layer
   (Phase 5) must check data completeness and return INSUFFICIENT DATA where gaps make a reading unreliable.
-- **Benchmark history is two years.** The NSE history server keeps index data only from 2024-12-06, so beta 252
-  and Mansfield relative strength start in December 2025, and five-year backtests of benchmark-relative rules need
-  an older index source (open item).
+- **Benchmark history.** The NSE history server keeps index data only from 2024-12-06; NSE's daily index files
+  extend it back to December 2020 (see `docs/DATA_PIPELINE.md`), so beta 252 and Mansfield relative strength are
+  available over the whole five-year stock history once those files are loaded.
 - **Weekly and monthly timeframes** come from resampling daily bars (`resample`, see docs/PATTERNS.md). There are no
   intraday bars.
 

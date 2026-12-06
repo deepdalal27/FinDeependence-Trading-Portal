@@ -1,5 +1,5 @@
 import type { CorporateAction, DailyBar, DataQualityIssue, IndexBar, IsoDate, LiveIndexValue, LiveQuote, MarketBreadth, Provenance } from "@fd/core";
-import { and, asc, desc, eq, getTableColumns, gte, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, lt, lte, ne, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "./client.js";
 import {
@@ -288,6 +288,41 @@ export async function readIndexBars(db: Db, indexName: string, from: IsoDate, to
     indexName: r.indexName, date: r.date, open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume,
     turnoverCr: r.turnoverCr, pe: r.pe, pb: r.pb, divYield: r.divYield, provenance: toProv(r),
   }));
+}
+
+/** The first stored session of an index from one source (null when there is none). */
+export async function earliestIndexBarDate(db: Db, indexName: string, source: Provenance["source"]): Promise<IsoDate | null> {
+  const [r] = await db
+    .select({ d: sql<string | null>`min(${indexBars.date})::text` })
+    .from(indexBars)
+    .where(and(eq(indexBars.indexName, indexName), eq(indexBars.source, source)));
+  return r?.d ?? null;
+}
+
+/** Closes of several indices over a range, keyed "name|date" (lean: three columns). */
+export async function readIndexCloses(db: Db, names: readonly string[], from: IsoDate, to: IsoDate): Promise<Map<string, number>> {
+  if (!names.length) return new Map();
+  const rows = await db
+    .select({ name: indexBars.indexName, date: indexBars.date, close: indexBars.close })
+    .from(indexBars)
+    .where(and(inArray(indexBars.indexName, [...names]), gte(indexBars.date, from), lte(indexBars.date, to)));
+  return new Map(rows.map((r) => [`${r.name}|${r.date}`, r.close]));
+}
+
+/** The first date with any stored stock bar (null when there is none). */
+export async function earliestStockBarDate(db: Db): Promise<IsoDate | null> {
+  const [r] = await db.select({ d: sql<string | null>`min(${dailyBars.date})::text` }).from(dailyBars);
+  return r?.d ?? null;
+}
+
+/** How many stock bars are stored for each date of a range (which weekdays were sessions). */
+export async function stockBarCountsByDate(db: Db, from: IsoDate, to: IsoDate): Promise<Map<IsoDate, number>> {
+  const rows = await db
+    .select({ date: dailyBars.date, n: sql<number>`count(*)::int` })
+    .from(dailyBars)
+    .where(and(gte(dailyBars.date, from), lte(dailyBars.date, to)))
+    .groupBy(dailyBars.date);
+  return new Map(rows.map((r) => [r.date, r.n]));
 }
 
 export async function readCorporateActions(db: Db, symbol: string): Promise<CorporateAction[]> {

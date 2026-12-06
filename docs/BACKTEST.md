@@ -6,9 +6,10 @@ what the rules would have done, with the uncertainty of each figure. It is decis
 not a promise about future returns.
 
 **Status: the rules are unvalidated.** The weights and thresholds are the project brief's starting hypotheses, set
-by hand. A backtest over about a year of stored history (see the limits below) can show that the rules are badly
-wrong; it cannot prove that they work. The stronger evidence will be forward performance: every change of call is
-in the signal log from December 2026 with its plan, so its outcomes can be scored later without any hindsight.
+by hand. A backtest over the stored history (about four years for the most traded stocks; see the limits below)
+can show that the rules are badly wrong; it cannot prove that they work. The stronger evidence will be forward
+performance: every change of call is in the signal log from December 2026 with its plan, so its outcomes can be
+scored later without any hindsight.
 
 ## Running it
 
@@ -20,7 +21,7 @@ pnpm ingest backtest --horizon SWING --from 2026-01-01 --to 2026-06-30 --every 5
 | Option | Meaning |
 |---|---|
 | `--horizon` | `SWING` (2–15 sessions) or `POSITIONAL` (2–12 weeks). Investment is not backtested: it needs fundamentals, which the automated pipeline does not have yet; intraday is not supported (no intraday data). |
-| `--from`, `--to` | First and last signal sessions. Default: the first session with a market regime, and the latest session. |
+| `--from`, `--to` | First and last signal sessions. Default: the first session with a market regime and 200 sessions of stored stock history before it, and the latest session. |
 | `--every N` | Compute signals every N sessions (faster; fewer events). Default 1. |
 | `--out` | Writes the summary and every trade as JSON. |
 
@@ -30,7 +31,7 @@ run's summary is also stored in the `backtest_runs` table, with the code version
 period, so runs can be compared and none is silently forgotten.
 
 **Network transfer.** A run reads the stored bars once: from about 400 days before `--from` to the latest session,
-for every stock. For the full universe that is roughly 100–150 MB from the database, against Neon Free's 5 GB a
+for every stock. Over the whole history that is roughly 150–250 MB from the database, against Neon Free's 5 GB a
 month (going over suspends the database until the next month). `--every` saves time, not transfer. Run full
 backtests a few times a month at most.
 
@@ -153,9 +154,11 @@ Each run lists them with its results:
    collapse, are missing, which flatters the results.
 2. **Today's labels.** Sector and size labels are today's NSE index lists, applied to the whole period. Sector
    composites are built from the stored stocks under those labels.
-3. **Short history.** NSE's index history in the data source starts in December 2024, and the market regime needs
-   about 220 sessions of it, so a backtest today starts in late 2025 and covers about a year: one market phase, not
-   a cycle. Extending the index history (for example from niftyindices.com's archives) is the next step.
+3. **History depth.** Stock history starts in December 2021 (the source keeps five years). The 1,000 stocks most
+   traded today have all of it; the others have two years. So the earlier years hold only stocks that are liquid
+   today, a selection bias on top of survivorship. Index history before December 2024 comes from NSE's daily
+   index files (see [DATA_PIPELINE.md](DATA_PIPELINE.md)); with the 200-session warm-up of the stocks, a backtest
+   starts in late 2022 and covers about four years. Results by fold show whether they hold in each period.
 4. **No fundamentals.** Positional calls rest on technical evidence only, as in the daily job, and the investment
    horizon cannot be tested.
 5. **Missing sessions.** On some dates the source has no regular (EQ) bar for a stock (see

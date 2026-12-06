@@ -132,8 +132,9 @@ History kept: about six months (130 sessions) of sector strength, for rotation t
 
 ## Known limits
 
-- NSE's index history in the source starts in October 2024 (two years), so the regime calendar does too; with the
-  200-session warm-up, regime labels start in mid-2025. A longer benchmark source is still an open item.
+- The bhavcopy MCP's index history covers two years; older sessions come from NSE's daily index files, loaded back
+  to December 2020 (see [DATA_PIPELINE.md](DATA_PIPELINE.md)), so the regime calendar can start in late 2021. Our
+  own breadth before December 2024 rests on the stocks with five years of history: the 1,000 most traded today.
 - Several NSE sector indices start in 2025–2026 in the source (Capital Goods, Construction, Hospitals, Insurance, NBFC,
   Power, Retail and Telecommunications about June 2026, Cement February 2026, Chemicals March 2025): they are ranked on
   the windows they have.

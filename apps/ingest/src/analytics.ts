@@ -1,7 +1,7 @@
 /**
  * Daily analytics from the stored data (no source calls): breadth of the stock universe, the market regime,
- * sector strength (NSE's sector indices and equal-weight composites of each NSE sector), and the composite score
- * of every stock that traded recently.
+ * sector strength (NSE's sector indices and equal-weight composites of each NSE sector), the composite score of
+ * every stock that traded recently, and its signal per horizon (with every change of recommendation logged).
  *
  * Incremental: breadth and regime are computed for sessions not stored yet plus the last few sessions again
  * (bars that arrive late, e.g. a backfill finishing, change them); `full` recomputes every session. Scores are
@@ -9,13 +9,15 @@
  */
 import { addDays, type DataQualityIssue, type IsoDate } from "@fd/core";
 import { adjustPriceBars } from "@fd/data";
+import { isDeepStrictEqual } from "node:util";
 import {
-  listSymbolsWithBars, readClassificationsNearest, readEquityBars, readExchangeAdvanceDecline, readIndexBars, readScalingActions, readUniverseBreadth,
-  upsertMarketRegime, upsertSectorStrength, upsertStockScores, upsertUniverseBreadth, type SectorStrengthRow, type StockScoreRow, type UniverseBreadthRow,
+  analyticsInputs, applySignals, lastFinishedRun, listSymbolsWithBars, readClassificationsNearest, readEquityBars, readExchangeAdvanceDecline, readIndexBars,
+  readScalingActions, readSignalStates, readUniverseBreadth, upsertMarketRegime, upsertSectorStrength, upsertStockScores, upsertUniverseBreadth,
+  type SectorStrengthRow, type SignalLogEntry, type SignalRow, type SignalState, type StockScoreRow, type UniverseBreadthRow,
 } from "@fd/db";
 import {
-  BreadthAccumulator, EqualWeightComposites, regimeSeries, scoreStocks, sectorStrength, stockFeatures, type BreadthPoint, type Horizon, type IndexBarLike,
-  type RegimeReport, type SectorReport, type StockFeatures, type StockScore,
+  BreadthAccumulator, describeChange, EqualWeightComposites, generateSignals, regimeSeries, scoreStocks, sectorStrength, stockFeatures, type BreadthPoint,
+  type Horizon, type IndexBarLike, type Recommendation, type RegimeReport, type SectorReport, type Signal, type SignalSnapshot, type StockFeatures, type StockScore,
 } from "@fd/quant";
 import { BENCHMARK_INDEX, TRACKED_INDICES } from "./indices.js";
 import { inRun, type JobDeps, type JobStats } from "./jobs.js";
@@ -24,6 +26,8 @@ import { inRun, type JobDeps, type JobStats } from "./jobs.js";
 export const LOOKBACK_CALENDAR_DAYS = 400;
 /** Recent sessions recomputed on every run. */
 export const RECOMPUTE_SESSIONS = 10;
+/** Calendar days that cover RECOMPUTE_SESSIONS sessions (with holidays), for the window of bars an incremental run reads. */
+const RECOMPUTE_LOOKBACK_SLACK_DAYS = 31;
 /** Sessions of sector-strength history kept (about six months, for rotation trails). */
 export const SECTOR_HISTORY_SESSIONS = 130;
 /** Symbols read per query. */
@@ -51,6 +55,12 @@ const EVERYTHING: [IsoDate, IsoDate] = ["1900-01-01", "2999-12-31"];
 
 export interface AnalyticsOptions {
   full?: boolean;
+  /**
+   * The code version (for example the commit). When given, an incremental run whose inputs and code are the same as
+   * the last successful run's is skipped: it would compute the same rows again. Reading the bars is most of the
+   * job's network transfer, which the free database plan limits.
+   */
+  skipUnchangedFor?: string | null;
 }
 
 export interface ScoreSummary {
@@ -69,11 +79,28 @@ export interface AnalyticsResult {
   sectorComposites: SectorReport | null;
   scores: StockScore[];
   scoreSummary: ScoreSummary | null;
+  signals: Signal[];
+  /** Changes of recommendation logged this run. */
+  signalChanges: SignalLogEntry[];
 }
 
 export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): Promise<JobStats & { result: AnalyticsResult }> {
-  const result: AnalyticsResult = { latest: null, regime: null, sectorIndices: null, thematicIndices: null, sectorComposites: null, scores: [], scoreSummary: null };
-  const stats = await inRun(deps, "analytics", { full: !!opts.full }, async (runId, stats, issues) => {
+  const result: AnalyticsResult = { latest: null, regime: null, sectorIndices: null, thematicIndices: null, sectorComposites: null, scores: [], scoreSummary: null, signals: [], signalChanges: [] };
+  // Skip a repeat: same code, same inputs as the last successful run (e.g. a morning run after the evening's).
+  let inputs: Record<string, string> | null = null;
+  if (opts.skipUnchangedFor && !opts.full) {
+    inputs = { code: opts.skipUnchangedFor, ...(await analyticsInputs(deps.db, BENCHMARK_INDEX, LOOKBACK_CALENDAR_DAYS + RECOMPUTE_LOOKBACK_SLACK_DAYS)) };
+    const last = await lastFinishedRun(deps.db, "analytics");
+    const lastInputs = (last?.params as { inputs?: unknown } | undefined)?.inputs;
+    if (last?.status === "SUCCEEDED" && isDeepStrictEqual(lastInputs, inputs)) {
+      const stats = await inRun(deps, "analytics", { full: false, inputs, skippedAfter: last.id }, async (_runId, s) => {
+        s.skipped = 1;
+      });
+      deps.log?.(`analytics: inputs and code unchanged since the run started ${last.startedAt}; skipped (nothing new to compute)`);
+      return { ...stats, result };
+    }
+  }
+  const stats = await inRun(deps, "analytics", { full: !!opts.full, ...(inputs ? { inputs } : {}) }, async (runId, stats, issues) => {
     const { db } = deps;
     const note = (key: string, code: string, message: string, severity: DataQualityIssue["severity"] = "WARNING") =>
       issues.push({ entity: "ANALYTICS", key, date: result.latest, code, severity, message });
@@ -205,15 +232,71 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
     result.scoreSummary = summarizeScores(scores);
     if (!scores.length) note("scores", "NO_SCORES", `No stock has a close in the last ${RECOMPUTE_SESSIONS} sessions: nothing scored`);
 
+    // ---- signals per horizon, and the log of changes ----
+    const sectorByName = new Map((result.sectorComposites?.sectors ?? []).map((x) => [x.name, x]));
+    const regimeNow = result.regime?.date === latest ? result.regime : null;
+    const sigs = scores.flatMap((sc) => Object.values(generateSignals(sc, { asOf: latest, regime: regimeNow, sector: sc.sector ? (sectorByName.get(sc.sector) ?? null) : null })));
+    const current = new Map((await readSignalStates(db, scores.map((x) => x.symbol))).map((x) => [`${x.symbol}|${x.horizon}`, x]));
+    const changes: SignalLogEntry[] = [];
+    for (const sig of sigs) {
+      const prev = current.get(`${sig.symbol}|${sig.horizon}`);
+      if (prev ? prev.recommendation === sig.recommendation : sig.recommendation === "INSUFFICIENT_DATA") continue;
+      changes.push(logEntry(sig, prev ?? null));
+    }
+    const applied = await applySignals(db, sigs.map(signalRow), changes, runId);
+    stats.signals = applied.stored;
+    stats.signalChanges = applied.logged;
+    result.signals = sigs;
+    result.signalChanges = changes;
+
     const r = result.regime;
     const pos = result.scoreSummary?.status.POSITIONAL;
     deps.log?.(
       `analytics: ${latest} regime ${r?.label ?? "n/a"}${r?.score != null ? ` (score ${r.score.toFixed(0)})` : ""}; ` +
         `${points.length} breadth sessions from ${symbols.length} stocks; leading sector indices: ${result.sectorIndices?.leading.join(", ") || "n/a"}; ` +
-        `${scores.length} stocks scored (positional: ${pos ? `${pos.SCORED} scored, ${pos.BLOCKED} blocked, ${pos.INSUFFICIENT_DATA} insufficient data` : "n/a"})`,
+        `${scores.length} stocks scored (positional: ${pos ? `${pos.SCORED} scored, ${pos.BLOCKED} blocked, ${pos.INSUFFICIENT_DATA} insufficient data` : "n/a"}); ` +
+        `${changes.length} signal changes`,
     );
   });
   return { ...stats, result };
+}
+
+/** The entry part of a plan: none for a hold or reduce, whose plan is the stop and levels for holders. */
+const entryOf = (s: Signal) => (s.plan && s.plan.entryType !== "HOLDING" ? s.plan : null);
+
+function signalRow(s: Signal): SignalRow {
+  const p = s.plan;
+  const e = entryOf(s);
+  return {
+    symbol: s.symbol, horizon: s.horizon, date: s.date, barDate: s.barDate, recommendation: s.recommendation, composite: s.composite, confidence: s.confidence,
+    entryType: p?.entryType ?? null, entry: e?.entry ?? null, entryLow: e?.entryLow ?? null, entryHigh: e?.entryHigh ?? null, stop: p?.stop ?? null,
+    target1: p?.target1 ?? null, target2: p?.target2 ?? null, rewardRisk1: p?.rewardRisk1 ?? null, rewardRisk2: p?.rewardRisk2 ?? null, regime: s.regime, detail: s,
+  };
+}
+
+function logEntry(s: Signal, prev: SignalState | null): SignalLogEntry {
+  const before: SignalSnapshot | null = prev
+    ? { recommendation: prev.recommendation as Recommendation, composite: prev.composite, components: prev.components as SignalSnapshot["components"], regime: prev.regime }
+    : null;
+  const p = s.plan;
+  const e = entryOf(s);
+  return {
+    symbol: s.symbol, horizon: s.horizon, date: s.date, recommendation: s.recommendation, previous: prev?.recommendation ?? null, composite: s.composite,
+    previousComposite: prev?.composite ?? null, confidence: s.confidence, reference: p?.reference ?? null, entryLow: e?.entryLow ?? null, entryHigh: e?.entryHigh ?? null,
+    stop: p?.stop ?? null, target1: p?.target1 ?? null, target2: p?.target2 ?? null, change: describeChange(before, s),
+  };
+}
+
+export interface SignalSummary {
+  /** Stocks per recommendation, per horizon. */
+  counts: Record<Horizon, Partial<Record<Recommendation, number>>>;
+  changes: number;
+}
+
+export function summarizeSignals(sigs: readonly Signal[], changes: readonly SignalLogEntry[]): SignalSummary {
+  const counts: SignalSummary["counts"] = { SWING: {}, POSITIONAL: {}, INVESTMENT: {} };
+  for (const s of sigs) counts[s.horizon][s.recommendation] = (counts[s.horizon][s.recommendation] ?? 0) + 1;
+  return { counts, changes: changes.length };
 }
 
 function scoreRow(date: IsoDate, s: StockScore): StockScoreRow {

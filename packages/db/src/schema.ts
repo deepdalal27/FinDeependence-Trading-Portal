@@ -318,3 +318,70 @@ export const stockScores = pgTable(
   },
   (t) => [index("stock_scores_date_idx").on(t.date)],
 );
+
+/**
+ * The current signal of each stock per horizon (replaced by every analytics run). Plan levels are columns for
+ * screening; the full signal with its explanation is JSON. Prices are adjusted for splits and bonuses, as the
+ * analysis that produced them.
+ */
+export const signals = pgTable(
+  "signals",
+  {
+    symbol: text("symbol").notNull(),
+    horizon: text("horizon").notNull(),
+    date: date("date", { mode: "string" }).notNull(),
+    barDate: date("bar_date", { mode: "string" }),
+    recommendation: text("recommendation").notNull(),
+    composite: doublePrecision("composite"),
+    confidence: doublePrecision("confidence"),
+    /** PULLBACK or BREAKOUT for a buy; HOLDING for a hold or reduce (stop and levels for holders, no entry). */
+    entryType: text("entry_type"),
+    /** Entry and zone: buys only (null for HOLDING). */
+    entry: doublePrecision("entry"),
+    entryLow: doublePrecision("entry_low"),
+    entryHigh: doublePrecision("entry_high"),
+    stop: doublePrecision("stop"),
+    target1: doublePrecision("target1"),
+    target2: doublePrecision("target2"),
+    /** Reward to each target ÷ risk to the stop, from the entry (HOLDING: from the last close). */
+    rewardRisk1: doublePrecision("reward_risk1"),
+    rewardRisk2: doublePrecision("reward_risk2"),
+    regime: text("regime"),
+    /** The session the current recommendation was first given (it has held since). */
+    since: date("since", { mode: "string" }).notNull(),
+    detail: jsonb("detail").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    runId: uuid("run_id"),
+  },
+  (t) => [primaryKey({ columns: [t.symbol, t.horizon] }), index("signals_recommendation_idx").on(t.horizon, t.recommendation)],
+);
+
+/**
+ * Every change of recommendation, kept for good (an audit trail): one row when a stock's call for a horizon differs
+ * from the one before (a first call is logged unless it is INSUFFICIENT_DATA). Compact on purpose: the change in
+ * words, the headline numbers and the plan, not the whole explanation.
+ */
+export const signalLog = pgTable(
+  "signal_log",
+  {
+    id: serial("id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    horizon: text("horizon").notNull(),
+    date: date("date", { mode: "string" }).notNull(),
+    recommendation: text("recommendation").notNull(),
+    previous: text("previous"),
+    composite: doublePrecision("composite"),
+    previousComposite: doublePrecision("previous_composite"),
+    confidence: doublePrecision("confidence"),
+    reference: doublePrecision("reference"),
+    entryLow: doublePrecision("entry_low"),
+    entryHigh: doublePrecision("entry_high"),
+    stop: doublePrecision("stop"),
+    target1: doublePrecision("target1"),
+    target2: doublePrecision("target2"),
+    change: text("change").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    runId: uuid("run_id"),
+  },
+  (t) => [index("signal_log_symbol_idx").on(t.symbol, t.horizon, t.date), index("signal_log_date_idx").on(t.date)],
+);

@@ -18,7 +18,7 @@ import { alignByDate } from "../align.js";
 import { computeIndicators, type PriceBar } from "../engine.js";
 import type { FundamentalReport } from "../fundamentals/report.js";
 import { detectPatterns } from "../patterns.js";
-import { breakoutState, findBreakouts, marketStructure } from "../priceaction.js";
+import { breakoutState, findBreakouts, findPivots, marketStructure, supportResistance } from "../priceaction.js";
 import type { RegimeReport, RuleResult } from "../regime/market.js";
 import type { SectorStrength } from "../regime/sectors.js";
 import { isNum, sma } from "../series.js";
@@ -129,6 +129,26 @@ export interface RiskMetrics {
   medianTradedValueCr: number | null;
 }
 
+/** Price levels the signal engine (Phase 5) sets entries, stops and targets from. Prices adjusted, as the bars. */
+export interface PriceLevels {
+  /** ATR(14) on the last bar. */
+  atr: number | null;
+  /** Clustered swing levels (at least two touches in a year) below the close, nearest first. */
+  supports: Array<{ price: number; touches: number }>;
+  /** The same above the close, nearest first. */
+  resistances: Array<{ price: number; touches: number }>;
+  /** Most recent confirmed swing low and swing high (5 bars either side). */
+  swingLow: number | null;
+  swingHigh: number | null;
+  sma20: number | null;
+  sma50: number | null;
+  sma200: number | null;
+  high52: number | null;
+  low52: number | null;
+  /** Largest opening gap down from the previous close in the last year, percent (zero or negative). */
+  worstGapDownPct: number | null;
+}
+
 export interface StockFeatures {
   symbol: string;
   date: string | null;
@@ -139,7 +159,12 @@ export interface StockFeatures {
   /** Percent returns over 63, 126 and 252 sessions, and the same minus the benchmark's (percentage points). */
   returns: { r3m: number | null; r6m: number | null; r12m: number | null; rel3m: number | null; rel6m: number | null; mansfield: number | null };
   risk: RiskMetrics;
+  levels: PriceLevels;
 }
+
+const NO_LEVELS: PriceLevels = {
+  atr: null, supports: [], resistances: [], swingLow: null, swingHigh: null, sma20: null, sma50: null, sma200: null, high52: null, low52: null, worstGapDownPct: null,
+};
 
 const at = <T>(s: ReadonlyArray<T | null>, i: number): T | null => (i >= 0 && i < s.length ? (s[i] ?? null) : null);
 
@@ -156,6 +181,7 @@ export function stockFeatures(input: FeatureInput): StockFeatures {
     },
     returns: { r3m: null, r6m: null, r12m: null, rel3m: null, rel6m: null, mansfield: null },
     risk: { hv20Pct: null, atrPct: null, maxDrawdown1yPct: null, gapSessionsPct: null, beta: null, medianTradedValueCr: null },
+    levels: NO_LEVELS,
   };
   if (n < 2) return empty;
   const ind = computeIndicators(bars, { benchmark: input.benchmark });
@@ -298,9 +324,35 @@ export function stockFeatures(input: FeatureInput): StockFeatures {
     medianTradedValueCr: tv.length >= 20 && isNum(median) ? median / 1e7 : null,
   };
 
+  // ---- price levels for entries, stops and targets ----
+  const pivots = findPivots(bars);
+  const lv = supportResistance(bars, i, { pivots, atr: ind.atr14 });
+  const lastSwing = (type: "high" | "low") => {
+    for (let k = pivots.length - 1; k >= 0; k--) {
+      const p = pivots[k]!;
+      if (p.type === type && p.confirmedIndex <= i) return p.price;
+    }
+    return null;
+  };
+  let worstGap: number | null = null;
+  for (let j = Math.max(1, n - 252); j < n; j++) {
+    const g = (bars[j]!.open / bars[j - 1]!.close - 1) * 100;
+    worstGap = worstGap == null ? Math.min(0, g) : Math.min(worstGap, g);
+  }
+  const levels: PriceLevels = {
+    atr: atrNow,
+    supports: lv.filter((l) => l.kind === "support").map((l) => ({ price: l.price, touches: l.touches })),
+    resistances: lv.filter((l) => l.kind === "resistance").reverse().map((l) => ({ price: l.price, touches: l.touches })),
+    swingLow: lastSwing("low"),
+    swingHigh: lastSwing("high"),
+    sma20: s20, sma50: s50, sma200: s200,
+    high52: hi52, low52: lo52,
+    worstGapDownPct: n >= 60 ? worstGap : null,
+  };
+
   return {
     symbol: input.symbol, date: bars[i]!.date, close, sessions: n, series: input.series ?? null,
-    components: { trend, momentum, volume, priceAction }, returns, risk,
+    components: { trend, momentum, volume, priceAction }, returns, risk, levels,
   };
 }
 
@@ -385,6 +437,9 @@ export interface StockScore {
   horizons: Record<Horizon, HorizonScore>;
   /** Headline scores (0–100): technical (trend, volume, price action, relative strength), momentum, fundamental. */
   summary: { technical: number | null; momentum: number | null; fundamental: number | null; risk: number | null };
+  /** Raw returns behind the relative-strength rules. */
+  returns: StockFeatures["returns"];
+  levels: PriceLevels;
 }
 
 export interface ScoringContext {
@@ -542,7 +597,7 @@ export function scoreStocks(features: readonly StockFeatures[], ctx: ScoringCont
     };
     return {
       symbol: f.symbol, date: f.date, close: f.close, sector, capCategory: ctx.capCategoryOf?.(f.symbol) ?? null,
-      components, risk, filters, horizons,
+      components, risk, filters, horizons, returns: f.returns, levels: f.levels,
       summary: {
         technical: wavg([["trend", 15], ["volume", 15], ["priceAction", 10], ["relativeStrength", 10]]),
         momentum: components.momentum.score,

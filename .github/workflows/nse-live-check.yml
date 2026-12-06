@@ -16,6 +16,8 @@ on:
       - "packages/db/src/**"
       - "packages/db/drizzle/**"
       - "packages/quant/src/regime/**"
+      - "packages/quant/src/scoring/**"
+      - "packages/quant/src/signals/**"
       - "apps/ingest/src/**"
 
 permissions:

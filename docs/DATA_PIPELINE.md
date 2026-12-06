@@ -78,8 +78,10 @@ secret `DATABASE_URL`; without it the run does nothing. `daily` works in priorit
 delayed live snapshot (which registers the universe and each stock's turnover), classification from NSE's public
 files (sector and size category, see [REGIME_SECTORS.md](REGIME_SECTORS.md)), the 1,000 most traded stocks with
 5 years, market breadth with 5 years, every other active stock with 2 years, then analytics (breadth, market regime,
-sector strength and every recently traded stock's composite score, see [SCORING.md](SCORING.md), from the stored
-data; no source calls, so it runs even when the time budget has been used).
+sector strength, every recently traded stock's composite score, see [SCORING.md](SCORING.md), and its signals, see
+[SIGNALS.md](SIGNALS.md), from the stored data; no source calls, so it runs even when the time budget has been
+used). Analytics is skipped when the commit and its inputs are the same as at the last successful run: reading the
+bars (≈ 90 MB for the whole universe) is most of the network transfer that Neon's free plan limits to 5 GB a month.
 A step that fails does not stop the ones after it; the run is marked failed at the end. The first backfill
 (≈ 43,000 calls at about 3 per second) takes three or four 100-minute runs; after that a day's update takes about
 20 minutes. `.github/workflows/nse-live-check.yml` repeats a scaled-down run into a throwaway database whenever
@@ -101,7 +103,7 @@ pnpm ingest history --top 500 --years 5 # the 500 most traded (by the latest liv
 pnpm ingest history --all --years 2      # whole universe, most traded first (~3,150 symbols ≈ 8 calls each)
 pnpm ingest breadth --years 1
 pnpm ingest classify                     # NSE sector and size category of every stock (NSE's public files)
-pnpm ingest analytics [--full]           # breadth, market regime, sector strength, composite scores (stored data only)
+pnpm ingest analytics [--full]           # breadth, regime, sector strength, scores, signals (stored data only)
 pnpm ingest daily --max-minutes 100      # scheduled update + resumable backfill (see above)
 pnpm ingest quality                      # recent runs, database size and data-quality issues
 pnpm test:live                           # proves the NSE endpoints are reachable from this machine

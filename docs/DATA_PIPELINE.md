@@ -50,8 +50,18 @@
 - **T+0 rows instead of EQ.** On some dates the source returns only a T+0 settlement row for a stock, with its
   close outside its own high–low range (RELIANCE 2026-04-23, IDEA 2025-12-23). The OHLC check rejects it, so the
   EQ bar for that day is missing and logged. A repair source is needed before backtests (open item).
-- **"Symbol not found"** for recent listings and renames in the live feed: logged as
-  `SYMBOL_NOT_IN_HISTORY_SOURCE` (info) and retried next run, not counted as failures.
+- **"Symbol not found" before a symbol's first session.** The server gives this answer for any range before a
+  stock's first session under its current name, even when it holds later history (ADANIENSOL, renamed in 2023;
+  AGARWALEYE, listed in February 2025). The newest-first walk therefore stops there and keeps what it has read,
+  notes `HISTORY_STARTS_LATER` (info) with the first date, and records the range as covered. Until 6 Dec 2026 the
+  pipeline treated this answer as "unknown symbol" and skipped every stock listed or renamed inside the window
+  (554 symbols by the time it was found); those are loaded by the next run.
+- **Unknown symbols.** When even the newest range answers "Symbol not found" (a listing or rename too recent for
+  the history server), the symbol is logged as `SYMBOL_NOT_IN_HISTORY_SOURCE` (info) and retried next run, not
+  counted as a failure. A stock suspended for the whole newest three months looks the same.
+- **Renames split a history.** Sessions before a rename stay under the old symbol (ADANITRANS before ADANIENSOL),
+  which the live feed no longer lists. Joining them needs NSE's symbol-change list (open item); until then a
+  renamed stock's history starts at its rename.
 
 ## Corporate-action adjustment
 

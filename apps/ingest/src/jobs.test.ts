@@ -112,6 +112,30 @@ describe("ingestion jobs (fake MCP servers, real database)", () => {
     expect(await getWatermark(h.db, "daily_bars", "NEWLIST")).toBeNull(); // retried next run
   });
 
+  it("a stock listed or renamed inside the window keeps the history the source has, and is not asked again", async () => {
+    const lateco = { ...fx.reliance_recent, symbol: "LATECO", data: fx.reliance_recent.data.map((b) => ({ ...b, symbol: "LATECO" })) };
+    const source = new Fake("nse-bhavcopy", {
+      get_cache_status: () => fx.get_cache_status,
+      get_corporate_actions: (a) => ({ symbol: String(a.symbol), actions: [] }),
+      // as the server answers for any range before a symbol's first session
+      get_stock_history: (a) => (a.endDate === "2026-12-04" ? lateco : { error: "Symbol not found: LATECO" }),
+    });
+    const deps = { db: h.db, bhavcopy: source, live };
+    const first = await ingestStockHistory(deps, ["LATECO"], 1);
+    expect(first).toMatchObject({ status: "SUCCEEDED", symbols: 1, bars: 5, failures: 0 });
+    expect(first.notInSource ?? 0).toBe(0);
+    expect(await getWatermark(h.db, "daily_bars", "LATECO")).toMatchObject({ earliestDate: "2025-12-04", latestDate: "2026-12-04" });
+    const note = (await h.db.select().from(schema.dataQualityIssues)).find((i) => i.key === "LATECO" && i.code === "HISTORY_STARTS_LATER");
+    expect(note).toMatchObject({ severity: "INFO", date: "2026-11-30" });
+
+    // A longer window later: the extra range lies wholly before the listing, so it comes back empty.
+    const wider = await ingestStockHistory(deps, ["LATECO"], 2);
+    expect(wider).toMatchObject({ status: "SUCCEEDED", symbols: 1, failures: 0 });
+    expect(wider.notInSource ?? 0).toBe(0);
+    expect(await getWatermark(h.db, "daily_bars", "LATECO")).toMatchObject({ earliestDate: "2024-12-04", latestDate: "2026-12-04" });
+    expect((await readDailyBars(h.db, "LATECO", "2021-12-06", "2026-12-04")).length).toBe(5);
+  }, 30_000);
+
   it("a failing symbol makes the run PARTIAL and is logged, without stopping others", async () => {
     const broken = new Fake("nse-bhavcopy", { get_cache_status: () => fx.get_cache_status, get_corporate_actions: () => fx.reliance_corporate_actions, get_stock_history: () => ({ symbol: "X", data: "not-an-array" }) });
     const res = await ingestStockHistory({ db: h.db, bhavcopy: broken, live }, ["TCS", "INFY"], 1);

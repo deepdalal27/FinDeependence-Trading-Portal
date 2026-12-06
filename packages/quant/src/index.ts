@@ -5,3 +5,6 @@ export * from "./momentum.js";
 export * from "./volume.js";
 export * from "./volatility.js";
 export * from "./engine.js";
+export * from "./priceaction.js";
+export * from "./patterns.js";
+export * from "./resample.js";

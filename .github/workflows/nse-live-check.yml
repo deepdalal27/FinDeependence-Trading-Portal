@@ -26,7 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      PGLITE_DIR: ${{ runner.temp }}/pglite
       MCP_MAX_RPS: "3"
       MCP_MAX_CONCURRENCY: "2"
     steps:
@@ -37,6 +36,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Throwaway database on the runner
+        run: echo "PGLITE_DIR=$RUNNER_TEMP/pglite" >> "$GITHUB_ENV"
 
       - name: Raw reachability (HTTP status of an MCP initialize call)
         continue-on-error: true

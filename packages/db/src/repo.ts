@@ -1,5 +1,5 @@
 import type { CorporateAction, DailyBar, DataQualityIssue, IndexBar, IsoDate, LiveIndexValue, LiveQuote, MarketBreadth, Provenance } from "@fd/core";
-import { and, asc, desc, eq, getTableColumns, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, lt, lte, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "./client.js";
 import {
@@ -220,17 +220,51 @@ const toProv = (r: { source: string; tool: string; retrievedAt: string; exchange
   ingestionRunId: r.runId,
 });
 
+const toDailyBar = (r: typeof dailyBars.$inferSelect): DailyBar => ({
+  symbol: r.symbol, series: r.series, date: r.date, open: r.open, high: r.high, low: r.low, close: r.close,
+  prevClose: r.prevClose, last: r.last, volume: r.volume, tradedValue: r.tradedValue, vwap: r.vwap,
+  deliveryQty: r.deliveryQty, provenance: toProv(r),
+});
+
 export async function readDailyBars(db: Db, symbol: string, from: IsoDate, to: IsoDate, series = "EQ"): Promise<DailyBar[]> {
   const rows = await db
     .select()
     .from(dailyBars)
     .where(and(eq(dailyBars.symbol, symbol), eq(dailyBars.series, series), gte(dailyBars.date, from), lte(dailyBars.date, to)))
     .orderBy(asc(dailyBars.date));
-  return rows.map((r) => ({
-    symbol: r.symbol, series: r.series, date: r.date, open: r.open, high: r.high, low: r.low, close: r.close,
-    prevClose: r.prevClose, last: r.last, volume: r.volume, tradedValue: r.tradedValue, vwap: r.vwap,
-    deliveryQty: r.deliveryQty, provenance: toProv(r),
-  }));
+  return rows.map(toDailyBar);
+}
+
+/** The latest stored bar strictly before `date`, or null: the boundary context for validating an append. */
+export async function readLastDailyBarBefore(db: Db, symbol: string, series: string, date: IsoDate): Promise<DailyBar | null> {
+  const [row] = await db
+    .select()
+    .from(dailyBars)
+    .where(and(eq(dailyBars.symbol, symbol), eq(dailyBars.series, series), lt(dailyBars.date, date)))
+    .orderBy(desc(dailyBars.date))
+    .limit(1);
+  return row ? toDailyBar(row) : null;
+}
+
+/**
+ * Active NSE symbols, most traded first by the latest delayed snapshot's traded value (unknown turnover last,
+ * then alphabetical). Long backfills use this order so the most liquid stocks are complete first.
+ */
+export async function listActiveSymbolsByLiquidity(db: Db, limit?: number): Promise<string[]> {
+  const q = db
+    .select({ s: instruments.symbol })
+    .from(instruments)
+    .leftJoin(liveQuotes, eq(liveQuotes.symbol, instruments.symbol))
+    .where(and(eq(instruments.exchange, "NSE"), eq(instruments.isActive, true)))
+    .orderBy(sql`${liveQuotes.valueCr} desc nulls last`, asc(instruments.symbol));
+  const rows = limit != null ? await q.limit(limit) : await q;
+  return rows.map((r) => r.s);
+}
+
+/** Size of the current database in bytes (used to stop loads before a hosted plan's storage cap). */
+export async function databaseSizeBytes(db: Db): Promise<number> {
+  const res = (await db.execute(sql`select pg_database_size(current_database())::bigint as n`)) as unknown as { rows: Array<{ n: number | string }> };
+  return Number(res.rows[0]?.n ?? 0);
 }
 
 export async function readIndexBars(db: Db, indexName: string, from: IsoDate, to: IsoDate): Promise<IndexBar[]> {

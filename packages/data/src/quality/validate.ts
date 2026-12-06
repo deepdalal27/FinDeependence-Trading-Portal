@@ -6,6 +6,11 @@ export interface ValidationOptions {
   jumpThreshold?: number;
   /** Exchange sessions (from index history) used to detect missing observations. */
   sessions?: readonly IsoDate[];
+  /**
+   * The last stored bar before this batch (same symbol and series). Used only for checks across the boundary,
+   * so a daily append of one new bar is still compared with the previous session; it is never returned in `clean`.
+   */
+  context?: DailyBar | null;
 }
 
 export interface ValidationResult<T> {
@@ -77,9 +82,11 @@ export function validateDailySeries(
     if (!rowIssues.some((i) => i.severity === "ERROR")) clean.push(b);
   }
 
-  for (let i = 1; i < clean.length; i++) {
-    const prev = clean[i - 1]!;
-    const cur = clean[i]!;
+  const ctx = opts.context;
+  const seq = ctx && clean.length > 0 && compareDates(ctx.date, clean[0]!.date) < 0 ? [ctx, ...clean] : clean;
+  for (let i = 1; i < seq.length; i++) {
+    const prev = seq[i - 1]!;
+    const cur = seq[i]!;
     const k = `${cur.symbol}:${cur.series}`;
     const move = cur.close / prev.close - 1;
     const onDay = actionsOn(actions, cur.date);
@@ -110,9 +117,9 @@ export function validateDailySeries(
   }
 
   if (opts.sessions && clean.length > 0) {
-    const first = clean[0]!.date;
-    const last = clean[clean.length - 1]!.date;
-    const have = new Set(clean.map((b) => b.date));
+    const first = seq[0]!.date;
+    const last = seq[seq.length - 1]!.date;
+    const have = new Set(seq.map((b) => b.date));
     const missing = opts.sessions.filter((d) => compareDates(d, first) >= 0 && compareDates(d, last) <= 0 && !have.has(d));
     if (missing.length > 0) {
       issues.push(issue("DAILY_BAR", `${clean[0]!.symbol}:${clean[0]!.series}`, null, "MISSING_SESSIONS", "INFO",

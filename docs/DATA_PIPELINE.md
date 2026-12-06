@@ -29,6 +29,16 @@
    retries such answers twice with a delay; if it still fails, the bars are stored anyway (they are unadjusted),
    a `CA_UNAVAILABLE` issue is logged, and the corporate-action watermark is not advanced, so the next run fetches
    the actions again. An error is never read as "no corporate actions".
+   Each symbol's list is refreshed weekly; in between, any new bar that moves more than 8 % from the previous
+   stored close triggers an immediate refresh before validation, so a split or bonus is on record the day it
+   takes effect (a 1:10 bonus moves the price 9.1 %).
+8. **Append checks** — a daily update usually adds one bar per symbol. It is validated together with the last
+   stored bar (as context only), so the jump and missing-session checks also cover the boundary between runs.
+9. **Budgets** — every job checks a shared budget before each unit (an index, a symbol, a day): `--max-minutes`
+   and `--max-db-mb` / `MAX_DB_MB`. When one is reached the run stops cleanly and is recorded as PARTIAL with
+   `stopReason` and `remaining`; 20 consecutive failures stop it as `SOURCE_UNAVAILABLE`. Watermarks are exact,
+   so the next run resumes where this one stopped. Market breadth fills newest days first and its watermark only
+   grows from its edges, so a stopped or failed run never marks unfetched days as done.
 
 ## Corporate-action adjustment
 
@@ -37,6 +47,22 @@ series on read: each bar before an ex-date is multiplied by that action's factor
 by it. Factor: bonus *a:b* → b/(a+b); split from face value F₁ to F₂ → F₂/F₁. Dividends are **not** adjusted
 (price-return basis); total-return series are a later addition. Adjusted and unadjusted values are always labelled.
 
+## Scheduled loads (GitHub Actions)
+
+`.github/workflows/nse-daily-load.yml` runs `pnpm ingest daily` on GitHub's servers at 20:30 IST on weekdays and
+07:00 IST daily, plus on demand ("Run workflow"). It stores data in the Postgres database named by the repository
+secret `DATABASE_URL`; without it the run does nothing. `daily` works in priority order: index history, the
+delayed live snapshot (which registers the universe and each stock's turnover), the 1,000 most traded stocks with
+5 years, market breadth with 5 years, then every other active stock with 2 years. The first backfill
+(≈ 43,000 calls at about 3 per second) takes three or four 100-minute runs; after that a day's update takes about
+20 minutes. `.github/workflows/nse-live-check.yml` repeats a scaled-down run into a throwaway database whenever
+the data code changes.
+
+Storage, measured: a daily bar takes ≈ 274 bytes in Postgres including its indexes. The default plan above is
+≈ 2.2 million bars ≈ 0.6 GB, inside Neon's free 1 GB; full 5-year history for all ~3,150 active stocks would be
+≈ 1.1 GB. `MAX_DB_MB` (default 900 in the workflow, overridable with a repository variable) stops loads before a
+plan's cap: on Neon Free, writes are blocked above 1 GB. NSE data is never committed to this repository.
+
 ## Commands
 
 ```bash
@@ -44,9 +70,11 @@ pnpm ingest status                       # source cache window, live feed status
 pnpm ingest indices --years 5            # Nifty 50 first: it defines the session calendar
 pnpm ingest live                         # delayed snapshot; registers the mainboard universe
 pnpm ingest history --symbols RELIANCE,HDFCBANK --years 5
-pnpm ingest history --all --years 2      # whole universe (~3,150 symbols ≈ 8 calls each at 3/s ≈ 2–3 h)
+pnpm ingest history --top 500 --years 5 # the 500 most traded (by the latest live snapshot)
+pnpm ingest history --all --years 2      # whole universe, most traded first (~3,150 symbols ≈ 8 calls each)
 pnpm ingest breadth --years 1
-pnpm ingest daily                        # end-of-day incremental update of everything
+pnpm ingest daily --max-minutes 100      # scheduled update + resumable backfill (see above)
+pnpm ingest quality                      # recent runs, database size and data-quality issues
 pnpm test:live                           # proves the NSE endpoints are reachable from this machine
 ```
 

@@ -1,11 +1,23 @@
-import { addDays, addMonths, compareDates, istDate, type DataQualityIssue, type IsoDate } from "@fd/core";
+import { addDays, addMonths, compareDates, istDate, type CorporateAction, type DailyBar, type DataQualityIssue, type IsoDate } from "@fd/core";
 import { NseHistoricalProvider, NseLiveProvider, ProviderResponseError, sessionsFromIndexBars, validateDailySeries, validateIndexSeries, type ToolCaller } from "@fd/data";
 import {
-  extendWatermark, finishRun, getWatermark, readCorporateActions, readIndexBars, recordIssues, startRun, upsertBreadth,
-  upsertCorporateActions, upsertDailyBars, upsertIndexBars, upsertInstrumentsFromQuotes, upsertLiveIndices, upsertLiveQuotes,
-  type Db,
+  databaseSizeBytes, extendWatermark, finishRun, getWatermark, readCorporateActions, readIndexBars, readLastDailyBarBefore,
+  recordIssues, startRun, upsertBreadth, upsertCorporateActions, upsertDailyBars, upsertIndexBars, upsertInstrumentsFromQuotes,
+  upsertLiveIndices, upsertLiveQuotes, type Db,
 } from "@fd/db";
 import { BENCHMARK_INDEX } from "./indices.js";
+
+/**
+ * Limits shared by the jobs of one invocation. A job checks them before each unit of work (an index, a symbol,
+ * a day) and stops cleanly when one is reached: the unit in flight finishes, watermarks stay exact, and the
+ * next run resumes where this one stopped.
+ */
+export interface Budget {
+  /** Epoch milliseconds after which no new unit starts. */
+  deadline?: number;
+  /** No new unit starts once the database is at least this large (keeps a hosted plan under its storage cap). */
+  maxDbBytes?: number;
+}
 
 export interface JobDeps {
   db: Db;
@@ -13,6 +25,13 @@ export interface JobDeps {
   live: ToolCaller;
   log?: (msg: string) => void;
   now?: () => Date;
+  budget?: Budget;
+}
+
+export type StopReason = "TIME_BUDGET_REACHED" | "STORAGE_BUDGET_REACHED" | "SOURCE_UNAVAILABLE";
+
+interface RunMeta {
+  stopReason?: StopReason;
 }
 
 export interface JobStats {
@@ -25,17 +44,27 @@ const ingestIssue = (key: string, message: string): DataQualityIssue => ({
   entity: "INGESTION", key, date: null, code: "FETCH_FAILED", severity: "ERROR", message,
 });
 
-/** Runs `body` inside an ingestion run with lineage; per-item failures make the run PARTIAL, not FAILED. */
-async function inRun(deps: JobDeps, kind: string, params: Record<string, unknown>, body: (runId: string, stats: Record<string, number>, issues: DataQualityIssue[]) => Promise<void>): Promise<JobStats> {
+/**
+ * Runs `body` inside an ingestion run with lineage. Per-item failures, or stopping early at a budget, make the
+ * run PARTIAL (with `remaining` and `stopReason` in its stats), not FAILED.
+ */
+async function inRun(
+  deps: JobDeps,
+  kind: string,
+  params: Record<string, unknown>,
+  body: (runId: string, stats: Record<string, number>, issues: DataQualityIssue[], meta: RunMeta) => Promise<void>,
+): Promise<JobStats> {
   const runId = await startRun(deps.db, kind, params);
   const stats: Record<string, number> = { failures: 0 };
   const issues: DataQualityIssue[] = [];
+  const meta: RunMeta = {};
   try {
-    await body(runId, stats, issues);
+    await body(runId, stats, issues, meta);
     await recordIssues(deps.db, runId, issues);
-    const status = stats.failures! > 0 ? "PARTIAL" : "SUCCEEDED";
-    await finishRun(deps.db, runId, status, { ...stats, issues: issues.length });
-    return { runId, status, ...stats, issues: issues.length };
+    const status = stats.failures! > 0 || meta.stopReason ? "PARTIAL" : "SUCCEEDED";
+    const out = { ...stats, issues: issues.length, ...(meta.stopReason ? { stopReason: meta.stopReason } : {}) };
+    await finishRun(deps.db, runId, status, out);
+    return { runId, status, ...out };
   } catch (err) {
     await recordIssues(deps.db, runId, issues).catch(() => undefined);
     await finishRun(deps.db, runId, "FAILED", stats, (err as Error).message);
@@ -45,13 +74,19 @@ async function inRun(deps: JobDeps, kind: string, params: Record<string, unknown
 
 /** Ingests index history, incrementally per index, from `from` (or the last watermark) to the source's latest date. */
 export async function ingestIndices(deps: JobDeps, indexNames: readonly string[], years: number): Promise<JobStats> {
-  return inRun(deps, "indices", { indexNames, years }, async (runId, stats, issues) => {
+  return inRun(deps, "indices", { indexNames, years }, async (runId, stats, issues, meta) => {
     const hist = new NseHistoricalProvider(deps.bhavcopy, { ingestionRunId: runId, now: deps.now });
     const status = await hist.getCacheStatus();
     const wanted = maxDate(addMonths(status.to, -12 * years), status.from);
     stats.indices = 0;
     stats.bars = 0;
-    for (const name of indexNames) {
+    for (let n = 0; n < indexNames.length; n++) {
+      const name = indexNames[n]!;
+      const stop = await budgetStop(deps, n);
+      if (stop) {
+        markStopped(deps, "indices", meta, stats, stop, indexNames.length - n, indexNames.length);
+        break;
+      }
       try {
         const wm = await getWatermark(deps.db, "index_bars", name);
         const ranges = missingRanges(wanted, status.to, wm?.earliestDate ?? null, wm?.latestDate ?? null);
@@ -77,16 +112,30 @@ export async function ingestIndices(deps: JobDeps, indexNames: readonly string[]
   });
 }
 
+export interface StockHistoryOptions {
+  /** Corporate actions are re-fetched once the stored list is older than this many days (default 7). */
+  caRefreshDays?: number;
+  /**
+   * A close-to-close move larger than this in newly fetched bars (including the step from the last stored
+   * bar) triggers an immediate corporate-action re-fetch before validation (default 0.08: a 1:10 bonus moves 9.1%).
+   */
+  caCheckMove?: number;
+}
+
 /**
  * Ingests unadjusted daily bars + corporate actions for each symbol. Incremental: only date ranges outside
- * the stored watermark are fetched. Bars are validated against corporate actions and the session calendar
- * (derived from the benchmark index) before storage; issues are persisted with the run id.
+ * the stored watermark are fetched. Bars are validated against corporate actions, the session calendar
+ * (derived from the benchmark index) and, for an append, the last stored bar, before storage; issues are
+ * persisted with the run id. Symbols are processed in the order given (callers pass the most liquid first).
  */
-export async function ingestStockHistory(deps: JobDeps, symbols: readonly string[], years: number): Promise<JobStats> {
-  return inRun(deps, "stock_history", { symbols: symbols.length <= 50 ? symbols : `${symbols.length} symbols`, years }, async (runId, stats, issues) => {
+export async function ingestStockHistory(deps: JobDeps, symbols: readonly string[], years: number, opts: StockHistoryOptions = {}): Promise<JobStats> {
+  const caRefreshDays = opts.caRefreshDays ?? 7;
+  const caCheckMove = opts.caCheckMove ?? 0.08;
+  return inRun(deps, "stock_history", { symbols: symbols.length <= 50 ? symbols : `${symbols.length} symbols`, years }, async (runId, stats, issues, meta) => {
     const hist = new NseHistoricalProvider(deps.bhavcopy, { ingestionRunId: runId, now: deps.now });
     const status = await hist.getCacheStatus();
     const wanted = maxDate(addMonths(status.to, -12 * years), status.from);
+    const caFreshFrom = addDays(status.to, -caRefreshDays);
     const sessions = sessionsFromIndexBars(await readIndexBars(deps.db, BENCHMARK_INDEX, wanted, status.to));
     if (sessions.length === 0) {
       issues.push({ entity: "INGESTION", key: BENCHMARK_INDEX, date: null, code: "NO_SESSION_CALENDAR", severity: "WARNING", message: "Benchmark index history not ingested; missing-session checks skipped. Run `ingest indices` first." });
@@ -94,76 +143,124 @@ export async function ingestStockHistory(deps: JobDeps, symbols: readonly string
     stats.symbols = 0;
     stats.bars = 0;
     stats.corporateActions = 0;
-    let i = 0;
-    for (const symbol of symbols) {
-      i++;
+    let consecutiveFailures = 0;
+    for (let i = 0; i < symbols.length; i++) {
+      const symbol = symbols[i]!;
+      const stop = await budgetStop(deps, i);
+      if (stop) {
+        markStopped(deps, "history", meta, stats, stop, symbols.length - i, symbols.length);
+        break;
+      }
       try {
         const wm = await getWatermark(deps.db, "daily_bars", symbol);
         const ranges = missingRanges(wanted, status.to, wm?.earliestDate ?? null, wm?.latestDate ?? null);
         const caWm = await getWatermark(deps.db, "corporate_actions", symbol);
-        const caCurrent = caWm?.earliestDate != null && caWm.latestDate != null && compareDates(caWm.earliestDate, wanted) <= 0 && compareDates(caWm.latestDate, status.to) >= 0;
-        if (ranges.length === 0 && caCurrent) {
+        const caFresh = caWm?.earliestDate != null && caWm.latestDate != null && compareDates(caWm.earliestDate, wanted) <= 0 && compareDates(caWm.latestDate, caFreshFrom) >= 0;
+        if (ranges.length === 0 && caFresh) {
           stats.symbols++;
+          consecutiveFailures = 0;
           continue;
         }
         // Corporate actions over the whole window, so new announcements are picked up. NSE's lookup fails
         // transiently at times; then the bars are still stored (they are unadjusted anyway), the gap is
         // logged, and the next run retries because the corporate-action watermark was not advanced.
-        if (!caCurrent) {
+        let caFetched = false;
+        const refreshCorporateActions = async () => {
+          caFetched = true;
           try {
             const ca = await hist.getCorporateActions(symbol, wanted, status.to);
             if (ca.warning) issues.push({ entity: "CORPORATE_ACTION", key: symbol, date: null, code: "CA_LIST_INCOMPLETE", severity: "WARNING", message: ca.warning });
-            stats.corporateActions += await upsertCorporateActions(deps.db, ca.actions);
+            stats.corporateActions! += await upsertCorporateActions(deps.db, ca.actions);
             if (!ca.warning) await extendWatermark(deps.db, "corporate_actions", symbol, wanted, status.to);
           } catch (err) {
             if (!(err instanceof ProviderResponseError)) throw err;
             stats.caUnavailable = (stats.caUnavailable ?? 0) + 1;
             issues.push({ entity: "CORPORATE_ACTION", key: symbol, date: null, code: "CA_UNAVAILABLE", severity: "WARNING", message: `${err.message} — jumps in this run may be flagged as unexplained; retried next run` });
           }
-        }
-        const actions = await readCorporateActions(deps.db, symbol);
-        for (const [from, to] of ranges) {
-          const bars = await hist.getDailyBars(symbol, from, to);
-          if (bars.length === 0) {
-            await extendWatermark(deps.db, "daily_bars", symbol, from, to);
-            continue;
+        };
+        if (!caFresh) await refreshCorporateActions();
+
+        // Fetch every missing range first, so that a split or bonus visible in the new bars can be looked up
+        // before anything is validated or stored.
+        const batches: Array<{ from: IsoDate; to: IsoDate; bars: DailyBar[] }> = [];
+        for (const [from, to] of ranges) batches.push({ from, to, bars: await hist.getDailyBars(symbol, from, to) });
+
+        // Validate per series (EQ, BE, …) since a series change breaks continuity. An append is checked against
+        // the last stored bar, so even a one-bar daily update is compared with the previous session.
+        const validate = async (actions: readonly CorporateAction[]) => {
+          const results: Array<{ clean: DailyBar[]; issues: DataQualityIssue[] }> = [];
+          let move = 0;
+          for (const b of batches) {
+            const isAppend = wm?.latestDate != null && compareDates(b.from, wm.latestDate) > 0;
+            for (const seriesBars of groupBySeries(b.bars)) {
+              const context = isAppend ? await readLastDailyBarBefore(deps.db, symbol, seriesBars[0]!.series, b.from) : null;
+              const r = validateDailySeries(seriesBars, actions, { sessions, context });
+              move = Math.max(move, largestMove(r.clean, context));
+              results.push(r);
+            }
           }
-          // validate per series (EQ, BE, …) since series changes break continuity
-          const bySeries = new Map<string, typeof bars>();
-          for (const b of bars) bySeries.set(b.series, [...(bySeries.get(b.series) ?? []), b]);
-          for (const seriesBars of bySeries.values()) {
-            const { clean, issues: vi } = validateDailySeries(seriesBars, actions, { sessions });
-            issues.push(...vi);
-            stats.bars += await upsertDailyBars(deps.db, clean);
-          }
-          // the watermark records the range QUERIED, so a stock listed after `from` is not re-queried every run
-          await extendWatermark(deps.db, "daily_bars", symbol, from, to);
+          return { results, move };
+        };
+        let checked = await validate(await readCorporateActions(deps.db, symbol));
+        if (!caFetched && checked.move > caCheckMove) {
+          stats.caRefreshedOnMove = (stats.caRefreshedOnMove ?? 0) + 1;
+          await refreshCorporateActions();
+          checked = await validate(await readCorporateActions(deps.db, symbol));
         }
+        for (const r of checked.results) {
+          issues.push(...r.issues);
+          stats.bars! += await upsertDailyBars(deps.db, r.clean);
+        }
+        // the watermark records the range QUERIED, so a stock listed after `from` is not re-queried every run
+        for (const b of batches) await extendWatermark(deps.db, "daily_bars", symbol, b.from, b.to);
         stats.symbols++;
-        if (i % 25 === 0 || i === symbols.length) deps.log?.(`history ${i}/${symbols.length} (${symbol})`);
+        consecutiveFailures = 0;
+        if ((i + 1) % 25 === 0 || i + 1 === symbols.length) deps.log?.(`history ${i + 1}/${symbols.length} (${symbol})`);
       } catch (err) {
         stats.failures!++;
+        consecutiveFailures++;
         issues.push(ingestIssue(symbol, (err as Error).message));
         deps.log?.(`history ${symbol}: FAILED ${(err as Error).message}`);
         if (!(err instanceof ProviderResponseError) && stats.failures! >= 10 && stats.symbols === 0) {
           throw new Error(`Aborting: first ${stats.failures} symbols all failed (last: ${(err as Error).message})`);
+        }
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+          markStopped(deps, "history", meta, stats, "SOURCE_UNAVAILABLE", symbols.length - i - 1, symbols.length);
+          break;
         }
       }
     }
   });
 }
 
-/** Market breadth for every session in [from, to] that is in the benchmark calendar and not yet stored. */
+/**
+ * Market breadth for every session in [from, to] that is in the benchmark calendar and not yet stored.
+ * The watermark is one contiguous range, so it only grows from its edges: sessions after it are fetched oldest
+ * first, sessions before it newest first (the most recent history is complete first), and it is extended on
+ * success only. A failed day between two successes stays a logged gap; failures at the end are retried next run.
+ */
 export async function ingestBreadth(deps: JobDeps, from: IsoDate, to: IsoDate): Promise<JobStats> {
-  return inRun(deps, "breadth", { from, to }, async (runId, stats, issues) => {
+  return inRun(deps, "breadth", { from, to }, async (runId, stats, issues, meta) => {
     const hist = new NseHistoricalProvider(deps.bhavcopy, { ingestionRunId: runId, now: deps.now });
     const sessions = sessionsFromIndexBars(await readIndexBars(deps.db, BENCHMARK_INDEX, from, to));
     const wm = await getWatermark(deps.db, "market_breadth", "NSE");
+    const lo = wm?.earliestDate ?? null;
+    const hi = wm?.latestDate ?? null;
+    const newer = lo && hi ? sessions.filter((d) => compareDates(d, hi) > 0) : [];
+    const older = (lo && hi ? sessions.filter((d) => compareDates(d, lo) < 0) : sessions).slice().reverse();
+    const queue = [...newer, ...older];
     stats.days = 0;
-    for (const d of sessions) {
-      if (wm?.earliestDate && wm.latestDate && compareDates(d, wm.earliestDate) >= 0 && compareDates(d, wm.latestDate) <= 0) continue;
+    let consecutiveFailures = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const d = queue[i]!;
+      const stop = await budgetStop(deps, i);
+      if (stop) {
+        markStopped(deps, "breadth", meta, stats, stop, queue.length - i, queue.length);
+        break;
+      }
       try {
         const b = await hist.getMarketBreadth(d);
+        consecutiveFailures = 0;
         if (b.date !== d) {
           issues.push({ entity: "INGESTION", key: "market_breadth", date: d, code: "DATE_MISMATCH", severity: "WARNING", message: `Asked for ${d}, server returned ${b.date}` });
           continue;
@@ -173,7 +270,12 @@ export async function ingestBreadth(deps: JobDeps, from: IsoDate, to: IsoDate): 
         stats.days++;
       } catch (err) {
         stats.failures!++;
+        consecutiveFailures++;
         issues.push(ingestIssue(`breadth:${d}`, (err as Error).message));
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+          markStopped(deps, "breadth", meta, stats, "SOURCE_UNAVAILABLE", queue.length - i - 1, queue.length);
+          break;
+        }
       }
     }
   });
@@ -194,6 +296,43 @@ export async function ingestLiveSnapshot(deps: JobDeps): Promise<JobStats> {
 }
 
 // ---------- helpers ----------
+
+/** Whether a new unit of work must not start. The size check is a query, so it runs on every `every`-th unit. */
+export async function budgetStop(deps: JobDeps, unit: number, every = 25): Promise<StopReason | null> {
+  const b = deps.budget;
+  if (!b) return null;
+  if (b.deadline != null && Date.now() >= b.deadline) return "TIME_BUDGET_REACHED";
+  if (b.maxDbBytes != null && unit % every === 0 && (await databaseSizeBytes(deps.db)) >= b.maxDbBytes) return "STORAGE_BUDGET_REACHED";
+  return null;
+}
+
+function markStopped(deps: JobDeps, kind: string, meta: RunMeta, stats: Record<string, number>, reason: StopReason, remaining: number, total: number) {
+  meta.stopReason = reason;
+  stats.remaining = remaining;
+  const why = { TIME_BUDGET_REACHED: "time budget reached", STORAGE_BUDGET_REACHED: "database storage budget reached", SOURCE_UNAVAILABLE: "source failing repeatedly" }[reason];
+  deps.log?.(`${kind}: stopped (${why}) with ${remaining} of ${total} left; the next run resumes there`);
+}
+
+/** Consecutive failures after which a job stops instead of logging the same outage for every remaining item. */
+const MAX_CONSECUTIVE_FAILURES = 20;
+
+function groupBySeries(bars: readonly DailyBar[]): DailyBar[][] {
+  const m = new Map<string, DailyBar[]>();
+  for (const b of bars) {
+    const list = m.get(b.series);
+    if (list) list.push(b);
+    else m.set(b.series, [b]);
+  }
+  return [...m.values()];
+}
+
+/** Largest absolute close-to-close move in `bars`, including the step from `context` to the first bar. */
+function largestMove(bars: readonly DailyBar[], context: DailyBar | null): number {
+  const seq = context ? [context, ...bars] : bars;
+  let max = 0;
+  for (let i = 1; i < seq.length; i++) max = Math.max(max, Math.abs(seq[i]!.close / seq[i - 1]!.close - 1));
+  return max;
+}
 
 function maxDate(a: IsoDate, b: IsoDate): IsoDate {
   return compareDates(a, b) >= 0 ? a : b;

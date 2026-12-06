@@ -30,6 +30,19 @@ describe("validateDailySeries", () => {
     expect(issues.map((i) => i.code)).toEqual(expect.arrayContaining(["OHLC_INCONSISTENT", "DUPLICATE"]));
   });
 
+  it("checks a one-bar daily append against the last stored bar, without returning that bar", () => {
+    const [stored, , exDate] = [hdfc[0]!, hdfc[1]!, hdfc[2]!];
+    const appended = validateDailySeries([exDate], [], { context: hdfc[1]! });
+    expect(appended.clean.map((b) => b.date)).toEqual(["2025-08-26"]);
+    expect(appended.issues.find((i) => i.code === "UNEXPLAINED_JUMP")?.date).toBe("2025-08-26");
+    expect(validateDailySeries([exDate], [bonus], { context: hdfc[1]! }).issues.map((i) => i.code)).toContain("JUMP_EXPLAINED_BY_CA");
+    // a session between the stored bar and the new one counts as missing
+    const gap = validateDailySeries([exDate], [bonus], { context: stored, sessions: ["2025-08-22", "2025-08-25", "2025-08-26"] });
+    expect(gap.issues.find((i) => i.code === "MISSING_SESSIONS")?.message).toContain("2025-08-25");
+    // context on or after the batch start is ignored
+    expect(validateDailySeries([hdfc[0]!], [], { context: hdfc[3]! }).issues).toEqual([]);
+  });
+
   it("reports sessions with no bar, using the index-derived calendar", () => {
     const sessions = ["2025-08-22", "2025-08-25", "2025-08-26", "2025-08-27", "2025-08-28"];
     const { issues } = validateDailySeries(hdfc, [bonus], { sessions });

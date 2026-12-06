@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { countRows, getWatermark, openDb, readDailyBars, schema, type DbHandle } from "@fd/db";
+import { countRows, getWatermark, openDb, readCorporateActions, readDailyBars, schema, type DbHandle } from "@fd/db";
 import type { ToolCaller } from "@fd/data";
 import fx from "../../../packages/data/src/__fixtures__/nse-bhavcopy.json" with { type: "json" };
 import liveFx from "../../../packages/data/src/__fixtures__/nse-live.json" with { type: "json" };
-import { ingestIndices, ingestLiveSnapshot, ingestStockHistory, missingRanges } from "./jobs.js";
+import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, missingRanges } from "./jobs.js";
 
 class Fake implements ToolCaller {
   calls: string[] = [];
@@ -85,6 +85,73 @@ describe("ingestion jobs (fake MCP servers, real database)", () => {
     const res = await ingestStockHistory({ db: h.db, bhavcopy: broken, live }, ["TCS", "INFY"], 1);
     expect(res.status).toBe("PARTIAL");
     expect(res.failures).toBe(2);
+  });
+
+  it("a split or bonus in a one-day append is looked up at once, even when corporate actions are recent", async () => {
+    const run = async (symbol: string, caCheckMove?: number) => {
+      let to = "2025-08-25";
+      let caCalls = 0;
+      const rows = fx.hdfcbank_bonus_window.data.map((b) => ({ ...b, symbol }));
+      const source = new Fake("nse-bhavcopy", {
+        get_cache_status: () => ({ ...fx.get_cache_status, cache_to: to }),
+        get_stock_history: (a) => ({ ...fx.hdfcbank_bonus_window, symbol, next_end_date: null, data: rows.filter((b) => b.date <= String(a.endDate)) }),
+        get_corporate_actions: () => {
+          caCalls++;
+          // the bonus only shows up in NSE's list once it is effective
+          return { symbol, actions: to < "2025-08-26" ? [] : [{ exDate: "2025-08-26", actionType: "BONUS", purpose: "Bonus 1:1", adjustmentFactor: 0.5 }] };
+        },
+      });
+      const deps = { db: h.db, bhavcopy: source, live };
+      const opts = caCheckMove != null ? { caCheckMove } : {};
+      await ingestStockHistory(deps, [symbol], 1, opts); // bars up to 2025-08-25, no actions yet
+      to = "2025-08-26"; // next day: only the ex-date bar is new, and the action list is one day old
+      const second = await ingestStockHistory(deps, [symbol], 1, opts);
+      const issues = (await h.db.select().from(schema.dataQualityIssues)).filter((i) => i.key === `${symbol}:EQ` && i.date === "2025-08-26");
+      return { second, caCalls, codes: issues.map((i) => i.code) };
+    };
+    const withCheck = await run("HDBX");
+    expect(withCheck.second).toMatchObject({ status: "SUCCEEDED", bars: 1, caRefreshedOnMove: 1 });
+    expect(withCheck.caCalls).toBe(2);
+    expect(withCheck.codes).toContain("JUMP_EXPLAINED_BY_CA");
+    expect(withCheck.codes).not.toContain("UNEXPLAINED_JUMP");
+    expect(await readCorporateActions(h.db, "HDBX")).toHaveLength(1);
+    // control: without the move check the recent (stale) list is trusted and the jump stays unexplained
+    const withoutCheck = await run("HDBY", 10);
+    expect(withoutCheck.caCalls).toBe(1);
+    expect(withoutCheck.codes).toContain("UNEXPLAINED_JUMP");
+  });
+
+  it("stops cleanly at a time or storage budget, and the next run resumes", async () => {
+    const deps = { db: h.db, bhavcopy, live };
+    const timeUp = await ingestStockHistory({ ...deps, budget: { deadline: 0 } }, ["AAA1", "BBB1"], 1);
+    expect(timeUp).toMatchObject({ status: "PARTIAL", stopReason: "TIME_BUDGET_REACHED", remaining: 2, symbols: 0 });
+    const full = await ingestStockHistory({ ...deps, budget: { maxDbBytes: 1 } }, ["AAA1"], 1);
+    expect(full).toMatchObject({ status: "PARTIAL", stopReason: "STORAGE_BUDGET_REACHED", remaining: 1 });
+    const resumed = await ingestStockHistory({ ...deps, budget: { deadline: Date.now() + 60_000, maxDbBytes: 10 * 1024 ** 3 } }, ["AAA1", "BBB1"], 1);
+    expect(resumed).toMatchObject({ status: "SUCCEEDED", symbols: 2 });
+    expect(resumed).not.toHaveProperty("stopReason");
+  });
+
+  it("breadth: newest history first, the watermark grows only from its edges, and a failed oldest day is retried", async () => {
+    let failOn: string | null = "2026-12-02";
+    const asked: string[] = [];
+    const source = new Fake("nse-bhavcopy", {
+      get_market_breadth: (a) => {
+        asked.push(String(a.date));
+        return a.date === failOn ? { error: "no breadth for this date" } : { ...fx.breadth_2026_12_04, date: String(a.date) };
+      },
+    });
+    const deps = { db: h.db, bhavcopy: source, live };
+    expect(await ingestBreadth({ ...deps, budget: { deadline: 0 } }, "2026-12-01", "2026-12-04")).toMatchObject({ stopReason: "TIME_BUDGET_REACHED", remaining: 3 });
+    const first = await ingestBreadth(deps, "2026-12-01", "2026-12-04");
+    expect(first).toMatchObject({ status: "PARTIAL", days: 2, failures: 1 });
+    expect(asked).toEqual(["2026-12-04", "2026-12-03", "2026-12-02"]);
+    expect(await getWatermark(h.db, "market_breadth", "NSE")).toMatchObject({ earliestDate: "2026-12-03", latestDate: "2026-12-04" });
+    failOn = null;
+    asked.length = 0;
+    expect(await ingestBreadth(deps, "2026-12-01", "2026-12-04")).toMatchObject({ status: "SUCCEEDED", days: 1 });
+    expect(asked).toEqual(["2026-12-02"]);
+    expect(await getWatermark(h.db, "market_breadth", "NSE")).toMatchObject({ earliestDate: "2026-12-02", latestDate: "2026-12-04" });
   });
 
   it("live snapshot registers instruments and stores exchange timestamps", async () => {

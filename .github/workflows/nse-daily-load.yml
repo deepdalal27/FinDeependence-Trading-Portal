@@ -1,0 +1,78 @@
+# Loads NSE end-of-day data into the app's Postgres database (secret DATABASE_URL), on GitHub's servers.
+#
+# - Each run is incremental and resumable: it picks up where the last one stopped, so the first 5-year backfill
+#   simply takes a few runs. A run stops starting new work after MAX_MINUTES, and once the database reaches
+#   MAX_DB_MB (keep this below the hosting plan's storage cap: Neon Free is 1 GB, Supabase Free 500 MB).
+# - Without the DATABASE_URL secret the run does nothing and says so; it does not fail.
+# - Scheduled runs only start from the default branch (main), and GitHub pauses schedules in public
+#   repositories after 60 days without commits; "Run workflow" on the Actions tab starts one by hand.
+name: NSE daily load
+
+on:
+  schedule:
+    - cron: "0 15 * * 1-5" # 20:30 IST, Mon–Fri: after the day's end-of-day files
+    - cron: "30 1 * * *" # 07:00 IST daily: catch-up, and backfill while history is incomplete
+  workflow_dispatch:
+    inputs:
+      top:
+        description: "Most traded stocks that get the full history"
+        default: "1000"
+      years:
+        description: "Years of history for indices, breadth and the most traded stocks (max 5)"
+        default: "5"
+      rest_years:
+        description: "Years of history for every other active stock"
+        default: "2"
+      max_minutes:
+        description: "Stop starting new work after this many minutes"
+        default: "100"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nse-daily-load
+  cancel-in-progress: false
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      MAX_DB_MB: ${{ vars.MAX_DB_MB || '900' }}
+      MCP_MAX_RPS: "3"
+      MCP_MAX_CONCURRENCY: "2"
+    steps:
+      - name: Check for the database secret
+        id: db
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice title=Nothing loaded::Add the repository secret DATABASE_URL (Settings > Secrets and variables > Actions) to store NSE data."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.db.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.db.outputs.ready == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.db.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.db.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Load (incremental, resumable)
+        if: steps.db.outputs.ready == 'true'
+        # inputs go through the environment, never straight into the script
+        env:
+          TOP: ${{ inputs.top || '1000' }}
+          YEARS: ${{ inputs.years || '5' }}
+          REST_YEARS: ${{ inputs.rest_years || '2' }}
+          MAX_MINUTES: ${{ inputs.max_minutes || '100' }}
+        run: pnpm ingest daily --top "$TOP" --years "$YEARS" --rest-years "$REST_YEARS" --max-minutes "$MAX_MINUTES"
+      - name: Data-quality report
+        if: always() && steps.db.outputs.ready == 'true'
+        run: pnpm ingest quality

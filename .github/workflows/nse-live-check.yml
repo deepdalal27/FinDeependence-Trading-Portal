@@ -1,5 +1,5 @@
-# Checks, from GitHub's own servers, that the app can reach NSE's public MCP feeds by itself, then loads a
-# small real sample into a throwaway database and prints what the data-quality checks found.
+# Checks, from GitHub's own servers, that the app can reach NSE's public MCP feeds by itself, then runs a
+# scaled-down daily load into a throwaway database and prints what the data-quality checks found.
 # Nothing is stored: the database lives on the runner and is discarded when the job ends.
 name: NSE live check
 
@@ -54,14 +54,10 @@ jobs:
       - name: Live endpoint tests (pnpm test:live)
         run: pnpm test:live
 
-      - name: Sample load - indices (1 year)
-        run: pnpm ingest indices --indices "Nifty 50,Nifty Bank,Nifty Midcap 150,Nifty Smallcap 250" --years 1
-
-      - name: Sample load - stocks with known corporate actions (1 year)
-        run: pnpm ingest history --symbols RELIANCE,HDFCBANK,TCS,INFY,POLYCAB,SBIN --years 1
-
-      - name: Sample load - delayed live snapshot and universe
-        run: pnpm ingest live
+      # The scheduled job's own command, scaled down: every step runs, and the 6-minute budget is reached on
+      # purpose so the clean stop is exercised too.
+      - name: Sample run of the daily load (1 year, 20 most traded stocks, 6-minute budget)
+        run: pnpm ingest daily --top 20 --years 1 --rest-years 1 --max-minutes 6
 
       - name: Data-quality report
         if: always()

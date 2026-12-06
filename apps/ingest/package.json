@@ -12,7 +12,10 @@
     "@fd/core": "workspace:*",
     "@fd/data": "workspace:*",
     "@fd/db": "workspace:*",
+    "@fd/quant": "workspace:*",
     "drizzle-orm": "^0.45.0"
   },
-  "devDependencies": { "tsx": "^4.20.0" }
+  "devDependencies": {
+    "tsx": "^4.20.0"
+  }
 }

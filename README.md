@@ -13,16 +13,18 @@ end-of-day for history) and is never presented as real-time.
 | 3a | Indicator engine: trend, momentum, volume, volatility, verified against TA-Lib and StockScans → [docs/INDICATORS.md](docs/INDICATORS.md) | Done |
 | 3b | Price action (gaps, 52-week range, structure, support/resistance, breakouts, consolidation, weekly/monthly bars) and chart patterns with objective rules → [docs/PATTERNS.md](docs/PATTERNS.md) | Done |
 | 3c | Fundamentals: StockScans statements, ratios, shareholding and peers; growth, returns, health, lender and ownership metrics; valuation and DCF; red flags; point-in-time with no look-ahead → [docs/FUNDAMENTALS.md](docs/FUNDAMENTALS.md) | Done |
-| 4–9 | Regime and scoring, signals, backtesting, web app, portfolio, alerts, hardening | Planned |
+| 4a | Stock classification from NSE's own lists (sector, size category, dated history); breadth of the stored universe; market regime (trend, breadth, VIX, size leadership); sector strength and rotation for NSE sector and thematic indices and computed equal-weight sector composites; daily analytics job → [docs/REGIME_SECTORS.md](docs/REGIME_SECTORS.md) | Done |
+| 4b | Composite score per horizon with hard risk filters | In progress |
+| 5–9 | Signals, backtesting, web app, portfolio, alerts, hardening | Planned |
 
 ## Layout
 
 ```
 packages/core    domain schemas (zod), IST time, freshness, INR formatting
-packages/data    MCP client, NSE bhavcopy + live providers, StockScans parsers, data-quality checks
-packages/db      Postgres schema (Drizzle), migrations, idempotent repositories, lineage
-packages/quant   indicators, price action, chart patterns, fundamentals: pure functions, no I/O
-apps/ingest      ingestion CLI / scheduled jobs
+packages/data    MCP client, NSE bhavcopy + live providers, NSE classification files, StockScans parsers, data-quality checks
+packages/db      Postgres schema (Drizzle), migrations, idempotent repositories, lineage, analytics tables
+packages/quant   indicators, price action, chart patterns, fundamentals, regime and sectors: pure functions, no I/O
+apps/ingest      ingestion and analytics CLI / scheduled jobs
 ```
 
 ## Develop

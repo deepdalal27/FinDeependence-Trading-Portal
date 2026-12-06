@@ -7,15 +7,19 @@
  *   pnpm ingest history --top 500 --years 5      # the 500 most traded active instruments
  *   pnpm ingest breadth --years 1
  *   pnpm ingest live                              # delayed snapshot + universe registration
+ *   pnpm ingest classify                          # NSE sector and size category of every stock (public files)
+ *   pnpm ingest analytics [--full]                # breadth, market regime and sector strength from stored data
  *   pnpm ingest daily                             # scheduled update and resumable backfill (see below)
  *   pnpm ingest quality                           # recent runs and data-quality issues found so far
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
  *
- * `daily` runs, in order, until a budget is reached: index history (--years), the delayed live snapshot (which
- * registers the universe and its turnover), stock history for the --top most traded (--years), market breadth
- * (--years), then stock history for every other active stock (--rest-years).
+ * `daily` runs, in order: index history (--years), the delayed live snapshot (which registers the universe and
+ * its turnover), classification, stock history for the --top most traded (--years), market breadth (--years),
+ * stock history for every other active stock (--rest-years), then analytics. Source steps stop starting once the
+ * time budget is reached; analytics makes no source calls and always runs. A step that fails does not stop the
+ * steps after it; the command exits with an error at the end.
  */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +28,9 @@ import { addMonths } from "@fd/core";
 import { createNseCallers, NseHistoricalProvider, NseLiveProvider } from "@fd/data";
 import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, schema, summarizeIssues } from "@fd/db";
 import { desc } from "drizzle-orm";
+import { runAnalytics } from "./analytics.js";
 import { DEFAULT_INDICES } from "./indices.js";
-import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
+import { ingestBreadth, ingestClassification, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -38,6 +43,7 @@ const { positionals, values } = parseArgs({
     indices: { type: "string" },
     "max-minutes": { type: "string" },
     "max-db-mb": { type: "string" },
+    full: { type: "boolean", default: false },
   },
 });
 
@@ -100,26 +106,48 @@ async function main() {
       case "live":
         console.log(await ingestLiveSnapshot(deps));
         break;
+      case "classify":
+        console.log(await ingestClassification(deps));
+        break;
+      case "analytics": {
+        const { result, ...stats } = await runAnalytics(deps, { full: values.full });
+        console.log(stats);
+        console.log(JSON.stringify(summarize(result), null, 2));
+        break;
+      }
       case "daily": {
-        const steps: Array<[string, () => Promise<unknown>]> = [
-          ["index history", () => ingestIndices(deps, [...DEFAULT_INDICES], years)],
-          ["live snapshot", () => ingestLiveSnapshot(deps)],
-          [`stock history, ${top ?? 1000} most traded, ${years}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db, top ?? 1000), years)],
+        // [name, run, makes source calls (skipped once the time budget is reached)]
+        const steps: Array<[string, () => Promise<unknown>, boolean]> = [
+          ["index history", () => ingestIndices(deps, [...DEFAULT_INDICES], years), true],
+          ["live snapshot", () => ingestLiveSnapshot(deps), true],
+          ["classification", () => ingestClassification(deps), true],
+          [`stock history, ${top ?? 1000} most traded, ${years}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db, top ?? 1000), years), true],
           ["market breadth", async () => {
             const status = await new NseHistoricalProvider(bhavcopy).getCacheStatus();
             return ingestBreadth(deps, addMonths(status.to, -12 * years), status.to);
-          }],
-          [`stock history, all active, ${restYears}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db), restYears)],
+          }, true],
+          [`stock history, all active, ${restYears}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db), restYears), true],
+          ["analytics", async () => {
+            const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined });
+            return { ...stats, summary: summarize(result) };
+          }, false],
         ];
-        for (const [name, run] of steps) {
-          if (outOfTime()) {
+        const failed: string[] = [];
+        for (const [name, run, usesSources] of steps) {
+          if (usesSources && outOfTime()) {
             log(`daily: time budget reached; skipped ${name} (the next run resumes)`);
             continue;
           }
           log(`daily: ${name}`);
-          console.log(await run());
+          try {
+            console.log(JSON.stringify(await run(), null, 2));
+          } catch (err) {
+            failed.push(name);
+            log(`daily: ${name} FAILED: ${err instanceof Error ? err.message : String(err)}; continuing with the next step`);
+          }
         }
         log(`daily: done; database ${await sizeMb()} MB`);
+        if (failed.length) throw new Error(`daily: ${failed.length} step(s) failed: ${failed.join(", ")}`);
         break;
       }
       case "quality": {
@@ -139,6 +167,22 @@ async function main() {
     await live.close();
     await handle.close();
   }
+}
+
+/** The headline numbers of an analytics run, for logs. */
+function summarize(r: Awaited<ReturnType<typeof runAnalytics>>["result"]) {
+  const g = r.regime;
+  const top = (rep: typeof r.sectorIndices) => rep?.sectors.filter((s) => s.rank != null).slice(0, 5).map((s) => `${s.name} (${s.score?.toFixed(0)}, ${s.quadrant ?? "n/a"})`) ?? [];
+  return {
+    latest: r.latest,
+    regime: g && {
+      label: g.label, score: g.score, trend: g.trend.score, breadth: g.breadth.score, since: g.since, sessions: g.sessionsInRegime,
+      volatility: g.volatility.state, vix: g.volatility.vix, leadership: g.leadership.state, notes: g.notes,
+    },
+    leadingSectorIndices: top(r.sectorIndices),
+    leadingThemes: top(r.thematicIndices),
+    leadingSectorComposites: top(r.sectorComposites),
+  };
 }
 
 main().catch((err) => {

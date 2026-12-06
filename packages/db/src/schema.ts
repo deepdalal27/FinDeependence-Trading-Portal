@@ -9,6 +9,7 @@ import {
   date,
   doublePrecision,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -196,4 +197,91 @@ export const fundamentalSnapshots = pgTable(
     ...provenance,
   },
   (t) => [index("fund_snap_symbol_kind_idx").on(t.symbol, t.kind, t.retrievedAt)],
+);
+
+/**
+ * Classification history: one row per stock each time its classification changes (name, series, NSE sector,
+ * size category from index membership, memberships, listing status). `valid_from` is the IST date of the download
+ * that first showed it, so analysis of a past date uses the row current then. History starts with the first
+ * download: earlier dates have no point-in-time classification.
+ */
+export const instrumentClassifications = pgTable(
+  "instrument_classifications",
+  {
+    symbol: text("symbol").notNull(),
+    validFrom: date("valid_from", { mode: "string" }).notNull(),
+    listed: boolean("listed").notNull(),
+    name: text("name"),
+    isin: text("isin"),
+    series: text("series"),
+    listingDate: date("listing_date", { mode: "string" }),
+    faceValue: doublePrecision("face_value"),
+    sector: text("sector"),
+    marketCapCategory: text("market_cap_category").notNull(),
+    indices: jsonb("indices").$type<string[]>().notNull().default([]),
+    ...provenance,
+  },
+  (t) => [primaryKey({ columns: [t.symbol, t.validFrom] })],
+);
+
+/** Breadth computed from the stored stock universe (split- and bonus-adjusted closes), one row per session. */
+export const universeBreadth = pgTable("universe_breadth", {
+  date: date("date", { mode: "string" }).primaryKey(),
+  traded: integer("traded").notNull(),
+  advances: integer("advances").notNull(),
+  declines: integer("declines").notNull(),
+  unchanged: integer("unchanged").notNull(),
+  with50: integer("with50").notNull(),
+  above50: integer("above50").notNull(),
+  with200: integer("with200").notNull(),
+  above200: integer("above200").notNull(),
+  with252: integer("with252").notNull(),
+  newHighs: integer("new_highs").notNull(),
+  newLows: integer("new_lows").notNull(),
+  computedAt: timestamp("computed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  runId: uuid("run_id"),
+});
+
+/** Market regime per session: key fields as columns, the full explained report as JSON. */
+export const marketRegime = pgTable("market_regime", {
+  date: date("date", { mode: "string" }).primaryKey(),
+  benchmark: text("benchmark").notNull(),
+  label: text("label").notNull(),
+  score: doublePrecision("score"),
+  trendScore: doublePrecision("trend_score"),
+  breadthScore: doublePrecision("breadth_score"),
+  volatilityState: text("volatility_state"),
+  leadership: text("leadership"),
+  sessionsInRegime: integer("sessions_in_regime").notNull(),
+  since: date("since", { mode: "string" }),
+  report: jsonb("report").notNull(),
+  computedAt: timestamp("computed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  runId: uuid("run_id"),
+});
+
+/**
+ * Sector strength per session. Schemes: SECTOR_INDEX and THEMATIC_INDEX rank NSE's indices against Nifty 50;
+ * SECTOR_EQUAL_WEIGHT ranks an equal-weight composite of the stocks NSE puts in each sector, computed here from
+ * stored closes, against the same composite of every classified stock (computed, not official).
+ */
+export const sectorStrength = pgTable(
+  "sector_strength",
+  {
+    date: date("date", { mode: "string" }).notNull(),
+    scheme: text("scheme").notNull(),
+    name: text("name").notNull(),
+    rank: integer("rank"),
+    score: doublePrecision("score"),
+    quadrant: text("quadrant"),
+    rsTrend: doublePrecision("rs_trend"),
+    rsMomentum: doublePrecision("rs_momentum"),
+    relative3m: doublePrecision("relative_3m"),
+    members: integer("members"),
+    above50Pct: doublePrecision("above50_pct"),
+    above200Pct: doublePrecision("above200_pct"),
+    detail: jsonb("detail").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    runId: uuid("run_id"),
+  },
+  (t) => [primaryKey({ columns: [t.date, t.scheme, t.name] })],
 );

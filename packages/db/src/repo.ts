@@ -29,7 +29,7 @@ const prov = (p: Provenance) => ({
  * `set` clause for an upsert: every listed property (JS key) takes the incoming row's value,
  * `excluded."<db column>"`. Keys are checked against the table so a typo fails loudly.
  */
-function excluded<T extends PgTable>(table: T, keys: ReadonlyArray<keyof T["_"]["columns"] & string>) {
+export function excluded<T extends PgTable>(table: T, keys: ReadonlyArray<keyof T["_"]["columns"] & string>) {
   const cols = getTableColumns(table) as Record<string, { name: string }>;
   return Object.fromEntries(
     keys.map((k) => {

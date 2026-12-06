@@ -1,10 +1,10 @@
 import { addDays, addMonths, compareDates, istDate, type CorporateAction, type DailyBar, type DataQualityIssue, type IsoDate } from "@fd/core";
 import {
-  isUnknownSymbolError, NseHistoricalProvider, NseLiveProvider, ProviderResponseError, sessionsFromIndexBars, validateDailySeries,
-  validateIndexSeries, type ToolCaller,
+  createPublicFileFetcher, fetchClassification, isUnknownSymbolError, NseHistoricalProvider, NseLiveProvider, ProviderResponseError,
+  sessionsFromIndexBars, validateDailySeries, validateIndexSeries, type FetchText, type ToolCaller,
 } from "@fd/data";
 import {
-  databaseSizeBytes, extendWatermark, finishRun, getWatermark, readCorporateActions, readIndexBars, readLastDailyBarBefore,
+  applyClassification, databaseSizeBytes, extendWatermark, finishRun, getWatermark, readCorporateActions, readIndexBars, readLastDailyBarBefore,
   recordIssues, startRun, upsertBreadth, upsertCorporateActions, upsertDailyBars, upsertIndexBars, upsertInstrumentsFromQuotes,
   upsertLiveIndices, upsertLiveQuotes, type Db,
 } from "@fd/db";
@@ -29,11 +29,13 @@ export interface JobDeps {
   log?: (msg: string) => void;
   now?: () => Date;
   budget?: Budget;
+  /** Downloads public files (classification); tests pass a fake. */
+  fetchText?: FetchText;
 }
 
 export type StopReason = "TIME_BUDGET_REACHED" | "STORAGE_BUDGET_REACHED" | "SOURCE_UNAVAILABLE";
 
-interface RunMeta {
+export interface RunMeta {
   stopReason?: StopReason;
 }
 
@@ -51,7 +53,7 @@ const ingestIssue = (key: string, message: string): DataQualityIssue => ({
  * Runs `body` inside an ingestion run with lineage. Per-item failures, or stopping early at a budget, make the
  * run PARTIAL (with `remaining` and `stopReason` in its stats), not FAILED.
  */
-async function inRun(
+export async function inRun(
   deps: JobDeps,
   kind: string,
   params: Record<string, unknown>,
@@ -327,6 +329,32 @@ export async function ingestLiveSnapshot(deps: JobDeps): Promise<JobStats> {
     stats.quotes = await upsertLiveQuotes(deps.db, quotes);
     stats.instruments = await upsertInstrumentsFromQuotes(deps.db, quotes);
     deps.log?.(`live snapshot: ${values.length} indices, ${quotes.length} equities (as of ${istDate(new Date())} IST retrieval)`);
+  });
+}
+
+/**
+ * Stock classification from NSE's public files (index constituent lists and the equity list): NSE sector,
+ * size category from index membership, name, ISIN and series. Stored as dated history; a file in an unexpected
+ * format fails the run and leaves the previous classification in place.
+ */
+export async function ingestClassification(deps: JobDeps): Promise<JobStats> {
+  return inRun(deps, "classification", {}, async (runId, stats, issues) => {
+    const snap = await fetchClassification(deps.fetchText ?? createPublicFileFetcher(), { now: deps.now, ingestionRunId: runId });
+    issues.push(...snap.issues);
+    const applied = await applyClassification(deps.db, snap.asOf, snap.stocks, snap.provenance);
+    stats.stocks = snap.stocks.length;
+    stats.added = applied.added;
+    stats.changed = applied.changed;
+    stats.unchanged = applied.unchanged;
+    stats.delisted = applied.delisted;
+    if (applied.delistingSkipped) {
+      issues.push({
+        entity: "CLASSIFICATION", key: "delisting", date: snap.asOf, code: "DELISTING_SKIPPED", severity: "WARNING",
+        message: `The download has ${snap.stocks.length} stocks, under 90% of those listed before: none marked delisted this time`,
+      });
+    }
+    const n = (c: string) => snap.stocks.filter((x) => x.marketCapCategory === c).length;
+    deps.log?.(`classification ${snap.asOf}: ${snap.stocks.length} stocks (large ${n("LARGE")}, mid ${n("MID")}, small ${n("SMALL")}, micro ${n("MICRO")}); ${applied.added} new, ${applied.changed} changed, ${applied.delisted} delisted`);
   });
 }
 

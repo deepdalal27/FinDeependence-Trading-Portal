@@ -38,6 +38,9 @@ importers:
       '@fd/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@fd/quant':
+        specifier: workspace:*
+        version: link:../../packages/quant
       drizzle-orm:
         specifier: ^0.45.0
         version: 0.45.4(@electric-sql/pglite@0.6.1)(@types/pg@8.23.1)(pg@8.23.1)

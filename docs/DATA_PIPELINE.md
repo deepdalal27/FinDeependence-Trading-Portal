@@ -75,8 +75,11 @@ by it. Factor: bonus *a:b* → b/(a+b); split from face value F₁ to F₂ → F
 `.github/workflows/nse-daily-load.yml` runs `pnpm ingest daily` on GitHub's servers at 20:30 IST on weekdays and
 07:00 IST daily, plus on demand ("Run workflow"). It stores data in the Postgres database named by the repository
 secret `DATABASE_URL`; without it the run does nothing. `daily` works in priority order: index history, the
-delayed live snapshot (which registers the universe and each stock's turnover), the 1,000 most traded stocks with
-5 years, market breadth with 5 years, then every other active stock with 2 years. The first backfill
+delayed live snapshot (which registers the universe and each stock's turnover), classification from NSE's public
+files (sector and size category, see [REGIME_SECTORS.md](REGIME_SECTORS.md)), the 1,000 most traded stocks with
+5 years, market breadth with 5 years, every other active stock with 2 years, then analytics (breadth, market regime
+and sector strength from the stored data; no source calls, so it runs even when the time budget has been used).
+A step that fails does not stop the ones after it; the run is marked failed at the end. The first backfill
 (≈ 43,000 calls at about 3 per second) takes three or four 100-minute runs; after that a day's update takes about
 20 minutes. `.github/workflows/nse-live-check.yml` repeats a scaled-down run into a throwaway database whenever
 the data code changes.
@@ -96,6 +99,8 @@ pnpm ingest history --symbols RELIANCE,HDFCBANK --years 5
 pnpm ingest history --top 500 --years 5 # the 500 most traded (by the latest live snapshot)
 pnpm ingest history --all --years 2      # whole universe, most traded first (~3,150 symbols ≈ 8 calls each)
 pnpm ingest breadth --years 1
+pnpm ingest classify                     # NSE sector and size category of every stock (NSE's public files)
+pnpm ingest analytics [--full]           # universe breadth, market regime, sector strength (stored data only)
 pnpm ingest daily --max-minutes 100      # scheduled update + resumable backfill (see above)
 pnpm ingest quality                      # recent runs, database size and data-quality issues
 pnpm test:live                           # proves the NSE endpoints are reachable from this machine

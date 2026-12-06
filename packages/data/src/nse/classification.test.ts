@@ -1,8 +1,8 @@
 import type { DataQualityIssue } from "@fd/core";
 import { describe, expect, it } from "vitest";
 import {
-  buildClassification, ClassificationFormatError, CONSTITUENT_LISTS, fetchClassification, parseConstituentList, parseCsv, parseEquityList,
-  parseNseListingDate, type Constituent,
+  buildClassification, ClassificationDownloadError, ClassificationFormatError, CONSTITUENT_LISTS, EQUITY_LIST_MIRRORS, EQUITY_LIST_URL, fetchClassification,
+  HttpStatusError, parseConstituentList, parseCsv, parseEquityList, parseNseListingDate, type Constituent,
 } from "./classification.js";
 
 // Header and rows as downloaded from GitHub's runners on 2026-12-06 (the first rows of each file).
@@ -145,7 +145,46 @@ describe("classification", () => {
     expect(asked).toHaveLength(CONSTITUENT_LISTS.length + 1);
     expect(snap.asOf).toBe("2026-12-06"); // 23:30 IST
     expect(snap.provenance).toMatchObject({ source: "NSE_PUBLIC_FILES", ingestionRunId: "run-1" });
+    expect(snap.provenance.tool).toBe("index constituent lists and EQUITY_L.csv from nsearchives.nseindia.com, www.niftyindices.com");
+    expect(snap.sources["Nifty 50"]).toBe(CONSTITUENT_LISTS[0]!.url);
     expect(snap.stocks.length).toBe(12);
+  });
+
+  it("a refused address falls back to the mirror; when every address fails, each failure is reported", async () => {
+    const l = lists();
+    const serve = (url: string) => {
+      const src = CONSTITUENT_LISTS.find((s) => s.url === url || s.mirrors.includes(url));
+      if (src) return csv(...l.get(src.key)!.map((c) => c.symbol as Sym));
+      return [EQUITY_HEADER, ...EQUITY_ROWS].join("\n");
+    };
+    const refuseIndices = async (url: string) => {
+      if (url.includes("niftyindices.com")) throw new HttpStatusError(url, 403);
+      return serve(url);
+    };
+    const snap = await fetchClassification(refuseIndices);
+    expect(snap.sources["Nifty 50"]).toBe(CONSTITUENT_LISTS[0]!.mirrors[0]);
+    expect(snap.sources["Equity list"]).toBe(EQUITY_LIST_URL);
+    expect(snap.stocks.length).toBe(12);
+    expect(snap.provenance.tool).toContain("nsearchives.nseindia.com");
+
+    const refuseAll = async (url: string): Promise<string> => {
+      throw new HttpStatusError(url, 403);
+    };
+    const err = await fetchClassification(refuseAll).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClassificationDownloadError);
+    expect((err as ClassificationDownloadError).attempts.map((a) => a.url)).toEqual([CONSTITUENT_LISTS[0]!.url, ...CONSTITUENT_LISTS[0]!.mirrors]);
+    expect((err as Error).message).toMatch(/HTTP 403/);
+
+    // The equity list has its own mirror.
+    const refuseEquity = async (url: string) => {
+      if (url === EQUITY_LIST_URL) throw new HttpStatusError(url, 403);
+      return serve(url);
+    };
+    expect((await fetchClassification(refuseEquity)).sources["Equity list"]).toBe(EQUITY_LIST_MIRRORS[0]);
+  });
+
+  it("a changed format at every address is a format error, not a download error", async () => {
+    await expect(fetchClassification(async () => "Symbol;Sector\nX;Y")).rejects.toThrow(ClassificationFormatError);
   });
 
   it("problems found while parsing reach the snapshot's issues", async () => {

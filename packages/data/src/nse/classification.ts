@@ -1,10 +1,12 @@
 /**
  * Stock classification from files NSE publishes for download:
- *  - NSE Indices' constituent lists (niftyindices.com/IndexConstituent/*.csv): which index each stock is in, and
- *    its sector. The column is headed "Industry" but holds NSE's sector level (about 22 values such as
- *    "Financial Services" or "Capital Goods"), so it is stored as the sector.
+ *  - NSE Indices' constituent lists (niftyindices.com/IndexConstituent/*.csv, with NSE's archive server as a
+ *    mirror): which index each stock is in, and its sector. The column is headed "Industry" but holds NSE's sector
+ *    level (about 22 values such as "Financial Services" or "Capital Goods"), so it is stored as the sector.
  *  - NSE's list of listed equities (nsearchives.nseindia.com/content/equities/EQUITY_L.csv): name, ISIN, series,
  *    listing date and face value of every listed equity.
+ * niftyindices.com sometimes refuses GitHub's runners (HTTP 403 on 2026-12-06 after serving them minutes earlier),
+ * so every file has a mirror that is tried next, and the snapshot records which address served each file.
  *
  * Market-cap category comes from index membership, the exchange's own current grouping:
  *   Nifty 100 → LARGE, Nifty Midcap 150 → MID, Nifty Smallcap 250 → SMALL, Nifty Microcap 250 → MICRO.
@@ -23,34 +25,54 @@ import { z } from "zod";
 import { withRetry } from "../mcp/limiter.js";
 
 const INDICES_BASE = "https://www.niftyindices.com/IndexConstituent";
+const NSE_ARCHIVE_INDICES = "https://nsearchives.nseindia.com/content/indices";
 
 export type CapCategory = Exclude<MarketCapCategory, "UNKNOWN">;
 
 export interface ConstituentListSource {
   key: string;
   index: string;
+  /** Where NSE Indices publishes the list. */
   url: string;
+  /** The same file elsewhere, tried in order when the first address fails. */
+  mirrors: readonly string[];
   /** Nominal number of constituents (a different count is reported, not fatal). */
   size: number;
   cap?: CapCategory;
 }
 
+const list = (key: string, index: string, file: string, size: number, cap?: CapCategory): ConstituentListSource => ({
+  key, index, url: `${INDICES_BASE}/${file}`, mirrors: [`${NSE_ARCHIVE_INDICES}/${file}`], size, ...(cap ? { cap } : {}),
+});
+
 export const CONSTITUENT_LISTS: readonly ConstituentListSource[] = [
-  { key: "nifty50", index: "Nifty 50", url: `${INDICES_BASE}/ind_nifty50list.csv`, size: 50 },
-  { key: "nifty100", index: "Nifty 100", url: `${INDICES_BASE}/ind_nifty100list.csv`, size: 100, cap: "LARGE" },
-  { key: "midcap150", index: "Nifty Midcap 150", url: `${INDICES_BASE}/ind_niftymidcap150list.csv`, size: 150, cap: "MID" },
-  { key: "smallcap250", index: "Nifty Smallcap 250", url: `${INDICES_BASE}/ind_niftysmallcap250list.csv`, size: 250, cap: "SMALL" },
-  { key: "microcap250", index: "Nifty Microcap 250", url: `${INDICES_BASE}/ind_niftymicrocap250_list.csv`, size: 250, cap: "MICRO" },
-  { key: "totalmarket", index: "Nifty Total Market", url: `${INDICES_BASE}/ind_niftytotalmarket_list.csv`, size: 750 },
+  list("nifty50", "Nifty 50", "ind_nifty50list.csv", 50),
+  list("nifty100", "Nifty 100", "ind_nifty100list.csv", 100, "LARGE"),
+  list("midcap150", "Nifty Midcap 150", "ind_niftymidcap150list.csv", 150, "MID"),
+  list("smallcap250", "Nifty Smallcap 250", "ind_niftysmallcap250list.csv", 250, "SMALL"),
+  list("microcap250", "Nifty Microcap 250", "ind_niftymicrocap250_list.csv", 250, "MICRO"),
+  list("totalmarket", "Nifty Total Market", "ind_niftytotalmarket_list.csv", 750),
 ];
 
 export const EQUITY_LIST_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv";
+export const EQUITY_LIST_MIRRORS: readonly string[] = ["https://archives.nseindia.com/content/equities/EQUITY_L.csv"];
 
 /** Raised when a file is not in the expected format: the job keeps the previous classification. */
 export class ClassificationFormatError extends Error {
   constructor(file: string, detail: string) {
     super(`${file}: ${detail}`);
     this.name = "ClassificationFormatError";
+  }
+}
+
+/** Raised when no address of a file could be downloaded and read; lists what each one answered. */
+export class ClassificationDownloadError extends Error {
+  constructor(
+    readonly file: string,
+    readonly attempts: ReadonlyArray<{ url: string; error: string }>,
+  ) {
+    super(`${file}: no address served it (${attempts.map((a) => `${a.url}: ${a.error}`).join("; ")})`);
+    this.name = "ClassificationDownloadError";
   }
 }
 
@@ -274,6 +296,8 @@ export interface ClassificationSnapshot {
   stocks: StockClassification[];
   /** Constituents per list, as downloaded. */
   listSizes: Record<string, number>;
+  /** The address that served each file (a mirror when the first address failed). */
+  sources: Record<string, string>;
   issues: DataQualityIssue[];
   provenance: Provenance;
 }
@@ -288,6 +312,7 @@ export function buildClassification(
   equities: readonly ListedEquity[],
   provenance: Provenance,
   parseIssues: readonly DataQualityIssue[] = [],
+  sources: Record<string, string> = {},
 ): ClassificationSnapshot {
   const asOf = istDate(new Date(provenance.retrievedAt));
   const issues: DataQualityIssue[] = [...parseIssues];
@@ -371,7 +396,7 @@ export function buildClassification(
       sector: sector.get(symbol) ?? null, marketCapCategory: category(symbol), indices: indicesOf(symbol),
     });
   }
-  return { asOf, stocks: [...stocks.values()].sort((a, b) => a.symbol.localeCompare(b.symbol)), listSizes, issues, provenance };
+  return { asOf, stocks: [...stocks.values()].sort((a, b) => a.symbol.localeCompare(b.symbol)), listSizes, sources, issues, provenance };
 }
 
 // ---------- download ----------
@@ -423,18 +448,51 @@ export function createPublicFileFetcher(opts: { timeoutMs?: number; retries?: nu
     );
 }
 
-/** Downloads every list and the equity file, then builds the classification. */
+/**
+ * Downloads and reads one file from the first address that works. When every address fails, a format error is
+ * rethrown as is if that is all they gave (the file changed), otherwise the failures are listed together.
+ */
+async function firstWorking<T>(fetchText: FetchText, urls: readonly string[], read: (file: string, text: string) => T): Promise<{ value: T; url: string }> {
+  const attempts: Array<{ url: string; error: unknown }> = [];
+  for (const url of urls) {
+    try {
+      return { value: read(url.split("/").pop()!, await fetchText(url)), url };
+    } catch (error) {
+      attempts.push({ url, error });
+    }
+  }
+  if (attempts.every((a) => a.error instanceof ClassificationFormatError)) throw attempts[0]!.error;
+  const firstLine = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n").find((l) => l.trim()) ?? "failed";
+  throw new ClassificationDownloadError(urls[0]!.split("/").pop()!, attempts.map((a) => ({ url: a.url, error: firstLine(a.error) })));
+}
+
+/** Downloads every list and the equity file (each from its first working address), then builds the classification. */
 export async function fetchClassification(fetchText: FetchText, ctx: { now?: () => Date; ingestionRunId?: string | null } = {}): Promise<ClassificationSnapshot> {
   const lists = new Map<string, Constituent[]>();
   const parseIssues: DataQualityIssue[] = [];
-  for (const src of CONSTITUENT_LISTS) lists.set(src.key, parseConstituentList(src.url.split("/").pop()!, await fetchText(src.url), parseIssues));
-  const equities = parseEquityList(await fetchText(EQUITY_LIST_URL), parseIssues);
+  const sources: Record<string, string> = {};
+  for (const src of CONSTITUENT_LISTS) {
+    const got = await firstWorking(fetchText, [src.url, ...src.mirrors], (file, text) => {
+      const found: DataQualityIssue[] = [];
+      return { rows: parseConstituentList(file, text, found), found };
+    });
+    lists.set(src.key, got.value.rows);
+    parseIssues.push(...got.value.found);
+    sources[src.index] = got.url;
+  }
+  const eq = await firstWorking(fetchText, [EQUITY_LIST_URL, ...EQUITY_LIST_MIRRORS], (_file, text) => {
+    const found: DataQualityIssue[] = [];
+    return { rows: parseEquityList(text, found), found };
+  });
+  parseIssues.push(...eq.value.found);
+  sources["Equity list"] = eq.url;
+  const hosts = [...new Set(Object.values(sources).map((u) => new URL(u).host))].sort();
   const provenance: Provenance = {
     source: "NSE_PUBLIC_FILES",
-    tool: "niftyindices.com IndexConstituent lists + nsearchives EQUITY_L.csv",
+    tool: `index constituent lists and EQUITY_L.csv from ${hosts.join(", ")}`,
     retrievedAt: (ctx.now?.() ?? new Date()).toISOString(),
     exchangeTimestamp: null,
     ingestionRunId: ctx.ingestionRunId ?? null,
   };
-  return buildClassification(lists, equities, provenance, parseIssues);
+  return buildClassification(lists, eq.value.rows, provenance, parseIssues, sources);
 }

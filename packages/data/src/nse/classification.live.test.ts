@@ -3,7 +3,7 @@
  * and equity list download from the machine the pipeline runs on, parse, and agree with each other.
  */
 import { describe, expect, it } from "vitest";
-import { CONSTITUENT_LISTS, createPublicFileFetcher, fetchClassification } from "./classification.js";
+import { CONSTITUENT_LISTS, createPublicFileFetcher, EQUITY_LIST_MIRRORS, EQUITY_LIST_URL, fetchClassification } from "./classification.js";
 
 const run = process.env.LIVE_MCP_TESTS === "1" ? describe : describe.skip;
 
@@ -22,8 +22,22 @@ run("NSE classification files (live)", () => {
     expect(byCap.get("LARGE")).toBeGreaterThanOrEqual(95);
     expect(bySector.size).toBeGreaterThanOrEqual(15);
     expect(bySector.size).toBeLessThanOrEqual(30);
-    console.log(JSON.stringify({ asOf: snap.asOf, listSizes: snap.listSizes, byCap: Object.fromEntries(byCap), bySector: Object.fromEntries([...bySector].sort()), issues: snap.issues.length, issueCodes: [...new Set(snap.issues.map((i) => i.code))] }, null, 2));
+    console.log(JSON.stringify({ asOf: snap.asOf, sources: snap.sources, listSizes: snap.listSizes, byCap: Object.fromEntries(byCap), bySector: Object.fromEntries([...bySector].sort()), issues: snap.issues.length, issueCodes: [...new Set(snap.issues.map((i) => i.code))] }, null, 2));
     // What the files got wrong, so a change in them is visible in the run's log.
     for (const i of snap.issues.filter((x) => x.severity !== "INFO").slice(0, 30)) console.log(`${i.severity} ${i.code} ${i.key}: ${i.message}`);
   });
+
+  // Diagnostic, no assertion: which addresses (first choice and mirrors) answer this machine right now.
+  it("report which address of each file answers", async () => {
+    const fetchText = createPublicFileFetcher({ retries: 0, timeoutMs: 20_000 });
+    for (const url of [...CONSTITUENT_LISTS.flatMap((s) => [s.url, ...s.mirrors]), EQUITY_LIST_URL, ...EQUITY_LIST_MIRRORS]) {
+      const t0 = Date.now();
+      try {
+        const text = await fetchText(url);
+        console.log(`OK ${url}: ${text.length} bytes in ${Date.now() - t0} ms, header ${JSON.stringify(text.replace(/^\uFEFF/, "").split(/\r?\n/)[0]?.slice(0, 90))}`);
+      } catch (e) {
+        console.log(`FAILED ${url}: ${(e instanceof Error ? e.message : String(e)).split("\n").find((l) => l.trim())}`);
+      }
+    }
+  }, 300_000);
 });

@@ -162,12 +162,23 @@ describe("recommendations", () => {
     expect(none.thesis).toMatch(/needs 200 sessions/);
   });
 
-  it("confidence is higher when the components agree than when they are mixed", () => {
+  it("confidence is higher when the components agree than when they are mixed, and missing evidence caps it", () => {
     const agree = signalFor(fakeScore({ composite: 70 }), "SWING", ctx());
     const mixed = signalFor(fakeScore({ composite: 70, components: { momentum: 30, volume: 35, priceAction: 40 } }), "SWING", ctx());
     expect(agree.recommendation).toBe("BUY");
+    // 75% coverage × (60% × agreement 0.8 [components 20 points above 50] + 40% × margin 0.5 [5 points from 75]).
+    expect(agree.confidence).toBe(51);
     expect(mixed.confidence!).toBeLessThan(agree.confidence!);
-    expect(agree.confidence!).toBeLessThanOrEqual(100);
+    // Unanimous, far from every boundary, but a quarter of the weight missing: at most 75.
+    expect(signalFor(fakeScore({ composite: 90 }), "SWING", ctx()).confidence).toBe(75);
+  });
+
+  it("a first target at exactly the minimum reward/risk is enough (no floating-point near miss)", () => {
+    // Swing: no resistance before 1.5R, so the first target is 1.5R away: equal to the minimum, not under it.
+    for (const close of [100, 347.95, 1587.7, 2312.3, 12922.24]) {
+      const s = signalFor(fakeScore({ composite: 70, close, levels: { atr: close / 50, supports: [], resistances: [], high52: null } }), "SWING", ctx());
+      expect(s.recommendation, `close ${close}`).toBe("BUY");
+    }
   });
 });
 

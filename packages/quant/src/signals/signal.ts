@@ -124,7 +124,8 @@ export interface Signal {
   components: Record<ComponentKey, number | null>;
   /** The market regime label on the session. */
   regime: string | null;
-  /** 0–100: coverage of the evidence, agreement of the components and distance from the nearest threshold. */
+  /** 0–100: coverage of the evidence × (agreement of the components, distance from the nearest band boundary).
+   * The model's own measure, not a probability. */
   confidence: number | null;
   /** Entry, stop and targets: for BUY and STRONG BUY an entry plan; for HOLD and REDUCE the holder's stop and the
    * levels above, from the last close (entryType HOLDING, no entry); none for SELL, AVOID and INSUFFICIENT DATA. */
@@ -143,6 +144,7 @@ export interface Signal {
 }
 
 const f2 = (x: number) => x.toFixed(2);
+const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 const f0 = (x: number) => x.toFixed(0);
 const inr = (x: number) => `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const rank: Record<Recommendation, number> = { SELL: 0, REDUCE: 1, HOLD: 2, BUY: 3, STRONG_BUY: 4, AVOID: -1, INSUFFICIENT_DATA: -2 };
@@ -157,20 +159,29 @@ function margin(c: number, h: HorizonSignalConfig): number {
   return Math.min(1, d / 10);
 }
 
-/** Model confidence: 40% coverage, 40% agreement of the components with the call's direction, 20% margin. */
+/** Points from 50 at which a component counts fully for (or, for a hold, against) the call's direction. */
+const FULL_AGREEMENT = 25;
+
+/**
+ * Model confidence, 0–100: coverage × (60% agreement + 40% margin). Coverage is the share of the horizon's weight
+ * that had data, so missing evidence caps the confidence. Agreement is graded: a component counts fully when it is
+ * 25 points or more on the call's side of 50 (for a hold, when it sits at 50) and not at all on the other side.
+ * Margin is the composite's distance from the nearest band boundary, full at 10 points.
+ */
 function confidenceOf(score: StockScore, horizon: Horizon, call: Recommendation, c: number, h: HorizonSignalConfig): number {
   const weights = score.horizons[horizon].weights;
+  const bullishCall = call === "BUY" || call === "STRONG_BUY";
+  const bearishCall = call === "SELL" || call === "REDUCE";
+  const clamp = (x: number) => Math.max(0, Math.min(1, x));
   let agree = 0, total = 0;
   for (const [k, w] of Object.entries(weights) as Array<[ComponentKey, number]>) {
     const s = score.components[k].score;
     if (s == null || !w) continue;
     total += w;
-    const bullishCall = call === "BUY" || call === "STRONG_BUY";
-    const bearishCall = call === "SELL" || call === "REDUCE";
-    if ((bullishCall && s >= 50) || (bearishCall && s < 50) || (!bullishCall && !bearishCall && s >= 35 && s < 65)) agree += w;
+    agree += w * clamp(bullishCall ? (s - 50) / FULL_AGREEMENT : bearishCall ? (50 - s) / FULL_AGREEMENT : 1 - Math.abs(s - 50) / FULL_AGREEMENT);
   }
   const agreement = total > 0 ? agree / total : 0;
-  return Math.round(100 * (0.4 * score.horizons[horizon].coverage + 0.4 * agreement + 0.2 * margin(c, h)));
+  return Math.round(100 * score.horizons[horizon].coverage * (0.6 * agreement + 0.4 * margin(c, h)));
 }
 
 /** Rules that scored well (bullish) or badly (bearish), heaviest components first. */
@@ -268,7 +279,8 @@ export function tradePlan(
     entryType: opts.holding ? "HOLDING" : trigger ? "BREAKOUT" : "PULLBACK", reference: close, entry, entryLow, entryHigh, stop,
     stopBasis: opts.holding ? stopBasis.replace("under the entry", "under the last close") : stopBasis,
     target1, target1Basis, target2, target2Basis, risk, riskPct: (100 * risk) / entry,
-    rewardRisk1: (target1 - entry) / risk, rewardRisk2: (target2 - entry) / risk, gapRisk,
+    // Rounded to 6 decimals: a target set at 1.5 × the risk reads 1.5, not 1.4999999999999973.
+    rewardRisk1: round6((target1 - entry) / risk), rewardRisk2: round6((target2 - entry) / risk), gapRisk,
   };
 }
 
@@ -373,7 +385,8 @@ export function signalFor(score: StockScore, horizon: Horizon, ctx: SignalContex
     reasons.push("No ATR or price to set a stop");
     return done("INSUFFICIENT_DATA", null, null, "No stop can be set without an ATR and a price.", []);
   }
-  if (rank[call] >= rank.BUY && entryPlan.rewardRisk1 < h.minRewardRisk) {
+  // (A tolerance: a first target at exactly the minimum multiple must not fail on floating-point rounding.)
+  if (rank[call] >= rank.BUY && entryPlan.rewardRisk1 < h.minRewardRisk - 1e-9) {
     cap("HOLD", `the first target (${entryPlan.target1Basis}) is only ${f2(entryPlan.rewardRisk1)} × the risk away, under ${f2(h.minRewardRisk)}; a close above it would open the way`);
   }
 

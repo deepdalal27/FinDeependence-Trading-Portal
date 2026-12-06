@@ -91,10 +91,14 @@ columns empty for them.
 
 `confidence` (0–100) is the model's own measure of how complete and consistent its evidence is:
 
-- 40% coverage (the share of the horizon's weight that had data),
-- 40% agreement (the weight of components on the side of the call: 50 or more for a buy, under 50 for a reduce or
-  sell, 35–65 for a hold),
-- 20% margin (distance of the composite from the nearest band boundary, full at 10 points).
+confidence = 100 × coverage × (0.6 × agreement + 0.4 × margin)
+
+- **Coverage** is the share of the horizon's weight that had data, so missing evidence caps the confidence: without
+  fundamentals a positional call cannot exceed 75.
+- **Agreement** is graded and weighted like the composite. A component counts fully when it is 25 points or more
+  on the call's side of 50 (above for a buy, below for a reduce or sell) and not at all on the other side. For a
+  hold, it counts fully at 50 and not at all 25 points away.
+- **Margin** is the composite's distance from the nearest band boundary, full at 10 points.
 
 It is **not** a probability of profit and not a win rate. Calibrated probabilities need Phase 6's out-of-sample
 tests and are not shown before then.

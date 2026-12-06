@@ -285,3 +285,36 @@ export const sectorStrength = pgTable(
   },
   (t) => [primaryKey({ columns: [t.date, t.scheme, t.name] })],
 );
+
+/**
+ * The latest composite score of each stock (one row per symbol, replaced by every analytics run): headline numbers
+ * as columns for screening, the full explained score as JSON. `date` is the market session scored; a stock whose
+ * own last close is older shows that in `bar_date` and is never scored as current.
+ */
+export const stockScores = pgTable(
+  "stock_scores",
+  {
+    symbol: text("symbol").primaryKey(),
+    date: date("date", { mode: "string" }).notNull(),
+    barDate: date("bar_date", { mode: "string" }),
+    close: doublePrecision("close"),
+    sector: text("sector"),
+    marketCapCategory: text("market_cap_category"),
+    swing: doublePrecision("swing"),
+    swingStatus: text("swing_status").notNull(),
+    positional: doublePrecision("positional"),
+    positionalStatus: text("positional_status").notNull(),
+    investment: doublePrecision("investment"),
+    investmentStatus: text("investment_status").notNull(),
+    technical: doublePrecision("technical"),
+    momentum: doublePrecision("momentum"),
+    fundamental: doublePrecision("fundamental"),
+    risk: doublePrecision("risk"),
+    riskLevel: text("risk_level"),
+    failedFilters: jsonb("failed_filters").$type<string[]>().notNull().default([]),
+    detail: jsonb("detail").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    runId: uuid("run_id"),
+  },
+  (t) => [index("stock_scores_date_idx").on(t.date)],
+);

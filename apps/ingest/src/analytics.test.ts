@@ -1,11 +1,13 @@
 import type { CorporateAction, DailyBar, IndexBar } from "@fd/core";
 import { CONSTITUENT_LISTS, EQUITY_LIST_URL, type ToolCaller } from "@fd/data";
 import {
-  openDb, readClassificationsAsOf, readMarketRegime, readSectorStrength, readUniverseBreadth, schema, upsertCorporateActions, upsertDailyBars,
-  upsertIndexBars, type DbHandle,
+  openDb, readClassificationsAsOf, readMarketRegime, readSectorStrength, readStockScores, readUniverseBreadth, schema, upsertCorporateActions,
+  upsertDailyBars, upsertIndexBars, type DbHandle,
 } from "@fd/db";
+import type { StockScore } from "@fd/quant";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ALL_STOCKS_COMPOSITE, RECOMPUTE_SESSIONS, runAnalytics, SECTOR_HISTORY_SESSIONS } from "./analytics.js";
+import { ALL_STOCKS_COMPOSITE, RECOMPUTE_SESSIONS, runAnalytics, SCORE_BARS, SECTOR_HISTORY_SESSIONS } from "./analytics.js";
 import { ingestClassification } from "./jobs.js";
 
 const noCalls: ToolCaller = { serverId: "none", callTool: async () => ({ text: "", isError: true }) };
@@ -45,9 +47,9 @@ const ds = dates(N);
 const prov = (source: "NSE_BHAVCOPY_MCP" | "NSE_PUBLIC_FILES") => ({ source, tool: "test", retrievedAt: "2026-03-20T12:00:00.000Z", exchangeTimestamp: null, ingestionRunId: null });
 const indexBars = (name: string, closes: number[]): IndexBar[] =>
   closes.map((c, i) => ({ indexName: name, date: ds[i]!, open: c, high: c * 1.004, low: c * 0.996, close: c, volume: null, turnoverCr: null, pe: null, pb: null, divYield: null, provenance: prov("NSE_BHAVCOPY_MCP") }));
-const stockBars = (symbol: string, closes: number[], series = "EQ"): DailyBar[] =>
+const stockBars = (symbol: string, closes: number[], volume = 10_000): DailyBar[] =>
   closes.map((c, i) => ({
-    symbol, series, date: ds[i]!, open: c, high: c * 1.01, low: c * 0.99, close: c, prevClose: null, last: null, volume: 10_000, tradedValue: c * 10_000, vwap: null,
+    symbol, series: "EQ", date: ds[i]!, open: c, high: c * 1.01, low: c * 0.99, close: c, prevClose: null, last: null, volume, tradedValue: c * volume, vwap: null,
     deliveryQty: null, provenance: prov("NSE_BHAVCOPY_MCP"),
   }));
 
@@ -58,6 +60,8 @@ const SECTORS = [
   { sector: "Metals & Mining", prefix: "MET", drift: -0.0015 },
 ];
 const symbols = SECTORS.flatMap((s) => Array.from({ length: 40 }, (_, k) => ({ symbol: `${s.prefix}${k}`, ...s })));
+/** The first 60 stocks (IT and half the banks) trade about ₹2 crore or more a day; the rest about ₹10 lakh, below the liquidity filter. */
+const LIQUID = 60;
 
 function fakeFiles(): (url: string) => Promise<string> {
   const header = "Company Name,Industry,Symbol,Series,ISIN Code";
@@ -78,20 +82,22 @@ function fakeFiles(): (url: string) => Promise<string> {
   };
 }
 
+// The classification is downloaded after the last stored session (bars end 2026-07-24), as on a weekend: the
+// analytics must still find it.
 describe("classification job", () => {
   it("stores the classification; a file in a new format fails the run and keeps the old one", async () => {
-    const deps = { db: h.db, bhavcopy: noCalls, live: noCalls, fetchText: fakeFiles(), now: () => new Date("2026-03-20T12:00:00Z") };
+    const deps = { db: h.db, bhavcopy: noCalls, live: noCalls, fetchText: fakeFiles(), now: () => new Date("2026-08-02T12:00:00Z") };
     const ok = await ingestClassification(deps);
     expect(ok).toMatchObject({ status: "SUCCEEDED", stocks: 120, added: 120 });
-    const rows = await readClassificationsAsOf(h.db, "2026-03-20");
+    const rows = await readClassificationsAsOf(h.db, "2026-08-02");
     expect(rows.find((r) => r.symbol === "IT0")).toMatchObject({ sector: "Information Technology", marketCapCategory: "LARGE" });
     expect(rows.find((r) => r.symbol === "MET39")).toMatchObject({ marketCapCategory: "MID" });
 
-    const broken = { ...deps, fetchText: async () => "Symbol;Sector\nX;Y", now: () => new Date("2026-03-21T12:00:00Z") };
+    const broken = { ...deps, fetchText: async () => "Symbol;Sector\nX;Y", now: () => new Date("2026-08-03T12:00:00Z") };
     await expect(ingestClassification(broken)).rejects.toThrow(/unexpected header/);
     const runs = await h.db.select().from(schema.ingestionRuns);
     expect(runs.filter((r) => r.kind === "classification").map((r) => r.status).sort()).toEqual(["FAILED", "SUCCEEDED"]);
-    expect((await readClassificationsAsOf(h.db, "2026-03-21")).length).toBe(120);
+    expect((await readClassificationsAsOf(h.db, "2026-08-03")).length).toBe(120);
   });
 });
 
@@ -103,7 +109,7 @@ describe("analytics job (real database, stored bars only)", () => {
 
   beforeAll(async () => {
     const bars: DailyBar[] = [];
-    symbols.forEach((s, k) => bars.push(...stockBars(s.symbol, paths[k]!)));
+    symbols.forEach((s, k) => bars.push(...stockBars(s.symbol, paths[k]!, k < LIQUID ? 200_000 : 10_000)));
     const split = ds[splitAt]!;
     for (const b of bars) {
       if (b.symbol === "IT7" && b.date >= split) Object.assign(b, { open: b.open / 5, high: b.high / 5, low: b.low / 5, close: b.close / 5, volume: b.volume * 5 });
@@ -159,16 +165,62 @@ describe("analytics job (real database, stored bars only)", () => {
     expect(ew.find((s) => s.name === "Information Technology")!.relative3m!).toBeGreaterThan(ew.find((s) => s.name === "Metals & Mining")!.relative3m!);
     expect(ew.find((s) => s.name === "Metals & Mining")!.above200Pct!).toBeLessThan(ew.find((s) => s.name === "Information Technology")!.above200Pct!);
     expect(res.result.sectorComposites!.benchmark).toBe(ALL_STOCKS_COMPOSITE);
+    // The classification is dated after the latest session, so the first download was used, and that is recorded.
+    const notes = await h.db.select().from(schema.dataQualityIssues).where(eq(schema.dataQualityIssues.code, "CLASSIFICATION_AFTER_SESSION"));
+    expect(notes.map((n) => [n.severity, n.message])).toEqual([["INFO", `No classification on or before ${latest}; used the first download (2026-08-02)`]]);
     const days = await h.db.selectDistinct({ d: schema.sectorStrength.date }).from(schema.sectorStrength);
     expect(days).toHaveLength(SECTOR_HISTORY_SESSIONS);
+
+    // Scores: every stock traded on the latest session, so all 120 are scored from their last SCORE_BARS bars.
+    expect(res).toMatchObject({ scores: 120 });
+    const stored = await readStockScores(h.db, latest);
+    expect(stored).toHaveLength(120);
+    const by = new Map(stored.map((r) => [r.symbol, r]));
+    const detail = (symbol: string) => by.get(symbol)!.detail as StockScore;
+    expect(detail("IT0").components.trend.rules.length).toBeGreaterThan(0);
+    expect(by.get("IT0")).toMatchObject({ barDate: latest, sector: "Information Technology", marketCapCategory: "LARGE", swingStatus: "SCORED", positionalStatus: "SCORED" });
+    // No fundamentals in the automated pipeline: the investment horizon says so instead of guessing.
+    expect(stored.every((r) => r.investmentStatus === "INSUFFICIENT_DATA" && r.investment === null)).toBe(true);
+    expect(detail("IT0").horizons.INVESTMENT.reasons.join(" ")).toMatch(/missing fundamental quality, valuation/);
+    // Illiquid stocks keep their composite but are blocked.
+    expect(by.get("MET0")).toMatchObject({ positionalStatus: "BLOCKED", failedFilters: ["LIQUIDITY"] });
+    expect(by.get("MET0")!.positional).not.toBeNull();
+    expect(res.result.scoreSummary!.status.POSITIONAL).toEqual({ SCORED: LIQUID, BLOCKED: 120 - LIQUID, INSUFFICIENT_DATA: 0 });
+    expect(res.result.scoreSummary!.failedFilters).toEqual({ LIQUIDITY: 120 - LIQUID });
+    // Rising IT stocks outscore falling metal stocks.
+    const mean = (prefix: string) => {
+      const xs = stored.filter((r) => r.symbol.startsWith(prefix)).map((r) => r.positional!);
+      return xs.reduce((a, b) => a + b, 0) / xs.length;
+    };
+    expect(mean("IT")).toBeGreaterThan(mean("MET") + 20);
+    // The split is adjusted: IT7's history is the same smooth series as its peers', with no 80% "fall".
+    expect(detail("IT7").risk.metrics.maxDrawdown1yPct!).toBeLessThan(40);
+    expect(detail("IT7").components.trend.score).toBeGreaterThan(50);
+    expect(SCORE_BARS).toBeLessThan(N); // the window, not the whole history, is scored
   });
 
   it("later runs recompute only the recent sessions, and agree with the first run", async () => {
     const before = await readMarketRegime(h.db, "1900-01-01", "2999-12-31");
+    const scoresAfterFirstRun = await readStockScores(h.db, ds.at(-1)!);
     const res = await runAnalytics({ db: h.db, bhavcopy: noCalls, live: noCalls });
     expect(res).toMatchObject({ status: "SUCCEEDED", sessions: RECOMPUTE_SESSIONS, breadthRows: RECOMPUTE_SESSIONS });
     const after = await readMarketRegime(h.db, "1900-01-01", "2999-12-31");
     const strip = (rows: typeof before) => rows.map(({ computedAt: _c, runId: _r, ...r }) => r);
     expect(strip(after)).toEqual(strip(before));
+    // Scores use the same window of bars on every run, so they agree too. (The sector composites behind the
+    // relative-to-sector rule start from a different session when less history is read, so their returns can
+    // differ in the last floating-point digits.)
+    const latest = res.result.latest!;
+    expect(res).toMatchObject({ scores: 120 });
+    const again = await readStockScores(h.db, latest);
+    const labels = (rows: typeof again) => rows.map((r) => [r.symbol, r.barDate, r.swingStatus, r.positionalStatus, r.investmentStatus, r.riskLevel, r.failedFilters]);
+    expect(labels(again)).toEqual(labels(scoresAfterFirstRun));
+    again.forEach((r, i) => {
+      const b = scoresAfterFirstRun[i]!;
+      for (const k of ["swing", "positional", "investment", "technical", "momentum", "fundamental", "risk"] as const) {
+        if (b[k] === null) expect(r[k], `${r.symbol} ${k}`).toBeNull();
+        else expect(r[k]!, `${r.symbol} ${k}`).toBeCloseTo(b[k]!, 9);
+      }
+    });
   });
 });

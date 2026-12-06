@@ -1,12 +1,12 @@
 /**
- * Storage for classification history and derived analytics (breadth, market regime, sector strength).
+ * Storage for classification history and derived analytics (breadth, market regime, sector strength, scores).
  * Derived rows carry the run that computed them; they can always be recomputed from the stored market data.
  */
 import type { IsoDate, MarketCapCategory, Provenance } from "@fd/core";
 import { and, asc, desc, gte, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import { excluded } from "./repo.js";
-import { corporateActions, dailyBars, instrumentClassifications, instruments, marketBreadth, marketRegime, sectorStrength, universeBreadth } from "./schema.js";
+import { corporateActions, dailyBars, instrumentClassifications, instruments, marketBreadth, marketRegime, sectorStrength, stockScores, universeBreadth } from "./schema.js";
 
 const BATCH = 500;
 
@@ -52,6 +52,19 @@ export async function readClassificationsAsOf(db: Db, asOf: IsoDate): Promise<St
     .where(lte(instrumentClassifications.validFrom, asOf))
     .orderBy(asc(instrumentClassifications.symbol), desc(instrumentClassifications.validFrom));
   return rows.map(toStored);
+}
+
+/**
+ * The classification for analysing `asOf`: as it stood then, or, when `asOf` is before the first download, the
+ * first download (the files describe the day they are fetched, so a weekend download describes the Friday before;
+ * history starts with the first download). `asOf` in the answer is the date of the classification used.
+ */
+export async function readClassificationsNearest(db: Db, asOf: IsoDate): Promise<{ asOf: IsoDate | null; rows: StoredClassification[] }> {
+  const rows = await readClassificationsAsOf(db, asOf);
+  if (rows.length) return { asOf, rows };
+  const [first] = await db.select({ d: sql<string | null>`min(${instrumentClassifications.validFrom})::text` }).from(instrumentClassifications);
+  if (!first?.d) return { asOf: null, rows: [] };
+  return { asOf: first.d, rows: await readClassificationsAsOf(db, first.d) };
 }
 
 export interface ClassificationApplyStats {
@@ -300,4 +313,59 @@ export async function upsertSectorStrength(db: Db, rows: readonly SectorStrength
 export async function readSectorStrength(db: Db, date: IsoDate, scheme?: SectorStrengthRow["scheme"]) {
   const rows = await db.select().from(sectorStrength).where(sql`${sectorStrength.date} = ${date}${scheme ? sql` and ${sectorStrength.scheme} = ${scheme}` : sql``}`);
   return rows.sort((a, b) => a.scheme.localeCompare(b.scheme) || (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.name.localeCompare(b.name));
+}
+
+// ---------- composite scores ----------
+
+export interface StockScoreRow {
+  symbol: string;
+  /** The session the scores are for (the market's latest session when computed). */
+  date: IsoDate;
+  /** The stock's own latest bar; older than `date` when it did not trade (the score is then INSUFFICIENT_DATA). */
+  barDate: IsoDate | null;
+  close: number | null;
+  sector: string | null;
+  marketCapCategory: string | null;
+  swing: number | null;
+  swingStatus: string;
+  positional: number | null;
+  positionalStatus: string;
+  investment: number | null;
+  investmentStatus: string;
+  technical: number | null;
+  momentum: number | null;
+  fundamental: number | null;
+  risk: number | null;
+  riskLevel: string | null;
+  failedFilters: string[];
+  /** The full score with every component, rule and filter (StockScore from @fd/quant). */
+  detail: unknown;
+}
+
+/**
+ * Keeps each stock's latest score (one row per symbol). A stock that is no longer scored keeps its last row, with
+ * its date; read by date to get one session's scores.
+ */
+export async function upsertStockScores(db: Db, rows: readonly StockScoreRow[], runId: string | null): Promise<number> {
+  return inBatches(rows, (b) =>
+    db
+      .insert(stockScores)
+      .values(b.map((r) => ({ ...r, runId })))
+      .onConflictDoUpdate({
+        target: stockScores.symbol,
+        set: {
+          ...excluded(stockScores, [
+            "date", "barDate", "close", "sector", "marketCapCategory", "swing", "swingStatus", "positional", "positionalStatus",
+            "investment", "investmentStatus", "technical", "momentum", "fundamental", "risk", "riskLevel", "failedFilters", "detail", "runId",
+          ]),
+          computedAt: sql`now()`,
+        },
+      }),
+  );
+}
+
+/** Every score for one session, by symbol. */
+export async function readStockScores(db: Db, date: IsoDate): Promise<StockScoreRow[]> {
+  const rows = await db.select().from(stockScores).where(sql`${stockScores.date} = ${date}`).orderBy(asc(stockScores.symbol));
+  return rows.map(({ computedAt: _c, runId: _r, ...r }) => r);
 }

@@ -3,6 +3,7 @@ import { BreadthAccumulator, breadthFromCloses, type BreadthPoint } from "./brea
 import { marketRegime, regimeSeries, trendSeries, type IndexBarLike } from "./market.js";
 import { EqualWeightComposites } from "./composite.js";
 import { quadrantOf, sectorStrength } from "./sectors.js";
+import { historicalVolatility } from "../volatility.js";
 
 /** Business-day dates from 2024-01-01. */
 function dates(n: number, start = "2024-01-01"): string[] {
@@ -162,6 +163,15 @@ describe("market regime", () => {
     expect(v.state).toBe("CALM");
     expect(v.vixPercentile).toBeCloseTo(100 / 252, 9);
     expect(v.benchmarkHv20Pct).toBeCloseTo(0, 6); // a constant daily return has no volatility
+  });
+
+  it("the benchmark's 20-session volatility is annualised percent", () => {
+    // Alternating +1% and −1% days: about 16% a year.
+    const closes = Array.from({ length: n }, (_, i) => 100 * (i % 2 === 0 ? 1 : 1.01));
+    const hv = marketRegime({ benchmark: { name: "Nifty 50", bars: bars(closes, ds) } })!.volatility.benchmarkHv20Pct!;
+    expect(hv).toBeCloseTo(historicalVolatility(closes, 20).at(-1)!, 9);
+    expect(hv).toBeGreaterThan(14);
+    expect(hv).toBeLessThan(18);
   });
 
   it("leadership: smaller companies ahead of large ones by more than 2 points is broad", () => {

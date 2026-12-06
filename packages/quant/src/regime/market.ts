@@ -306,7 +306,7 @@ export function regimeSeries(input: RegimeInput, thresholds: Partial<RegimeThres
       since: sameAsPrev ? prev.since : date,
       trend: trend[i]!,
       breadth: { score: breadthScore, rules: breadthRules },
-      volatility: { state: volState, vix, vixPercentile, benchmarkHv20Pct: isNum(hv[i]) ? hv[i]! * 100 : null },
+      volatility: { state: volState, vix, vixPercentile, benchmarkHv20Pct: isNum(hv[i]) ? hv[i]! : null },
       leadership: { state: leadership, lookback: t.leadershipLookback, largePct: lr, midPct: mr, smallPct: sr },
       others: others.map((o) => o.byDate.get(date) ?? { name: o.name, date: null, close: null, score: null, rules: [] }),
       notes,

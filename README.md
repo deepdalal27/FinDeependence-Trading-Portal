@@ -9,8 +9,9 @@ end-of-day for history) and is never presented as real-time.
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Audit of repository and data connectors → [docs/AUDIT.md](docs/AUDIT.md) | Done |
-| 2 | Data foundation: schemas, NSE providers, validation, corporate actions, storage, ingestion → [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) | Done (live run pending, see audit §4) |
-| 3–9 | Analytics engines, signals, backtesting, web app, portfolio, alerts, hardening | Planned |
+| 2 | Data foundation: schemas, NSE providers, validation, corporate actions, storage, ingestion → [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) | Done; daily loads run on GitHub Actions into Neon (free) |
+| 3a | Indicator engine: trend, momentum, volume, volatility, verified against TA-Lib and StockScans → [docs/INDICATORS.md](docs/INDICATORS.md) | Done |
+| 3b–9 | Price action and patterns, fundamentals, regime and scoring, signals, backtesting, web app, portfolio, alerts, hardening | Planned |
 
 ## Layout
 
@@ -18,6 +19,7 @@ end-of-day for history) and is never presented as real-time.
 packages/core    domain schemas (zod), IST time, freshness, INR formatting
 packages/data    MCP client, NSE bhavcopy + live providers, StockScans parsers, data-quality checks
 packages/db      Postgres schema (Drizzle), migrations, idempotent repositories, lineage
+packages/quant   indicator engine: pure functions, no I/O, verified against TA-Lib
 apps/ingest      ingestion CLI / scheduled jobs
 ```
 

@@ -44,6 +44,25 @@ describe("ingestion jobs (fake MCP servers, real database)", () => {
     expect(issues.map((i) => i.code)).toEqual(expect.arrayContaining(["VOLUME_NOT_PUBLISHED", "NO_DATA"]));
   });
 
+  it("indices: a history shorter than asked is stored, noted once, and the older range is not asked again", async () => {
+    const short = new Fake("nse-bhavcopy", {
+      get_cache_status: () => fx.get_cache_status,
+      get_index_history: (a) =>
+        String(a.endDate) >= "2026-01-01" ? { ...fx.nifty_recent, index: "Nifty Short" } : { error: `No data for index 'Nifty Short' between 2024-12-01 and 2025-12-01` },
+    });
+    const deps = { db: h.db, bhavcopy: short, live };
+    const first = await ingestIndices(deps, ["Nifty Short"], 5);
+    expect(first).toMatchObject({ status: "SUCCEEDED", indices: 1, bars: 3 });
+    expect(await getWatermark(h.db, "index_bars", "Nifty Short")).toMatchObject({ earliestDate: "2021-12-06", latestDate: "2026-12-04" });
+    const notes = (await h.db.select().from(schema.dataQualityIssues)).filter((i) => i.key === "Nifty Short").map((i) => i.code);
+    expect(notes).toContain("HISTORY_STARTS_LATER");
+    expect(notes).not.toContain("FETCH_FAILED");
+
+    const calls = short.calls.length;
+    await ingestIndices(deps, ["Nifty Short"], 5);
+    expect(short.calls.length - calls).toBe(1); // only the cache status: nothing is missing
+  });
+
   it("stock history: validates against corporate actions, stores unadjusted bars with lineage, then runs incrementally", async () => {
     const res = await ingestStockHistory({ db: h.db, bhavcopy, live }, ["HDFCBANK"], 2);
     expect(res.status).toBe("SUCCEEDED");

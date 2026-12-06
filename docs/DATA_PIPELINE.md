@@ -19,7 +19,8 @@
      adjustment), otherwise `UNEXPLAINED_JUMP`,
    - demergers / rights issues: `UNADJUSTED_PRICE_EVENT` (the source gives no factor),
    - missing sessions against the exchange calendar derived from Nifty 50's actual trading dates (no hardcoded
-     holiday list).
+     holiday list). The source keeps index history for two years only (see below), so sessions older than
+     that are not checked yet.
 5. **Store** — idempotent upserts into Postgres. Every row carries `source`, `tool`, `retrieved_at`,
    `exchange_ts` and `run_id`; each job writes an `ingestion_runs` row (status SUCCEEDED / PARTIAL / FAILED,
    stats) and its `data_quality_issues`.
@@ -39,6 +40,18 @@
    `stopReason` and `remaining`; 20 consecutive failures stop it as `SOURCE_UNAVAILABLE`. Watermarks are exact,
    so the next run resumes where this one stopped. Market breadth fills newest days first and its watermark only
    grows from its edges, so a stopped or failed run never marks unfetched days as done.
+
+## Source limits found on real loads
+
+- **Index history covers two years** (from 2024-12-06), against five years for stocks: `get_index_history` and
+  `get_index_snapshot` both answer "No data" before that. The index walk stops there, records the range as
+  covered (no daily re-asking) and notes `HISTORY_STARTS_LATER`. Market breadth does go back five years.
+  Benchmark-relative measures and five-year backtests therefore need an older index source (open item).
+- **T+0 rows instead of EQ.** On some dates the source returns only a T+0 settlement row for a stock, with its
+  close outside its own high–low range (RELIANCE 2026-04-23, IDEA 2025-12-23). The OHLC check rejects it, so the
+  EQ bar for that day is missing and logged. A repair source is needed before backtests (open item).
+- **"Symbol not found"** for recent listings and renames in the live feed: logged as
+  `SYMBOL_NOT_IN_HISTORY_SOURCE` (info) and retried next run, not counted as failures.
 
 ## Corporate-action adjustment
 

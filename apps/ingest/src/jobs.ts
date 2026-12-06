@@ -75,6 +75,9 @@ async function inRun(
   }
 }
 
+/** A first bar more than this many days after the requested start means the source's history begins later. */
+const HISTORY_START_SLACK_DAYS = 10;
+
 /** Ingests index history, incrementally per index, from `from` (or the last watermark) to the source's latest date. */
 export async function ingestIndices(deps: JobDeps, indexNames: readonly string[], years: number): Promise<JobStats> {
   return inRun(deps, "indices", { indexNames, years }, async (runId, stats, issues, meta) => {
@@ -95,14 +98,26 @@ export async function ingestIndices(deps: JobDeps, indexNames: readonly string[]
         const ranges = missingRanges(wanted, status.to, wm?.earliestDate ?? null, wm?.latestDate ?? null);
         for (const [from, to] of ranges) {
           const bars = await hist.getIndexBars(name, from, to);
+          const older = wm?.earliestDate != null && compareDates(to, wm.earliestDate) < 0;
           if (bars.length === 0) {
-            issues.push({ entity: "INDEX_BAR", key: name, date: null, code: "NO_DATA", severity: "WARNING", message: `No bars for ${from}..${to} (unknown index name or no history)` });
+            // Before the stored history of a known index: the source holds nothing earlier, so the range is
+            // recorded as covered and not asked again. Otherwise (a new or misspelt name, or a newer session the
+            // source has not published yet) it is retried next run.
+            if (older) await extendWatermark(deps.db, "index_bars", name, from, to);
+            else issues.push({ entity: "INDEX_BAR", key: name, date: null, code: "NO_DATA", severity: "WARNING", message: `No bars for ${from}..${to} (unknown index name or no history)` });
             continue;
           }
           const { clean, issues: vi } = validateIndexSeries(bars);
           issues.push(...vi);
+          if (clean.length === 0) continue;
           stats.bars += await upsertIndexBars(deps.db, clean);
-          await extendWatermark(deps.db, "index_bars", name, clean[0]!.date, clean.at(-1)!.date);
+          const first = clean[0]!.date;
+          if (compareDates(first, addDays(from, HISTORY_START_SLACK_DAYS)) > 0) {
+            issues.push({ entity: "INDEX_BAR", key: name, date: first, code: "HISTORY_STARTS_LATER", severity: "INFO", message: `The source's history for this index starts ${first}; nothing earlier (asked from ${from})` });
+          }
+          // the walk reached `from` or the start of the source's history, so everything from `from` is covered;
+          // the newer end stays at the last bar, so a session the source publishes late is fetched next run
+          await extendWatermark(deps.db, "index_bars", name, from, clean.at(-1)!.date);
         }
         stats.indices++;
         deps.log?.(`index ${name}: ok`);

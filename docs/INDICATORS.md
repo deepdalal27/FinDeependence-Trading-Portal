@@ -79,7 +79,8 @@ also exported on its own with configurable periods. "Bars needed" is the history
 - **Benchmark history is two years.** The NSE history server keeps index data only from 2024-12-06, so beta 252
   and Mansfield relative strength start in December 2025, and five-year backtests of benchmark-relative rules need
   an older index source (open item).
-- **Weekly and monthly timeframes** come from resampling daily bars (Phase 3b). There are no intraday bars.
+- **Weekly and monthly timeframes** come from resampling daily bars (`resample`, see docs/PATTERNS.md). There are no
+  intraday bars.
 
 ## Performance
 

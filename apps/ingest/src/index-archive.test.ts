@@ -25,6 +25,8 @@ const NO_FILE_SESSION = "2024-12-02"; // no file, though stocks traded
 const SATURDAY_SESSION = "2024-11-30"; // a special weekend session: stocks traded, and there is a file
 const BROKEN = "2024-11-14"; // an error page in place of the file
 const MISMATCH = "2024-12-10"; // the file's close differs from the MCP's by 1%
+const MONTH_FIRST = "2024-11-26"; // the file writes its dates month first (as NSE's did in April 2023)
+const published = new Set<string>(); // files that appear later
 
 const asked: string[] = [];
 async function fetchText(url: string): Promise<string> {
@@ -32,15 +34,16 @@ async function fetchText(url: string): Promise<string> {
   const date = `${m[3]}-${m[2]}-${m[1]}`;
   asked.push(date);
   if (url.includes("archives.nseindia.com") && !url.includes("nsearchives")) throw new HttpStatusError(url, 404); // the mirror never has it
-  if (date === HOLIDAY || date === NO_FILE_SESSION) throw new HttpStatusError(url, 404);
+  if (date === HOLIDAY || (date === NO_FILE_SESSION && !published.has(date))) throw new HttpStatusError(url, 404);
   if (date === BROKEN) return "<html><body>Access Denied</body></html>";
   const nifty = date === MISMATCH ? closeOn(date) * 1.01 : closeOn(date);
+  const shown = date === MONTH_FIRST ? `${date.slice(5, 7)}-${date.slice(8, 10)}-${date.slice(0, 4)}` : dmy(date);
   return [
     HEADER,
-    `Nifty 50,${dmy(date)},${nifty - 50},${nifty + 40},${nifty - 80},${nifty},10,.04,123456,1234.5,21.5,3.4,1.2`,
-    `Some Untracked Index,${dmy(date)},1,2,0.5,1.5,0,0,-,-,-,-,-`,
-    `NIFTY IT,${dmy(date)},35000,35500,34800,35200,100,.29,999,99.9,30.1,8.2,2.1`,
-    `India VIX,${dmy(date)},14.1,14.9,13.8,14.2,-0.2,-1.39,-,-,-,-,-`,
+    `Nifty 50,${shown},${nifty - 50},${nifty + 40},${nifty - 80},${nifty},10,.04,123456,1234.5,21.5,3.4,1.2`,
+    `Some Untracked Index,${shown},1,2,0.5,1.5,0,0,-,-,-,-,-`,
+    `NIFTY IT,${shown},35000,35500,34800,35200,100,.29,999,99.9,30.1,8.2,2.1`,
+    `India VIX,${shown},14.1,14.9,13.8,14.2,-0.2,-1.39,-,-,-,-,-`,
   ].join("\r\n");
 }
 
@@ -85,6 +88,7 @@ describe("index history from NSE's daily index files", () => {
 
     const codes = (await issuesOf(res.runId)).map((i) => `${i.code}:${i.key}:${i.date ?? ""}`).sort();
     expect(codes).toEqual([
+      `ARCHIVE_DATE_ORDER:ind_close_all:${MONTH_FIRST}`,
       `ARCHIVE_FILE_MISSING:ind_close_all:${NO_FILE_SESSION}`,
       `ARCHIVE_MISMATCH:Nifty 50:${MISMATCH}`,
       "ARCHIVE_NO_ROWS:Nifty Bank:",
@@ -92,14 +96,15 @@ describe("index history from NSE's daily index files", () => {
     ]);
   });
 
-  it("resumes below the dates already visited", async () => {
+  it("resumes below the dates already visited, after trying again the session that had no file", async () => {
     asked.length = 0;
     const res = await ingestIndexArchive(deps(), { ...base, from: "2024-11-18" });
-    expect(res).toMatchObject({ status: "SUCCEEDED", dates: 5, files: 5, compared: 0 });
-    expect(asked).toEqual(["2024-11-22", "2024-11-21", "2024-11-20", "2024-11-19", "2024-11-18"]);
+    expect(res).toMatchObject({ status: "SUCCEEDED", dates: 6, holes: 1, files: 5, missing: 1, compared: 0 });
+    // the session without a file first (both addresses), then the new dates
+    expect(asked).toEqual([NO_FILE_SESSION, NO_FILE_SESSION, "2024-11-22", "2024-11-21", "2024-11-20", "2024-11-19", "2024-11-18"]);
     expect(await getWatermark(h.db, ...ARCHIVE_WATERMARK)).toMatchObject({ earliestDate: "2024-11-18", latestDate: "2024-12-16" });
     const again = await ingestIndexArchive(deps(), { ...base, from: "2024-11-18" });
-    expect(again).toMatchObject({ status: "SUCCEEDED", dates: 0 });
+    expect(again).toMatchObject({ status: "SUCCEEDED", dates: 1, holes: 1, files: 0, missing: 1 });
   });
 
   it("stops at a file that is not the expected CSV, and resumes from it next time", async () => {
@@ -107,5 +112,15 @@ describe("index history from NSE's daily index files", () => {
     expect(res).toMatchObject({ status: "PARTIAL", stopReason: "SOURCE_UNAVAILABLE", files: 1, remaining: 4 });
     expect((await issuesOf(res.runId)).map((i) => i.code)).toContain("ARCHIVE_FORMAT");
     expect(await getWatermark(h.db, ...ARCHIVE_WATERMARK)).toMatchObject({ earliestDate: "2024-11-15" });
+  });
+
+  it("loads a session's file once it appears, and then has nothing left to try again", async () => {
+    published.add(NO_FILE_SESSION);
+    asked.length = 0;
+    const res = await ingestIndexArchive(deps(), { ...base, from: "2024-11-15" });
+    expect(res).toMatchObject({ status: "SUCCEEDED", dates: 1, holes: 1, files: 1, bars: 3 });
+    expect(asked).toEqual([NO_FILE_SESSION]);
+    expect((await readIndexBars(h.db, "Nifty 50", NO_FILE_SESSION, NO_FILE_SESSION))[0]).toMatchObject({ close: closeOn(NO_FILE_SESSION) });
+    expect(await ingestIndexArchive(deps(), { ...base, from: "2024-11-15" })).toMatchObject({ dates: 0, holes: 0 });
   });
 });

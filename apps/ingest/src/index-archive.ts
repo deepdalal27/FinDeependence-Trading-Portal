@@ -10,6 +10,8 @@
  *   compared and a difference is reported.
  * - Weekdays are visited, and weekend dates on which stocks traded (special sessions). A date without a file is a
  *   holiday, unless stocks traded that day: then the missing file is reported.
+ * - A date inside the visited range on which stocks traded but Nifty 50 has no bar (its file was missing, or could
+ *   not be read before) is fetched again on every run, first.
  */
 import { addDays, addMonths, compareDates, istDate, type IndexBar, type IsoDate } from "@fd/core";
 import { createPublicFileFetcher, fetchIndexCloseFile, indexNameKey, IndexArchiveFormatError, parseIndexCloseFile, validateIndexSeries } from "@fd/data";
@@ -86,8 +88,19 @@ export async function ingestIndexArchive(deps: JobDeps, opts: IndexArchiveOption
       if (compareDates(lo, from) > 0) for (const d of days(addDays(lo, -1) < to ? addDays(lo, -1) : to, from)) plan.push({ date: d, covered: [d, hi] });
     }
     const sessions = await stockBarCountsByDate(db, from, to);
-    const visits = plan.filter((p) => !isWeekend(p.date) || (sessions.get(p.date) ?? 0) >= sessionMin);
+    // Sessions inside the visited range without a Nifty 50 bar: fetched again (a format read now, a file published late).
+    const holes: Array<{ date: IsoDate; covered: null }> = [];
+    if (wm?.earliestDate && wm.latestDate) {
+      const lo = compareDates(wm.earliestDate, from) > 0 ? wm.earliestDate : from;
+      const hi = compareDates(wm.latestDate, to) < 0 ? wm.latestDate : to;
+      if (compareDates(lo, hi) <= 0) {
+        const bench = await readIndexCloses(db, [BENCHMARK_INDEX], lo, hi); // one index: a small read
+        for (const d of days(lo, hi)) if ((sessions.get(d) ?? 0) >= sessionMin && !bench.has(`${BENCHMARK_INDEX}|${d}`)) holes.push({ date: d, covered: null });
+      }
+    }
+    const visits = [...holes, ...plan.filter((p) => !isWeekend(p.date) || (sessions.get(p.date) ?? 0) >= sessionMin)];
     stats.dates = visits.length;
+    stats.holes = holes.length;
     stats.files = 0;
     stats.missing = 0;
     stats.bars = 0;

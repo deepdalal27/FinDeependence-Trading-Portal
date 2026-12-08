@@ -57,8 +57,11 @@ stay unadjusted; a split would otherwise read as a crash):
 - The universe is what has been loaded: the 1,000 most traded stocks with five years, every other active stock with
   two. Early sessions therefore have fewer stocks with 200 or 252 sessions of history; the counts are stored so the
   percentages can be read with that in mind.
-- Each run computes sessions not stored yet and recomputes the last 10 (bars that arrive later, such as the end of a
-  backfill, change them).
+- Each run computes sessions without a stored regime row and recomputes the last 10 (bars that arrive later, such as
+  the end of a backfill, change them). The regime series itself is recomputed in full on every run, and any stored
+  row that comes out differently is rewritten: when older index history arrives, sessions whose warm-up was too
+  short get their label. `pnpm ingest analytics --full` (or "Run workflow" on the daily load with
+  `full_analytics`) recomputes everything, breadth and sector strength included, after a change of method.
 
 ## Market regime
 

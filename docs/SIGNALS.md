@@ -132,7 +132,12 @@ call is logged unless it is INSUFFICIENT DATA). A row holds:
 - a line in words, for example `Buy → Hold; composite 70.00 → 70.00; technical trend 70 → 40; market BULLISH →
   SIDEWAYS. Buy lowered to hold: trend 40 is under 50: no confirmed up-trend`.
 
-Running the job again on the same data logs nothing and keeps `since`.
+Running the job again on the same data logs nothing and keeps `since`. The job can run more than once a session
+as data arrives, so a session can hold several rows for a stock; the last one is the session's call.
+
+From 8 December 2026 a row also records the plan's entry type (pullback or breakout). Each new buy in the log is
+scored afterwards against what the market did, with the backtest's rules: the forward (paper) record in table
+`signal_outcomes`, described in [BACKTEST.md](BACKTEST.md#forward-paper-performance).
 
 ## Position sizing and portfolio risk
 

@@ -36,6 +36,13 @@
       "when": 1796593004827,
       "tag": "0004_backtest_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796688658553,
+      "tag": "0005_forward_outcomes",
+      "breakpoints": true
     }
   ]
 }

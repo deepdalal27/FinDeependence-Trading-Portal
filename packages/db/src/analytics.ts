@@ -3,7 +3,7 @@
  * Derived rows carry the run that computed them; they can always be recomputed from the stored market data.
  */
 import { addDays, type IsoDate, type MarketCapCategory, type Provenance } from "@fd/core";
-import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import { excluded } from "./repo.js";
 import {
@@ -217,6 +217,7 @@ export async function readScalingActions(db: Db): Promise<Map<string, Array<{ ex
   const rows = await db
     .select({ symbol: corporateActions.symbol, exDate: corporateActions.exDate, adjustmentFactor: corporateActions.adjustmentFactor, actionType: corporateActions.actionType })
     .from(corporateActions)
+    .where(and(inArray(corporateActions.actionType, ["SPLIT", "BONUS"]), ne(corporateActions.adjustmentFactor, 1)))
     .orderBy(asc(corporateActions.symbol), asc(corporateActions.exDate));
   const out = new Map<string, Array<{ exDate: IsoDate; adjustmentFactor: number; actionType: string }>>();
   for (const r of rows) {

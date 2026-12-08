@@ -66,9 +66,11 @@ describe("trade simulation", () => {
   });
 
   it("no fill: a gap under the stop cancels, an order the price never reaches expires", () => {
-    expect(simulateTrade(plan, bars([[95, 97, 94, 96]]), rules())).toEqual({ status: "NO_ENTRY", reason: "GAP_BELOW_STOP" });
-    expect(simulateTrade(plan, bars([[102, 104, 101, 103], [103, 105, 102, 104], [104, 106, 103, 105], [101, 101, 99, 100]]), rules()))
-      .toEqual({ status: "NO_ENTRY", reason: "NOT_FILLED" });
+    expect(simulateTrade(plan, bars([[95, 97, 94, 96]]), rules())).toEqual({ status: "NO_ENTRY", reason: "GAP_BELOW_STOP", lastDate: "2026-01-02" });
+    const above = bars([[102, 104, 101, 103], [103, 105, 102, 104], [104, 106, 103, 105], [101, 101, 99, 100]]);
+    // The order expires after its third session; with fewer sessions it could still fill, so it has no last date.
+    expect(simulateTrade(plan, above, rules())).toEqual({ status: "NO_ENTRY", reason: "NOT_FILLED", lastDate: "2026-01-04" });
+    expect(simulateTrade(plan, above.slice(0, 2), rules())).toEqual({ status: "NO_ENTRY", reason: "NOT_FILLED" });
     expect(simulateTrade(plan, [], rules())).toEqual({ status: "NO_ENTRY", reason: "NO_DATA" });
   });
 
@@ -119,10 +121,14 @@ describe("trade simulation", () => {
     expect(r.entryDate).toBe("2026-01-04");
     expect(r.entryPrice).toBeCloseTo(101.9 * 1.001, 10);
     expect(r.exits[0]).toMatchObject({ reason: "TARGET1", price: 107.5 });
-    expect(simulateTrade(bo, bars([[100, 104, 99, 103.5]]), rules())).toEqual({ status: "NO_ENTRY", reason: "CLOSED_ABOVE_ZONE" });
-    expect(simulateTrade(bo, bars([[100, 102, 99, 101.8], [102.5, 103, 102, 102.8]]), rules())).toEqual({ status: "NO_ENTRY", reason: "OPENED_ABOVE_ZONE" });
+    expect(simulateTrade(bo, bars([[100, 104, 99, 103.5]]), rules())).toEqual({ status: "NO_ENTRY", reason: "CLOSED_ABOVE_ZONE", lastDate: "2026-01-02" });
+    expect(simulateTrade(bo, bars([[100, 102, 99, 101.8], [102.5, 103, 102, 102.8]]), rules())).toEqual({ status: "NO_ENTRY", reason: "OPENED_ABOVE_ZONE", lastDate: "2026-01-03" });
     expect(simulateTrade(bo, bars([[100, 101, 99, 100]]), rules())).toEqual({ status: "NO_ENTRY", reason: "NO_BREAKOUT" });
-    expect(simulateTrade(bo, bars([[99, 99, 96, 97]]), rules())).toEqual({ status: "NO_ENTRY", reason: "CLOSED_BELOW_STOP" });
+    const quiet = bars(Array.from({ length: 12 }, () => [100, 101, 99, 100] as [number, number, number, number]));
+    expect(simulateTrade(bo, quiet, rules())).toEqual({ status: "NO_ENTRY", reason: "NO_BREAKOUT", lastDate: "2026-01-11" });
+    expect(simulateTrade(bo, bars([[99, 99, 96, 97]]), rules())).toEqual({ status: "NO_ENTRY", reason: "CLOSED_BELOW_STOP", lastDate: "2026-01-02" });
+    // A close above the trigger on the last session known: the buy waits for the next open.
+    expect(simulateTrade(bo, bars([[100, 102, 99, 101.8]]), rules())).toEqual({ status: "NO_ENTRY", reason: "NO_DATA" });
   });
 
   it("costs: the net return is the gross return less every charge, and the DP charge is once a day", () => {

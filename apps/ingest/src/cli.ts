@@ -13,26 +13,29 @@
  *   pnpm ingest quality                           # recent runs and data-quality issues found so far
  *   pnpm ingest backtest --horizon SWING [--from D] [--to D] [--every N] [--symbols A,B] [--out trades.json]
  *                                                 # signal rules over stored history (Phase 6)
+ *   pnpm ingest forward [--out outcomes.json]     # paper record: what every new buy signal went on to do (Phase 6)
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
  *
  * `daily` runs, in order: index history (--years), the delayed live snapshot (which registers the universe and
  * its turnover), classification, stock history for the --top most traded (--years), market breadth (--years),
- * stock history for every other active stock (--rest-years), then analytics. Source steps stop starting once the
- * time budget is reached; analytics makes no source calls and always runs. A step that fails does not stop the
- * steps after it; the command exits with an error at the end.
+ * stock history for every other active stock (--rest-years), older index history from NSE's daily files, then
+ * analytics and the forward (paper) record. Source steps stop starting once the time budget is reached; analytics
+ * and the forward record make no source calls and always run. A step that fails does not stop the steps after it;
+ * the command exits with an error at the end.
  */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { addMonths } from "@fd/core";
 import { createNseCallers, NseHistoricalProvider, NseLiveProvider } from "@fd/data";
-import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, schema, summarizeIssues } from "@fd/db";
+import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, readSignalOutcomes, schema, summarizeIssues } from "@fd/db";
 import { desc } from "drizzle-orm";
 import { writeFileSync } from "node:fs";
 import { runAnalytics, summarizeSignals } from "./analytics.js";
 import { runBacktest } from "./backtest.js";
+import { runForward } from "./forward.js";
 import { ingestIndexArchive } from "./index-archive.js";
 import { DEFAULT_INDICES } from "./indices.js";
 import { ingestBreadth, ingestClassification, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
@@ -128,6 +131,7 @@ async function main() {
         break;
       }
       case "daily": {
+        let analyticsSkipped = false;
         // [name, run, makes source calls (skipped once the time budget is reached)]
         const steps: Array<[string, () => Promise<unknown>, boolean]> = [
           ["index history", () => ingestIndices(deps, [...DEFAULT_INDICES], years), true],
@@ -144,7 +148,14 @@ async function main() {
           ["analytics", async () => {
             // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
             const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { skipUnchangedFor: process.env.GITHUB_SHA ?? null });
+            analyticsSkipped = !!stats.skipped;
             return stats.skipped ? stats : { ...stats, summary: summarize(result) };
+          }, false],
+          ["forward (paper) record", async () => {
+            // Same commit and unchanged data (analytics skipped): the outcomes cannot have changed either.
+            if (analyticsSkipped) return { skipped: true };
+            const { summaries, ...stats } = await runForward({ ...deps, budget: undefined });
+            return { ...stats, summaries: summaries.map(briefForward) };
           }, false],
         ];
         const failed: string[] = [];
@@ -186,6 +197,12 @@ async function main() {
         console.log(JSON.stringify({ ...stats, summary }, null, 2));
         break;
       }
+      case "forward": {
+        const { summaries, ...stats } = await runForward(deps);
+        if (values.out) writeFileSync(values.out, JSON.stringify({ summaries, outcomes: await readSignalOutcomes(handle.db) }));
+        console.log(JSON.stringify({ ...stats, summaries }, null, 2));
+        break;
+      }
       case "quality": {
         const runs = await handle.db
           .select({ kind: schema.ingestionRuns.kind, status: schema.ingestionRuns.status, startedAt: schema.ingestionRuns.startedAt, stats: schema.ingestionRuns.stats })
@@ -203,6 +220,17 @@ async function main() {
     await live.close();
     await handle.close();
   }
+}
+
+/** The headline numbers of the forward record, for logs. */
+function briefForward(s: Awaited<ReturnType<typeof runForward>>["summaries"][number]) {
+  const c = s.closed;
+  const pct = (x: number | null) => (x == null ? null : Number(x.toFixed(2)));
+  return {
+    horizon: s.horizon, counts: s.counts, firstSignal: s.firstSignal, asOf: s.asOf,
+    closed: { trades: c.trades, winRate: pct(c.winRate), expectancyPct: pct(c.expectancyPct), expectancyLowPct: pct(c.expectancyLowPct), expectancyHighPct: pct(c.expectancyHighPct) },
+    excessVsNifty: { trades: s.excessVsBenchmark.trades, meanPct: pct(s.excessVsBenchmark.meanPct) },
+  };
 }
 
 /** The headline numbers of an analytics run, for logs. */

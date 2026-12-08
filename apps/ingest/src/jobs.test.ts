@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { countRows, getWatermark, openDb, readCorporateActions, readDailyBars, schema, type DbHandle } from "@fd/db";
 import type { ToolCaller } from "@fd/data";
+import { eq } from "drizzle-orm";
 import fx from "../../../packages/data/src/__fixtures__/nse-bhavcopy.json" with { type: "json" };
 import liveFx from "../../../packages/data/src/__fixtures__/nse-live.json" with { type: "json" };
 import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, missingRanges } from "./jobs.js";
@@ -26,7 +27,11 @@ const bhavcopy = new Fake("nse-bhavcopy", {
 });
 const live = new Fake("nse-live", {
   cm_get_live_indices: () => liveFx.derivatives_indices,
-  cm_get_equity_stocks: (a) => ({ updatedAt: "2026-12-06T11:00:00Z", stocks: String(a.symbolFilter) === "R" ? [liveFx.reliance_quote.stock] : [] }),
+  cm_get_equity_stocks: (a) => ({
+    updatedAt: "2026-12-06T11:00:00Z",
+    // A listed stock without a traded price (the feed sends null for some, seen 8 Dec 2026).
+    stocks: String(a.symbolFilter) === "R" ? [liveFx.reliance_quote.stock] : String(a.symbolFilter) === "Z" ? [{ symbol: "ZNOPRICE", series: "EQ", lastTradedPrice: null }] : [],
+  }),
 });
 
 let h: DbHandle;
@@ -212,9 +217,13 @@ describe("ingestion jobs (fake MCP servers, real database)", () => {
 
   it("live snapshot registers instruments and stores exchange timestamps", async () => {
     const res = await ingestLiveSnapshot({ db: h.db, bhavcopy, live });
-    expect(res).toMatchObject({ status: "SUCCEEDED", indices: 2, quotes: 1, instruments: 1 });
-    const [q] = await h.db.select().from(schema.liveQuotes);
-    expect(new Date(q!.exchangeTs!).toISOString()).toBe("2026-12-04T10:30:28.000Z");
+    // The stock without a price is registered, gets no quote, and is reported.
+    expect(res).toMatchObject({ status: "SUCCEEDED", indices: 2, quotes: 1, instruments: 2, unpriced: 1 });
+    const quotes = await h.db.select().from(schema.liveQuotes);
+    expect(quotes.map((q) => q.symbol)).toEqual(["RELIANCE"]);
+    expect(new Date(quotes[0]!.exchangeTs!).toISOString()).toBe("2026-12-04T10:30:28.000Z");
+    const issues = await h.db.select().from(schema.dataQualityIssues).where(eq(schema.dataQualityIssues.code, "NO_TRADED_PRICE"));
+    expect(issues.map((i) => i.message)).toEqual([expect.stringContaining("ZNOPRICE")]);
   });
 });
 

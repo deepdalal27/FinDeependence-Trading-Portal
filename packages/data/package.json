@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./fixtures/stockscans": "./src/__fixtures__/stockscans/index.ts"
+    "./fixtures/stockscans": "./src/__fixtures__/stockscans/index.ts",
+    "./corporate-actions": "./src/quality/corporate-actions.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

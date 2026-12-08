@@ -9,9 +9,15 @@ export const NAV: Array<{ href: Route; label: string; short: string; mobile: boo
   { href: "/ideas", label: "Trade ideas", short: "Ideas", mobile: true },
   { href: "/scanner", label: "Scanner", short: "Scanner", mobile: true },
   { href: "/markets", label: "Markets", short: "Markets", mobile: true },
+  { href: "/portfolio", label: "Portfolio", short: "Portfolio", mobile: false },
+  { href: "/watchlists", label: "Watchlists", short: "Watchlists", mobile: false },
   { href: "/backtests", label: "Backtests", short: "Backtests", mobile: false },
   { href: "/methodology", label: "Methodology", short: "Methodology", mobile: false },
+  { href: "/settings", label: "Settings", short: "Settings", mobile: false },
 ];
+
+/** Pages reached from More on a phone. */
+const UNDER_MORE = ["/more", ...NAV.filter((n) => !n.mobile).map((n) => n.href as string)];
 
 const active = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
 
@@ -62,7 +68,7 @@ export function TabBar() {
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
       <ul className="grid grid-cols-5">
         {tabs.map((t) => {
-          const on = t.href === "/more" ? path === "/more" || path.startsWith("/backtests") || path.startsWith("/methodology") : active(path, t.href);
+          const on = t.href === "/more" ? UNDER_MORE.some((href) => active(path, href)) : active(path, t.href);
           return (
             <li key={t.href}>
               <Link

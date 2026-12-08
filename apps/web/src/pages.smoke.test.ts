@@ -34,6 +34,9 @@ const PAGES: Array<[path: string, expected: string]> = [
   ["/methodology", ">Methodology</h1>"],
   ["/more", ">More</h1>"],
   ["/stock/DEVIT03", ">DEVIT03</h1>"],
+  ["/portfolio", ">Holdings</h2>"],
+  ["/watchlists", ">Dev breakouts</h2>"],
+  ["/settings", ">Risk limits</h2>"],
 ];
 
 describe.skipIf(!base)("web app smoke test", () => {
@@ -141,6 +144,34 @@ describe.skipIf(!base)("web app smoke test", () => {
     expect(body).toContain("Portfolio against Nifty 50");
     expect(body).not.toContain('id="__next_error__"');
     bodies.set(`/backtests/${id}`, body);
+  });
+
+  it("runs a server action only for a signed-in session", async () => {
+    // Action ids are in the public scripts, so anyone can call an action by a direct POST: find one as they would.
+    const scripts = new Set<string>();
+    for (const m of (bodies.get("/portfolio") ?? "").matchAll(/<script[^>]+src="(\/_next\/static\/[^"]+\.js)"/g)) scripts.add(m[1]!);
+    let id: string | undefined;
+    for (const src of scripts) {
+      id ??= /createServerReference\)\("([0-9a-f]{20,})",[^)]*?"addTradeAction"/.exec(await (await get(src)).text())?.[1];
+    }
+    expect(id, "the portfolio page's scripts reference the add-trade action").toBeDefined();
+    // The body React sends for useActionState(addTradeAction): [previous state, the form], the form's fields prefixed.
+    const call = (path: string, withCookie?: string) => {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({ symbol: "ZZZZZ", side: "BUY", date: "2026-01-02", quantity: "1", price: "1" })) fd.append(`_1_${k}`, v);
+      fd.append("0", JSON.stringify([null, "$K1"]));
+      return fetch(new URL(path, base), { method: "POST", redirect: "manual", body: fd, headers: { "next-action": id!, origin, accept: "text/x-component", ...(withCookie ? { cookie: withCookie } : {}) } });
+    };
+    // Signed in, the action runs (and refuses the made-up stock, so nothing is written).
+    const ran = await call("/portfolio", cookie);
+    expect(ran.status).toBe(200);
+    expect(await ran.text()).toContain("ZZZZZ is not a stock the portal has data for");
+    // Without a session it never runs: the page sends the caller to sign in, and the pages outside the wall ignore it.
+    const page = await call("/portfolio");
+    expect(page.status).toBe(307);
+    for (const path of ["/login", "/api/session"]) {
+      expect(await (await call(path)).text(), path).not.toContain("is not a stock the portal has data for");
+    }
   });
 
   it("answers 404 for pages that do not exist", async () => {

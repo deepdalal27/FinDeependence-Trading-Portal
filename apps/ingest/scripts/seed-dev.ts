@@ -10,7 +10,8 @@
  */
 import type { CorporateAction, DailyBar, IndexBar } from "@fd/core";
 import { CONSTITUENT_LISTS, EQUITY_LIST_URL, type ToolCaller } from "@fd/data";
-import { openDb, upsertCorporateActions, upsertDailyBars, upsertIndexBars } from "@fd/db";
+import { sql } from "drizzle-orm";
+import { openDb, schema, upsertCorporateActions, upsertDailyBars, upsertIndexBars } from "@fd/db";
 import { runAnalytics } from "../src/analytics.js";
 import { runBacktest } from "../src/backtest.js";
 import { runForward } from "../src/forward.js";
@@ -170,6 +171,40 @@ try {
   log(`forward: ${f.status}`);
   const b = await runBacktest(deps, { horizon: "SWING", from: ds[N - 140]!, to: last, every: 3, code: "dev-seed", universe: "stored" });
   log(`backtest: ${b.status}, ${b.summary?.overall.trades ?? 0} trades`);
+  await seedUserData();
 } finally {
   await h.close();
+}
+
+/**
+ * The user's own data (Phase 8): trades at the stored closes, one of them bought before DEVIT03's split, a stop set
+ * before the split, two watchlists with alert levels, and saved risk settings. Replaces what an earlier run seeded.
+ */
+async function seedUserData() {
+  const close = (symbol: string, t: number) => bars.find((x) => x.symbol === symbol && x.date === ds[t])!.close;
+  const trade = (symbol: string, side: "BUY" | "SELL", t: number, quantity: number, charges = 20, note: string | null = null) => ({
+    symbol, side, tradeDate: ds[t]!, quantity, price: close(symbol, t), charges, note,
+  });
+  await h.db.execute(sql`truncate portfolio_trades, holding_plans, watchlist_items, watchlists, user_settings restart identity`);
+  await h.db.insert(schema.portfolioTrades).values([
+    trade("DEVIT03", "BUY", N - 100, 20, 25, "Bought before the 1:2 split (development data)"),
+    trade("DEVIT03", "BUY", N - 30, 10),
+    trade("DEVFIN01", "BUY", N - 80, 50),
+    trade("DEVFIN01", "SELL", N - 20, 20),
+    trade("DEVHLT02", "BUY", N - 50, 15),
+    trade("DEVMET04", "BUY", N - 120, 40),
+    trade("DEVMET04", "SELL", N - 70, 40),
+  ]);
+  // Set before the split, in that day's prices: the app shows it halved.
+  await h.db.insert(schema.holdingPlans).values({ symbol: "DEVIT03", stop: round2(close("DEVIT03", N - 90) * 0.85), target: null, basisDate: ds[N - 90]! });
+  const lists = await h.db.insert(schema.watchlists).values([{ name: "Dev breakouts" }, { name: "Dev banks" }]).returning({ id: schema.watchlists.id });
+  const last = N - 1;
+  await h.db.insert(schema.watchlistItems).values([
+    { watchlistId: lists[0]!.id, symbol: "DEVIT00", alertAbove: round2(close("DEVIT00", last) * 1.05), alertBelow: round2(close("DEVIT00", last) * 0.9), basisDate: ds[last]! },
+    { watchlistId: lists[0]!.id, symbol: "DEVRLTY03" },
+    { watchlistId: lists[0]!.id, symbol: "DEVIT03", alertAbove: round2(close("DEVIT03", N - 90) * 0.9), basisDate: ds[N - 90]! },
+    ...["DEVFIN00", "DEVFIN01", "DEVFIN02"].map((symbol) => ({ watchlistId: lists[1]!.id, symbol })),
+  ]);
+  await h.db.insert(schema.userSettings).values({ key: "risk", value: { capital: 500_000, maxPositionPct: 15 } });
+  log("user data: 7 trades, 1 stop, 2 watchlists, risk settings");
 }

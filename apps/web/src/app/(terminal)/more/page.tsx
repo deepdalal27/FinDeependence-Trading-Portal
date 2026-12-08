@@ -5,8 +5,11 @@ import type { Route } from "next";
 export const metadata: Metadata = { title: "More" };
 
 const LINKS: Array<{ href: Route; title: string; text: string }> = [
+  { href: "/portfolio", title: "Portfolio", text: "Your holdings from the trades you enter: profit and loss, allocation, and risk against your limits." },
+  { href: "/watchlists", title: "Watchlists", text: "Stocks you follow, with their calls, recent moves and your alert levels." },
   { href: "/backtests", title: "Backtests", text: "How the swing and positional rules did on past sessions, after costs, against Nifty 50." },
   { href: "/methodology", title: "Methodology", text: "Data sources and delays, how scores and calls are made, trade plans, and the portal's limits." },
+  { href: "/settings", title: "Settings", text: "Your trading capital and the risk limits the portfolio is checked against." },
 ];
 
 /** The phone menu: pages that do not fit the tab bar, and signing out. */

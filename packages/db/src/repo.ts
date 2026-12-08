@@ -184,7 +184,7 @@ export async function upsertLiveIndices(db: Db, values: readonly LiveIndexValue[
 }
 
 /** Registers NSE mainboard symbols seen in the live equity feed (classification is filled from StockScans later). */
-export async function upsertInstrumentsFromQuotes(db: Db, quotes: readonly LiveQuote[]): Promise<number> {
+export async function upsertInstrumentsFromQuotes(db: Db, quotes: ReadonlyArray<Pick<LiveQuote, "symbol" | "series" | "provenance">>): Promise<number> {
   return inBatches(dedupe(quotes, (q) => q.symbol), (b) =>
     db
       .insert(instruments)

@@ -22,20 +22,24 @@ describe("NseLiveProvider", () => {
     expect(values[0]!.provenance.exchangeTimestamp).toBe("2026-12-04T10:10:00.000Z");
   });
 
-  it("enumerates the universe by splitting full prefix pages", async () => {
+  it("enumerates the universe by splitting full prefix pages, listing stocks without a traded price apart", async () => {
     const symbols = ["SBIN", "SBICARD", "SAIL", "M&M", "MARUTI", "TCS"];
-    const stock = (s: string) => ({ symbol: s, series: "EQ", lastTradedPrice: 100 });
+    // The feed sends a null price for some listed rows (seen 8 Dec 2026); SAIL here.
+    const stock = (s: string) => ({ symbol: s, series: "EQ", lastTradedPrice: s === "SAIL" ? null : 100 });
     const caller = new FakeToolCaller("nse-live", {
       cm_get_equity_stocks: (a) => {
         const prefix = String(a.symbolFilter);
         const limit = Number(a.limit);
         const matches = symbols.filter((s) => s.startsWith(prefix));
-        // simulate a full page for "S" and "M" so the walker must split them
-        const page = prefix === "S" || prefix === "M" ? Array.from({ length: limit }, () => stock(matches[0]!)) : matches.map(stock);
+        // simulate a full page for "S" and "M" so the walker must split them; an unpriced row still fills a page
+        const full = prefix === "S" || prefix === "M";
+        const page = full ? Array.from({ length: limit }, (_, i) => stock(i === 0 && prefix === "S" ? "SAIL" : matches[0]!)) : matches.map(stock);
         return { updatedAt: "2026-12-06T11:00:00Z", stocks: page };
       },
     });
-    const universe = await new NseLiveProvider(caller).listEquityUniverse();
-    expect(universe.map((q) => q.symbol).sort()).toEqual([...symbols].sort());
+    const { quotes, unpriced } = await new NseLiveProvider(caller).listEquityUniverse();
+    expect(quotes.map((q) => q.symbol).sort()).toEqual(symbols.filter((s) => s !== "SAIL").sort());
+    expect(unpriced.map((u) => u.symbol)).toEqual(["SAIL"]);
+    expect(quotes.every((q) => q.last === 100)).toBe(true);
   });
 });

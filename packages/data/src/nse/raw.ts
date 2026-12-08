@@ -112,7 +112,8 @@ export const RawLiveStock = z.object({
   highPrice: optNum,
   lowPrice: optNum,
   preClosePrice: optNum,
-  lastTradedPrice: num,
+  /** Null for some listed rows (seen 8 Dec 2026, 05:37 IST): no traded price to report. */
+  lastTradedPrice: optNum,
   indicativeClosePrice: optNum,
   change: optNum,
   perChange: optNum,

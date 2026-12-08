@@ -325,10 +325,19 @@ export async function ingestLiveSnapshot(deps: JobDeps): Promise<JobStats> {
     const { values, warning } = await live.getLiveIndices("");
     if (warning) issues.push({ entity: "LIVE_QUOTE", key: "indices", date: null, code: "FEED_WARNING", severity: "WARNING", message: warning });
     stats.indices = await upsertLiveIndices(deps.db, values);
-    const quotes = await live.listEquityUniverse();
+    const { quotes, unpriced } = await live.listEquityUniverse();
     stats.quotes = await upsertLiveQuotes(deps.db, quotes);
-    stats.instruments = await upsertInstrumentsFromQuotes(deps.db, quotes);
-    deps.log?.(`live snapshot: ${values.length} indices, ${quotes.length} equities (as of ${istDate(new Date())} IST retrieval)`);
+    // A stock listed without a traded price is still registered; its stored quote (with its own time) is kept.
+    stats.instruments = await upsertInstrumentsFromQuotes(deps.db, [...quotes, ...unpriced]);
+    if (unpriced.length) {
+      stats.unpriced = unpriced.length;
+      const names = unpriced.slice(0, 20).map((u) => u.symbol).join(", ") + (unpriced.length > 20 ? ", …" : "");
+      issues.push({
+        entity: "LIVE_QUOTE", key: "unpriced", date: null, code: "NO_TRADED_PRICE", severity: "WARNING",
+        message: `${unpriced.length} listed stocks came without a traded price; no quote stored for them this time: ${names}`,
+      });
+    }
+    deps.log?.(`live snapshot: ${values.length} indices, ${quotes.length} equities with a price, ${unpriced.length} without (as of ${istDate(new Date())} IST retrieval)`);
   });
 }
 

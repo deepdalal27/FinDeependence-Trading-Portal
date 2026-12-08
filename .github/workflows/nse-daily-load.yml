@@ -83,6 +83,25 @@ jobs:
           MAX_MINUTES: ${{ inputs.max_minutes || '100' }}
           FULL: ${{ inputs.full_analytics && '--full' || '' }}
         run: pnpm ingest daily --top "$TOP" --years "$YEARS" --rest-years "$REST_YEARS" --max-minutes "$MAX_MINUTES" $FULL
+      # Rebuilds the web app's pages now instead of within the hour (POST /api/revalidate, docs/WEB.md). Needs the
+      # repository secrets WEB_URL (the site's address) and REVALIDATE_SECRET (the value set on the site); skipped
+      # without them. Never fails the load, and prints neither value.
+      - name: Refresh the web app's pages
+        if: steps.db.outputs.ready == 'true'
+        env:
+          WEB_URL: ${{ secrets.WEB_URL }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+        run: |
+          if [ -z "$WEB_URL" ] || [ -z "$REVALIDATE_SECRET" ]; then
+            echo "Web app refresh not configured (secrets WEB_URL and REVALIDATE_SECRET); its pages refresh within the hour."
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST -H "Authorization: Bearer $REVALIDATE_SECRET" "${WEB_URL%/}/api/revalidate" || true)
+          if [ "$code" = "200" ]; then
+            echo "Web app pages refreshed."
+          else
+            echo "::warning title=Web app not refreshed::The site answered HTTP ${code:-none}; its pages refresh within the hour on their own."
+          fi
       - name: Data-quality report
         if: always() && steps.db.outputs.ready == 'true'
         run: pnpm ingest quality

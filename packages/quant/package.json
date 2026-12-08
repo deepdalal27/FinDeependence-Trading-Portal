@@ -15,6 +15,7 @@
     "@fd/core": "workspace:*"
   },
   "devDependencies": {
-    "@fd/data": "workspace:*"
+    "@fd/data": "workspace:*",
+    "ta-lib": "0.8.4"
   }
 }

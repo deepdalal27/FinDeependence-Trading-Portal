@@ -9,7 +9,7 @@
  *   pnpm ingest live                              # delayed snapshot + universe registration
  *   pnpm ingest classify                          # NSE sector and size category of every stock (public files)
  *   pnpm ingest analytics [--full]                # breadth, market regime and sector strength from stored data
- *   pnpm ingest daily                             # scheduled update and resumable backfill (see below)
+ *   pnpm ingest daily [--full]                    # scheduled update and resumable backfill (see below); --full: analytics for every session
  *   pnpm ingest quality                           # recent runs and data-quality issues found so far
  *   pnpm ingest backtest --horizon SWING [--from D] [--to D] [--every N] [--symbols A,B] [--out trades.json]
  *                                                 # signal rules over stored history (Phase 6)
@@ -147,7 +147,7 @@ async function main() {
           ["index archive", () => ingestIndexArchive(deps, { years: positiveArg(values["archive-years"]) }), true],
           ["analytics", async () => {
             // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
-            const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { skipUnchangedFor: process.env.GITHUB_SHA ?? null });
+            const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { full: values.full, skipUnchangedFor: process.env.GITHUB_SHA ?? null });
             analyticsSkipped = !!stats.skipped;
             return stats.skipped ? stats : { ...stats, summary: summarize(result) };
           }, false],

@@ -345,6 +345,40 @@ describe("backtest job (stored bars only)", () => {
   }, 180_000);
 });
 
+describe("analytics when older index history arrives", () => {
+  let g: DbHandle;
+  beforeAll(async () => {
+    g = await openDb({ url: null, dataDir: "memory" });
+  }, 60_000);
+  afterAll(async () => g?.close());
+
+  it("rewrites stored regime rows that a longer history changes, and takes up no computed session again", async () => {
+    const nifty = indexBars("Nifty 50", path(N, 0.001, 1, 0.006));
+    const deps = { db: g.db, bhavcopy: noCalls, live: noCalls };
+    await upsertIndexBars(g.db, nifty.slice(150)); // the newer 150 sessions: too few for the regime's warm-up
+    await runAnalytics(deps);
+    const short = await readMarketRegime(g.db, ds[0]!, ds[N - 1]!);
+    expect(short).toHaveLength(150);
+    expect(short.every((r) => r.label === "INSUFFICIENT_DATA")).toBe(true);
+
+    await upsertIndexBars(g.db, nifty.slice(0, 150)); // older history arrives (as from NSE's archive files)
+    const second = await runAnalytics(deps);
+    const after = await readMarketRegime(g.db, ds[0]!, ds[N - 1]!);
+    expect(after).toHaveLength(N);
+    const relabelled = after.filter((r) => r.date >= ds[150]! && r.label !== "INSUFFICIENT_DATA");
+    expect(relabelled.length).toBeGreaterThan(50);
+    expect(second.regimeRows).toBeGreaterThanOrEqual(150 + relabelled.length);
+
+    // The same rows as a full recomputation; then a run with nothing new rewrites only the recent sessions.
+    await runAnalytics(deps, { full: true });
+    const full = await readMarketRegime(g.db, ds[0]!, ds[N - 1]!);
+    const key = (rows: typeof after) => rows.map((r) => [r.date, r.label, r.sessionsInRegime, r.since].join("|"));
+    expect(key(full)).toEqual(key(after));
+    const third = await runAnalytics(deps);
+    expect(third).toMatchObject({ sessions: RECOMPUTE_SESSIONS, regimeRows: RECOMPUTE_SESSIONS });
+  }, 120_000);
+});
+
 function require_(cond: boolean, msg: string): void {
   if (!cond) throw new Error(msg);
 }

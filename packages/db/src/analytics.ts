@@ -286,6 +286,20 @@ export interface MarketRegimeRow {
   report: unknown;
 }
 
+/** The headline fields of a stored regime row, without its report. */
+export type RegimeSummary = Pick<MarketRegimeRow, "label" | "score" | "trendScore" | "breadthScore" | "volatilityState" | "leadership" | "sessionsInRegime" | "since">;
+
+/** Every stored regime row's headline fields, by date (a lean read: the reports stay in the database). */
+export async function readRegimeSummaries(db: Db): Promise<Map<IsoDate, RegimeSummary>> {
+  const rows = await db
+    .select({
+      date: marketRegime.date, label: marketRegime.label, score: marketRegime.score, trendScore: marketRegime.trendScore, breadthScore: marketRegime.breadthScore,
+      volatilityState: marketRegime.volatilityState, leadership: marketRegime.leadership, sessionsInRegime: marketRegime.sessionsInRegime, since: marketRegime.since,
+    })
+    .from(marketRegime);
+  return new Map(rows.map(({ date, ...r }) => [date, r]));
+}
+
 export async function upsertMarketRegime(db: Db, rows: readonly MarketRegimeRow[], runId: string | null): Promise<number> {
   return inBatches(rows, (b) =>
     db

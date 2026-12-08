@@ -31,6 +31,10 @@ on:
       max_minutes:
         description: "Stop starting new work after this many minutes"
         default: "100"
+      full_analytics:
+        description: "Recompute analytics for every session, not only new and recent ones (after a method change)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -77,7 +81,8 @@ jobs:
           YEARS: ${{ inputs.years || '5' }}
           REST_YEARS: ${{ inputs.rest_years || '2' }}
           MAX_MINUTES: ${{ inputs.max_minutes || '100' }}
-        run: pnpm ingest daily --top "$TOP" --years "$YEARS" --rest-years "$REST_YEARS" --max-minutes "$MAX_MINUTES"
+          FULL: ${{ inputs.full_analytics && '--full' || '' }}
+        run: pnpm ingest daily --top "$TOP" --years "$YEARS" --rest-years "$REST_YEARS" --max-minutes "$MAX_MINUTES" $FULL
       - name: Data-quality report
         if: always() && steps.db.outputs.ready == 'true'
         run: pnpm ingest quality

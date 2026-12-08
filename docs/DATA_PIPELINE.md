@@ -67,7 +67,9 @@
 
 NSE publishes one file per session with the closing values of every index (about 150):
 `https://nsearchives.nseindia.com/content/indices/ind_close_all_DDMMYYYY.csv` (mirror
-`archives.nseindia.com`). Columns: index name, date (DD-MM-YYYY), open, high, low, close, points change, change %,
+`archives.nseindia.com`). Columns: index name, date (DD-MM-YYYY; the files of 6 to 11 April 2023 write it month
+first, which is read by the file's own date and noted as `ARCHIVE_DATE_ORDER`), open, high, low, close, points
+change, change %,
 volume, turnover (₹ crore), P/E, P/B, dividend yield; "-" where nothing is published (India VIX has no volume or
 valuation). The names are the ones the bhavcopy MCP uses ("Nifty 50", "NIFTY Midcap 100", "India VIX").
 
@@ -81,7 +83,9 @@ valuation). The names are the ones the bhavcopy MCP uses ("Nifty 50", "NIFTY Mid
 - an error page or a changed header stops the job (`ARCHIVE_FORMAT`) rather than reading it blindly; a row with
   the wrong number of columns is skipped (a stray comma shifts every value after it);
 - the dates visited are one contiguous range in `ingestion_watermarks` (`index_archive`/`ind_close_all`), so a
-  stopped run resumes where it stopped and a finished one does nothing. `--force` with `--from`/`--to` revisits.
+  stopped run resumes where it stopped and a finished one does nothing. `--force` with `--from`/`--to` revisits;
+- a session inside that range on which stocks traded but Nifty 50 has no bar (no file then, or one that could not
+  be read) is fetched again first on every run, until it loads.
 
 About 1,000 files for the first load (≈ 20 minutes), ≈ 50,000 rows (≈ 10 MB). Rows carry source
 `NSE_PUBLIC_FILES`, tool `ind_close_all`.

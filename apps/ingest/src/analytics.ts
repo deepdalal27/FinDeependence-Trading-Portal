@@ -12,8 +12,8 @@ import { adjustPriceBars } from "@fd/data";
 import { isDeepStrictEqual } from "node:util";
 import {
   analyticsInputs, applySignals, lastFinishedRun, listSymbolsWithBars, readClassificationsNearest, readEquityBars, readExchangeAdvanceDecline, readIndexBars,
-  readScalingActions, readSignalStates, readUniverseBreadth, upsertMarketRegime, upsertSectorStrength, upsertStockScores, upsertUniverseBreadth,
-  type SectorStrengthRow, type SignalLogEntry, type SignalRow, type SignalState, type StockScoreRow, type UniverseBreadthRow,
+  readRegimeSummaries, readScalingActions, readSignalStates, readUniverseBreadth, upsertMarketRegime, upsertSectorStrength, upsertStockScores, upsertUniverseBreadth,
+  type RegimeSummary, type SectorStrengthRow, type SignalLogEntry, type SignalRow, type SignalState, type StockScoreRow, type UniverseBreadthRow,
 } from "@fd/db";
 import {
   BreadthAccumulator, describeChange, EqualWeightComposites, generateSignals, regimeSeries, scoreStocks, sectorStrength, stockFeatures, type BreadthPoint,
@@ -113,9 +113,11 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
     const calendar = bench.map((b) => b.date);
     const latest = calendar.at(-1)!;
     result.latest = latest;
-    const stored = new Set((await readUniverseBreadth(db, ...EVERYTHING)).map((r) => r.date));
+    // A session is computed once it has a regime row (sessions before the stored stocks' history get one too, so
+    // they are not taken up again on every run); the last few are always recomputed, for bars that arrive late.
+    const storedRegime = await readRegimeSummaries(db);
     const recent = new Set(calendar.slice(-RECOMPUTE_SESSIONS));
-    const targets = calendar.filter((d) => opts.full || !stored.has(d) || recent.has(d));
+    const targets = calendar.filter((d) => opts.full || !storedRegime.has(d) || recent.has(d));
     const wanted = new Set(targets);
     const sectorDates = calendar.slice(-SECTOR_HISTORY_SESSIONS).filter((d) => wanted.has(d));
     stats.sessions = targets.length;
@@ -178,7 +180,9 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
       advanceDecline: await readExchangeAdvanceDecline(db, ...EVERYTHING),
       capSegments: { large: await idx(REGIME_INDICES.large), mid: await idx(REGIME_INDICES.mid), small: await idx(REGIME_INDICES.small) },
     });
-    const regimeRows = series.filter((r) => wanted.has(r.date)).map((r) => ({
+    // The series is recomputed in full: rows of other sessions that came out differently (older history arrived,
+    // so a warm-up that was too short is now complete) are rewritten too.
+    const regimeRows = series.filter((r) => wanted.has(r.date) || regimeChanged(storedRegime.get(r.date), r)).map((r) => ({
       date: r.date, benchmark: BENCHMARK_INDEX, label: r.label, score: r.score, trendScore: r.trend.score, breadthScore: r.breadth.score,
       volatilityState: r.volatility.state, leadership: r.leadership.state, sessionsInRegime: r.sessionsInRegime, since: r.since, report: r,
     }));
@@ -272,6 +276,17 @@ function signalRow(s: Signal): SignalRow {
     entryType: p?.entryType ?? null, entry: e?.entry ?? null, entryLow: e?.entryLow ?? null, entryHigh: e?.entryHigh ?? null, stop: p?.stop ?? null,
     target1: p?.target1 ?? null, target2: p?.target2 ?? null, rewardRisk1: p?.rewardRisk1 ?? null, rewardRisk2: p?.rewardRisk2 ?? null, regime: s.regime, detail: s,
   };
+}
+
+/** Whether a stored regime row differs from the recomputed one in a headline field. */
+function regimeChanged(stored: RegimeSummary | undefined, r: RegimeReport): boolean {
+  if (!stored) return true;
+  const same = (a: number | null, b: number | null) => (a == null || b == null ? a === b : Math.abs(a - b) <= 1e-9);
+  return !(
+    stored.label === r.label && same(stored.score, r.score) && same(stored.trendScore, r.trend.score) && same(stored.breadthScore, r.breadth.score) &&
+    stored.volatilityState === r.volatility.state && stored.leadership === r.leadership.state && stored.sessionsInRegime === r.sessionsInRegime &&
+    stored.since === r.since
+  );
 }
 
 function logEntry(s: Signal, prev: SignalState | null): SignalLogEntry {

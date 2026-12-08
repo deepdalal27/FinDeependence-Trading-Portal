@@ -70,6 +70,20 @@ describe("NSE daily index file (ind_close_all)", () => {
     expect(issues.map((i) => i.code)).toEqual(["ARCHIVE_DATE_MISMATCH", "ARCHIVE_BAD_NUMBER", "ARCHIVE_BAD_ROW", "ARCHIVE_NO_CLOSE"]);
   });
 
+  it("reads a file dated month first by its own date (seen in April 2023), and still skips other dates", () => {
+    const issues: DataQualityIssue[] = [];
+    const april = { ...opts, date: "2023-04-06" };
+    const text = [
+      HEADER,
+      ROWS[0]!.replace("17-04-2026", "04-06-2023"), // 6 April 2023, month first
+      ROWS[4]!.replace("17-04-2026", "06-04-2023"), // day first: the usual way
+      ROWS[1]!.replace("17-04-2026", "04-07-2023"), // 7 April read month first: another date
+    ].join("\n");
+    const bars = parseIndexCloseFile("ind_close_all_06042023.csv", text, april, issues);
+    expect(bars.map((b) => [b.indexName, b.date])).toEqual([["Nifty 50", "2023-04-06"], ["Nifty Bank", "2023-04-06"]]);
+    expect(issues.map((i) => [i.code, i.severity])).toEqual([["ARCHIVE_DATE_MISMATCH", "WARNING"], ["ARCHIVE_DATE_ORDER", "INFO"]]);
+  });
+
   it("refuses an error page or a changed header instead of guessing", () => {
     expect(() => parseIndexCloseFile("f.csv", "<html><body>Access denied</body></html>", opts)).toThrow(IndexArchiveFormatError);
     expect(() => parseIndexCloseFile("f.csv", HEADER.replace("Closing Index Value", "Close") + "\n" + ROWS[0], opts)).toThrow(/unexpected header/);

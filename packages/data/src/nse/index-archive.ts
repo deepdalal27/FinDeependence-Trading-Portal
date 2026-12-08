@@ -77,6 +77,7 @@ export function parseIndexCloseFile(file: string, text: string, opts: IndexClose
   const out: IndexBar[] = [];
   const note = (key: string, code: string, message: string, severity: DataQualityIssue["severity"] = "WARNING") =>
     issues.push({ entity: "INDEX_BAR", key, date: opts.date, code, severity, message: `${file}: ${message}` });
+  let monthFirst = 0;
   for (const cells of rows.slice(1)) {
     const name = (cells[0] ?? "").trim();
     if (!name) continue;
@@ -87,7 +88,13 @@ export function parseIndexCloseFile(file: string, text: string, opts: IndexClose
       note(stored, "ARCHIVE_BAD_ROW", `${cells.length} columns, expected ${header.length}: skipped`);
       continue;
     }
-    const date = parseArchiveDate(cells[1] ?? "");
+    let date = parseArchiveDate(cells[1] ?? "");
+    if (date !== opts.date && monthFirstDate(cells[1] ?? "") === opts.date) {
+      // Some files write the date month first (04-06-2023 in the file of 6 April 2023). The file's name gives the
+      // date, so a row that matches it read month first is that session's.
+      date = opts.date;
+      monthFirst++;
+    }
     if (date !== opts.date) {
       note(stored, "ARCHIVE_DATE_MISMATCH", `row dated ${JSON.stringify(cells[1] ?? "")}, expected ${opts.date}: skipped`);
       continue;
@@ -117,7 +124,14 @@ export function parseIndexCloseFile(file: string, text: string, opts: IndexClose
       provenance: { source: "NSE_PUBLIC_FILES", tool: INDEX_CLOSE_TOOL, retrievedAt: opts.retrievedAt, exchangeTimestamp: null, ingestionRunId: opts.ingestionRunId ?? null },
     });
   }
+  if (monthFirst) note("ind_close_all", "ARCHIVE_DATE_ORDER", `${monthFirst} row(s) dated month first (MM-DD-YYYY); read as the file's date`, "INFO");
   return out;
+}
+
+/** A numeric date read month first (MM-DD-YYYY), or null. */
+function monthFirstDate(raw: string): IsoDate | null {
+  const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(raw.trim());
+  return m ? parseArchiveDate(`${m[2]!.padStart(2, "0")}-${m[1]!.padStart(2, "0")}-${m[3]}`) : null;
 }
 
 /**

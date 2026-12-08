@@ -1,0 +1,74 @@
+# Temporary probe (not for main): which NSE archive files a GitHub runner can download, and what they hold.
+# Used to design the point-in-time universe (survivorship). Prints status, size and the first lines only.
+name: NSE archive probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ".github/workflows/nse-archive-probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Probe archive addresses
+        shell: bash
+        run: |
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+          mkdir -p probe && cd probe
+          probe() {
+            local url="$1" f
+            f="f_$(echo "$url" | md5sum | cut -c1-8)"
+            echo "=================================================================="
+            echo "== $url"
+            curl -sS -L --compressed --max-time 40 -A "$UA" -o "$f" -w "HTTP %{http_code} size %{size_download} type %{content_type} in %{time_total}s\n" "$url" || echo "curl exit $?"
+            [ -s "$f" ] || return 0
+            if unzip -l "$f" >/dev/null 2>&1; then
+              unzip -l "$f" | head -40
+              mkdir -p "x_$f" && unzip -q -o "$f" -d "x_$f"
+              for c in "x_$f"/*; do
+                echo "-- $(basename "$c"): $(wc -l < "$c") lines"
+                head -4 "$c"
+              done
+            else
+              echo "-- $(wc -l < "$f") lines"
+              head -c 1200 "$f"; echo
+            fi
+          }
+          H=https://nsearchives.nseindia.com
+          # Old-format daily bhavcopy (ISIN included) and its last days
+          probe "$H/content/historical/EQUITIES/2021/DEC/cm08DEC2021bhav.csv.zip"
+          probe "$H/content/historical/EQUITIES/2022/JAN/cm03JAN2022bhav.csv.zip"
+          probe "$H/content/historical/EQUITIES/2024/JUL/cm05JUL2024bhav.csv.zip"
+          probe "$H/content/historical/EQUITIES/2024/JUL/cm08JUL2024bhav.csv.zip"
+          # UDiFF daily bhavcopy: new days, and whether old days exist in this format too
+          probe "$H/content/cm/BhavCopy_NSE_CM_0_0_0_20240708_F_0000.csv.zip"
+          probe "$H/content/cm/BhavCopy_NSE_CM_0_0_0_20261207_F_0000.csv.zip"
+          probe "$H/content/cm/BhavCopy_NSE_CM_0_0_0_20220103_F_0000.csv.zip"
+          probe "$H/content/cm/BhavCopy_NSE_CM_0_0_0_20230403_F_0000.csv.zip"
+          # Full bhavcopy with delivery quantities
+          probe "$H/products/content/sec_bhavdata_full_03012022.csv"
+          probe "$H/products/content/sec_bhavdata_full_07122026.csv"
+          # PR bundles (market capitalisation file inside?)
+          probe "$H/archives/equities/bhavcopy/pr/PR030122.zip"
+          probe "$H/content/historical/EQUITIES/2022/JAN/PR030122.zip"
+          probe "$H/archives/equities/bhavcopy/pr/PR071226.zip"
+          # Symbol and name changes, delisted and suspended lists
+          probe "$H/content/equities/symbolchange.csv"
+          probe "$H/content/equities/namechange.csv"
+          probe "$H/content/equities/delisted.csv"
+          probe "$H/content/equities/suspended.csv"
+          probe "https://archives.nseindia.com/content/equities/symbolchange.csv"
+          # Wayback snapshots of the index constituent lists (point-in-time sector and size labels)
+          for f in ind_nifty500list.csv ind_niftytotalmarket_list.csv ind_niftymicrocap250_list.csv ind_niftysmallcap250list.csv; do
+            for host in www.niftyindices.com/IndexConstituent niftyindices.com/IndexConstituent archives.nseindia.com/content/indices nsearchives.nseindia.com/content/indices www1.nseindia.com/content/indices; do
+              echo "== wayback $host/$f"
+              curl -sS --max-time 60 "https://web.archive.org/cdx/search/cdx?url=$host/$f&output=json&fl=timestamp,statuscode,length&collapse=timestamp:6&from=2019" | tr -d '\n' | head -c 2500; echo
+            done
+          done

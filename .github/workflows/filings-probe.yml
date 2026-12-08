@@ -20,6 +20,7 @@ jobs:
       - name: Probe NSE and BSE filings
         shell: bash
         run: |
+          set +e +o pipefail
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
           mkdir -p probe && cd probe
           show() { # url file
@@ -41,15 +42,23 @@ jobs:
           get nse_results_recent "https://www.nseindia.com/api/corporates-financial-results?index=equities&period=Quarterly&from_date=01-11-2026&to_date=15-11-2026" "${NSEH[@]}"
           get nse_shp_infy "https://www.nseindia.com/api/corporate-share-holdings-master?index=equities&symbol=INFY" "${NSEH[@]}"
           get nse_integrated "https://www.nseindia.com/api/integrated-filing-results?index=equities&symbol=INFY" "${NSEH[@]}"
-          # an XBRL file named in the NSE answer, if any
-          x=$(grep -o 'https://nsearchives.nseindia.com/corporate/xbrl/[^"]*\.xml' nse_results_infy 2>/dev/null | head -1)
-          [ -n "$x" ] && get nse_xbrl "$x" || echo "== no NSE XBRL link found"
+          # the fields of one result row, and the XBRL files the answers name
+          echo "== keys of a result row:"; python3 -c "import json;r=json.load(open('nse_results_infy'));print(len(r),'rows');print(sorted(r[0].keys()));print({k:r[0][k] for k in r[0] if 'xbrl' in k.lower() or 'link' in k.lower() or 'attach' in k.lower()})" || true
+          echo "== integrated filing types:"; grep -o '"type":"[^"]*"' nse_integrated | sort | uniq -c || true
+          echo "== shareholding row keys:"; python3 -c "import json;r=json.load(open('nse_shp_infy'));print(len(r),'rows');print(sorted(r[0].keys()))" || true
+          x=$(grep -o '"xbrl":"[^"]*"' nse_results_infy | head -3 || true); echo "== NSE result xbrl fields: ${x:-none}"
+          xu=$(grep -o '"xbrl":"https[^"]*"' nse_results_infy | head -1 | cut -d'"' -f4 || true)
+          [ -n "$xu" ] && get nse_xbrl "$xu" "${NSEH[@]}" || echo "== no NSE result XBRL link found"
+          iu=$(python3 -c "import json;d=json.load(open('nse_integrated'))['data'];print(next((r['xbrl'] for r in d if 'Financ' in (r.get('type') or '')),''))" || true)
+          [ -n "$iu" ] && get nse_integrated_fin_xbrl "$iu" "${NSEH[@]}" || echo "== no integrated financials XBRL found"
+          su=$(grep -o '"xbrl":"https[^"]*"' nse_shp_infy | head -1 | cut -d'"' -f4 || true)
+          [ -n "$su" ] && get nse_shp_xbrl "$su" "${NSEH[@]}" || echo "== no shareholding XBRL link found"
           # ---- BSE: announcements of results for Infosys (scrip 500209), and the XBRL they point to
           BSEH=(-H "Accept: application/json, text/plain, */*" -H "Referer: https://www.bseindia.com/" -H "Origin: https://www.bseindia.com")
           get bse_ann "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=Result&strPrevDate=20261001&strScrip=500209&strSearch=P&strToDate=20261208&strType=C&subcategory=-1" "${BSEH[@]}"
           get bse_ann_all "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=Result&strPrevDate=20261110&strScrip=&strSearch=P&strToDate=20261112&strType=C&subcategory=-1" "${BSEH[@]}"
-          b=$(grep -o '"XML_NAME":"[^"]*"' bse_ann 2>/dev/null | head -3); echo "== BSE XML_NAME fields: ${b:-none}"
-          bx=$(grep -o 'https://[^"]*\.xml' bse_ann 2>/dev/null | head -1)
+          b=$(grep -o '"XML_NAME":"[^"]*"' bse_ann | head -3 || true); echo "== BSE XML_NAME fields: ${b:-none}"
+          bx=$(grep -o 'https://[^"]*\.xml' bse_ann | head -1 || true)
           [ -n "$bx" ] && get bse_xbrl "$bx" "${BSEH[@]}" || echo "== no BSE XML link found"
           get bse_results_page "https://www.bseindia.com/stock-share-price/infosys-ltd/infy/500209/financials-results/" -H "Accept: text/html"
           get bse_shp "https://api.bseindia.com/BseIndiaAPI/api/ShareholdingPattern/w?scripcode=500209" "${BSEH[@]}"

@@ -26,8 +26,8 @@ insufficient data rather than a guess.
 
 - Pages are rendered on the server and kept for an hour (`revalidate = 3600`); stock and backtest pages are rendered
   the first time someone opens them and kept the same way. `POST /api/revalidate` with
-  `Authorization: Bearer <REVALIDATE_SECRET>` rebuilds them at once; the daily job will call it after the analytics
-  step once the app is hosted. Without the secret the endpoint answers 404.
+  `Authorization: Bearer <REVALIDATE_SECRET>` rebuilds them at once; the daily load calls it after each run once the
+  repository secrets `WEB_URL` and `REVALIDATE_SECRET` are set. Without the secret the endpoint answers 404.
 - Every query selects only the columns a page shows; long series are thinned in SQL (the equity curve to about 640
   points, keeping both drawdown troughs). The free Neon plan allows 5 GB of transfer a month, and a page is read from
   the database at most once an hour, so a single user stays far below it.
@@ -81,10 +81,28 @@ files, and its package has no `"type": "module"` so that Next's generated files 
 CommonJS. A test that passes a `@fd/db` handle to the app's queries casts it to the app's `Db` type: TypeScript sees
 drizzle's classes once per module system, though they are the same objects at run time.
 
+## Hosting (Vercel, free Hobby plan)
+
+Not set up yet: it needs the owner's accounts. Vercel's Hobby plan is free for personal, non-commercial use only;
+a business use of the portal needs a paid plan or another host. Its monthly allowance (a million function calls,
+four hours of active CPU, 100 GB of transfer) is far above one person's use. The steps:
+
+1. **A read-only database role.** Create it through Neon's API or CLI with read-only access to schema `public`
+   (`neon roles create --access read_only`), not in the console: console roles can write to every table. Then, in
+   the Neon console, reset that role's password and copy its pooled connection string.
+2. **The Vercel project.** Sign up with GitHub, import this repository, set the root directory to `apps/web`, and
+   add the environment variables `DATABASE_URL` (that connection string), `PORTAL_PASSWORD` (a long generated
+   password), `SESSION_SECRET` and `REVALIDATE_SECRET` (each at least 32 random characters). `apps/web/vercel.json`
+   deploys `main` only, so pull requests make no preview deployments.
+3. **The daily refresh.** Add the repository secrets `WEB_URL` (the site's address) and `REVALIDATE_SECRET` (the
+   same value as on Vercel) under Settings, Secrets and variables, Actions. The daily load then refreshes the pages
+   after each run; without them the pages refresh within the hour.
+
+Vercel runs the app's server code in Washington, D.C. by default, the same AWS region (us-east-1) as the Neon
+database, which keeps the database reads fast.
+
 ## Not done yet
 
-- Hosting. The plan is a free tier (Vercel Hobby) with the app's own sign-in and a read-only database role; it
-  needs an account, so it waits for the owner.
 - Portfolio monitor, watchlists, alerts and settings (Phase 8).
 - Pages the brief lists that are not built: a fundamental research page and the investment horizon (both need
   fundamentals in the pipeline, which waits on StockScans access), a multi-timeframe technical page, per-index and

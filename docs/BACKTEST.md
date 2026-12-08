@@ -290,8 +290,9 @@ What it shows:
 - **The swing rules lose money on a universe without survivorship bias**, by more than on the stored universe,
   over a period that adds the falls of late 2021 and 2022. They are not validated, and no swing call is an edge.
 - **Survivorship was not what flattered the first run.** Only 4 trades were open when their stock stopped
-  trading (average +8.1%, sold at the last close); counting all 4 as total losses moves the expectancy from −0.28%
-  to −0.29%.
+  trading (average +8.1%, sold at the last close). Counting the one whose stock had moved to the trade-for-trade
+  segment (BE) as a total loss moves the expectancy from −0.28% to −0.29%; counting all 4 as total losses, to
+  −0.31%.
 - **The portfolio loses far more than the average trade**, largely because of when the trades come. The rules give many
   signals in strong rallies, where they win (April 2023 to early January 2024: +1.1% to +2.2% a trade, 1,200 to
   1,600 trades a quarter), and fewer in falls, where they lose most (April to June 2022: −3.9% on 400 trades; late
@@ -305,6 +306,62 @@ What it shows:
   including every stock that has since stopped trading.
 - **Confidence still does not separate winners from losers**: the first target came before the stop in 40–44% of
   trades in every confidence band.
+
+**Re-run with the money flow fix.** GitHub run 47995176653 (code `1e35bb0`) repeated this run after the money flow
+index was corrected (it had decided the direction of an unchanged typical price by floating-point rounding; see
+[INDICATORS.md](INDICATORS.md)), this time with its summary stored (`backtest_runs`) and its trade list kept. One
+trade changed: 19,012 closed trades, win rate 42.8%, expectancy −0.28% (−0.40% to −0.17%), profit factor 0.92,
+weighted by quarter −0.86%. Through the portfolio that one trade moves CAGR to −17.0%, the largest drawdown to
+68.6% and the calendar years by up to 0.2 points (2022 −33.9%, 2025 −25.7%). Nothing above changes.
+
+### Positional, point-in-time universe (8 December 2026)
+
+GitHub run 47994425734 (code `0014a01`, before the money flow fix), a signal check every session from 29 September
+2021 to 7 December 2026 (1,277 sessions) on the same universe as the swing run above: 2,855 stocks, about 2,024 a
+session, 205 of which stopped trading. A positional plan's time stop is 60 sessions (12 weeks). The summary is stored
+(`backtest_runs`) and the trade list was kept with the run.
+
+| Measure | Result |
+|---|---|
+| New buys | 49,709: 22,016 while an order or trade in the same stock was live; of the rest, 8,432 entered and 19,261 did not (closed above the entry zone 7,384, closed below the stop 5,934, no breakout 4,103, opened above the zone 1,675, other 165) |
+| Closed trades | 8,302 (130 still open at the end), held 27 sessions on average |
+| Win rate | 38.4% (95% interval 37.4–39.5%) |
+| Average win, average loss | +15.13%, −9.17% |
+| Expectancy a trade, after costs | +0.16% (95% interval −0.14% to +0.46%), +0.06R |
+| Profit factor | 1.03 |
+| Excess over Nifty 50 on the same sessions | +0.05% a trade (−0.23% to +0.33%) |
+| Exits | stop 4,861; second target 1,541; stop at entry after the first target 1,218; time 670; stopped trading 12 |
+| Portfolio (fixed fractional, above) | CAGR +1.8%, largest drawdown 33.5% (2 May 2024 to 25 November 2026), Sharpe 0.19, Sortino 0.24, turnover 764%, 434 trades taken and 7,998 skipped with 10 positions open, charges ₹1.41 lakh |
+| Portfolio by calendar year | 2021 (from 29 September) +1.8%, 2022 +0.6%, 2023 +40.0%, 2024 +0.2%, 2025 −14.1%, 2026 (to 7 December) −11.1% |
+| Nifty 50 over the period | CAGR 7.7%, largest drawdown 17.2%, Sharpe 0.60; by year −2.0%, +4.3%, +20.0%, +8.8%, +10.5%, −0.8% |
+
+What it shows:
+
+- **The positional rules are not validated either.** The average trade makes +0.16% after costs, but its interval
+  runs from −0.14% to +0.46%, and it beats Nifty 50 over the same sessions by nothing measurable (+0.05%). The
+  portfolio made 1.8% a year against the index's 7.7%, with about twice its drawdown.
+- **One stretch carries the whole result.** The three quarters from April 2023 to early January 2024 made +8.2%,
+  +3.4% and +5.5% a trade on 1,795 trades; without them the expectancy is −1.34% a trade on the other 6,507.
+  Weighted by quarter instead of by trade, the expectancy is −0.88% (swing: −0.86%). 8 of the 21 quarterly folds
+  were positive (6 with the whole interval above zero) and 10 had the whole interval below zero. The portfolio's +40% in
+  2023 is that stretch; from the end of 2024 it lost about a quarter of its value while the index rose 10%.
+- **The stocks that stopped trading matter here.** 12 trades were open when their stock stopped trading, all in the
+  regular segment (EQ, so the trade-for-trade stress figure does not apply), on average +9.7% when sold at the last
+  close, which fits a merger or a delisting offer. Counting all 12 as total losses would move the expectancy from
+  +0.16% to 0.00%: the positive average is no larger than what 12 failed exits would erase.
+- **No pattern by market regime**: buys in a bullish market +0.23% (−0.15% to +0.61%), in a sideways one +0.04%
+  (−0.46% to +0.53%).
+- **Subsets that look better, found after the fact.** Breakouts +0.71% a trade (+0.05% to +1.37%, 1,996 trades,
+  profit factor 1.12) against pullbacks −0.02%; small caps +1.33% (+0.59% to +2.06%, 1,414 trades) and mid caps
+  +0.81% (+0.05% to +1.58%, 948) against large +0.12% and micro +0.66%; strong buys +0.77% (−0.29% to +1.83%, 605)
+  against buys +0.11%. They were found by looking at this period, and several cuts were looked at, so they are
+  hypotheses to test on a later period, not rules to adopt. In the point-in-time swing run breakouts did no better
+  than pullbacks (−0.28% both), strong buys only a little better than buys (−0.16% against −0.30%, within their
+  intervals), and small and mid caps did not stand out.
+- **Stocks with no size label lose again**: 48% of the trades, −0.56% each (−1.01% to −0.10%), the only group whose
+  interval is below zero, as in the swing runs.
+- **Confidence does not separate winners from losers**: the first target came before the stop in 36–38% of trades
+  in every confidence band (no trade scored above 80).
 
 ## Forward (paper) performance
 

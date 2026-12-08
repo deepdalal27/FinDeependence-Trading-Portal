@@ -34,6 +34,22 @@ import { BENCHMARK_INDEX } from "./indices.js";
 import { inRun, type JobDeps, type JobStats } from "./jobs.js";
 
 const EVERYTHING: [IsoDate, IsoDate] = ["1900-01-01", "2999-12-31"];
+const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/**
+ * Runs a database write, and once more after a pause if it fails: after a long computation the first attempt can
+ * meet a connection the server has closed (Neon suspends an idle compute after five minutes).
+ */
+export async function retryOnce<T>(write: () => Promise<T>, log?: (msg: string) => void, pauseMs = 3000): Promise<T> {
+  try {
+    return await write();
+  } catch (err) {
+    const cause = (err as { cause?: unknown }).cause;
+    log?.(`database write failed (${cause instanceof Error ? cause.message : (err as Error).message.split("\n")[0]}); retrying once`);
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    return write();
+  }
+}
 const SYMBOL_CHUNK = 150;
 const BUYS = new Set(["BUY", "STRONG_BUY"]);
 /** The end of an order or trade still live when the data ends. */
@@ -69,6 +85,8 @@ export interface BacktestOptions {
   portfolio?: Partial<PortfolioOptions>;
   /** Code version recorded with the run. */
   code?: string | null;
+  /** Called with the results before they are stored, so a failed write loses nothing (the CLI writes its file). */
+  beforeStore?: (summary: BacktestSummary, trades: readonly BacktestTrade[]) => Promise<void> | void;
 }
 
 export interface BacktestTrade {
@@ -227,6 +245,9 @@ export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise
     let skippedLive = 0;
 
     for (let s = 0; s < signalDates.length; s++) {
+      // Let the event loop run between sessions: the computation takes an hour or more, and a database connection
+      // left idle meanwhile must be able to time out and close, or the final write would go to a dead socket.
+      await yieldToEventLoop();
       const d = signalDates[s]!;
       while (benchIdx < benchSeries.length && benchSeries[benchIdx]!.date <= d) benchIdx++;
       const benchUpTo = benchSeries.slice(0, benchIdx);
@@ -302,7 +323,9 @@ export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise
       portfolio: { ...book, settings, curve: book.curve.map((p) => ({ date: p.date, value: Math.round(p.value) })) }, benchmark,
     });
     stats.trades = summary.entered;
-    stats.backtestId = await insertBacktestRun(db, { horizon: opts.horizon, fromDate: from, toDate: to, code: opts.code ?? null, params: { ...params, universe: kind, rules }, summary }, runId);
+    await opts.beforeStore?.(summary, trades);
+    const row = { horizon: opts.horizon, fromDate: from, toDate: to, code: opts.code ?? null, params: { ...params, universe: kind, rules }, summary };
+    stats.backtestId = await retryOnce(() => insertBacktestRun(db, row, runId), deps.log);
   });
   return { ...stats, summary, trades };
 }

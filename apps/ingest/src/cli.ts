@@ -195,12 +195,13 @@ async function main() {
         const isDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
         const universe = (values.universe ?? "stored").toLowerCase();
         if (universe !== "stored" && universe !== "archive") throw new Error("backtest --universe is archive (every stock that traded each session) or stored");
-        const { summary, trades, ...stats } = await runBacktest(deps, {
+        const { summary, trades: _trades, ...stats } = await runBacktest(deps, {
           horizon, from: isDate(values.from), to: isDate(values.to), every: positiveArg(values.every),
           symbols: values.symbols?.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean), code: process.env.GITHUB_SHA ?? null,
           universe, archiveCacheDir: values["archive-cache"] ?? null,
+          // the file is written before the summary is stored, so a failed database write loses no result
+          beforeStore: values.out ? (s, t) => writeFileSync(values.out!, JSON.stringify({ summary: s, trades: t })) : undefined,
         });
-        if (values.out) writeFileSync(values.out, JSON.stringify({ summary, trades }));
         console.log(JSON.stringify({ ...stats, summary }, null, 2));
         break;
       }
@@ -282,5 +283,8 @@ function highest(scores: Awaited<ReturnType<typeof runAnalytics>>["result"]["sco
 
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);
+  // a wrapped driver error (e.g. drizzle's "Failed query") keeps the database's own message in `cause`
+  const cause = (err as { cause?: unknown } | null)?.cause;
+  if (cause) console.error("cause:", cause instanceof Error ? `${cause.message}${(cause as { code?: string }).code ? ` (${(cause as { code?: string }).code})` : ""}` : cause);
   process.exit(1);
 });

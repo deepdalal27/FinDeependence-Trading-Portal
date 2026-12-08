@@ -219,6 +219,52 @@ Each run lists them with its results (`biases`):
 9. **Hindsight in the design.** The rules were written before any backtest, but by people who had seen these
    markets. The period is not a clean holdout; forward performance from the signal log is.
 
+## Results
+
+Every run is recorded here with its universe and code version, whatever it shows. The rules are unchanged since
+Phase 5: no result below has been used to tune them.
+
+### Swing, stored universe (first run, 8 December 2026)
+
+GitHub run 47966659577 (code `49c6ffd`), a signal check every session from 23 September 2022 to 7 December 2026
+(1,032 sessions, about 1,550 stocks scored a session). The run computed everything, but its final database write
+failed: the connection had closed during the hour-long computation (fixed since: the job now lets idle
+connections close, retries the write once, and writes its file first). The figures below come from the summary in
+the run's log. This universe is today's listed stocks, so survivorship and history depth flatter the results.
+
+| Measure | Result |
+|---|---|
+| Closed trades | 12,633 (152 still open at the end) |
+| Win rate | 43.6% (95% interval 42.8–44.5%) |
+| Average win, average loss | +6.99%, −5.75% |
+| Expectancy a trade, after costs | −0.19% (95% interval −0.33% to −0.06%) |
+| Profit factor | 0.94 |
+| Excess over Nifty 50 on the same sessions | −0.29% a trade (−0.42% to −0.16%) |
+| Exits | stop 5,672; time 3,227; second target 2,116; stop at entry after the first target 1,618 |
+| Portfolio (fixed fractional, above) | CAGR 0.0%, largest drawdown 31.9%, Sharpe 0.10, turnover 2,330% |
+| Nifty 50 over the period | CAGR 10.2%, largest drawdown 15.8%, Sharpe 0.82 |
+
+What it shows:
+
+- **The swing rules are not validated.** They lose a little after costs and trail the index, on a universe that
+  flatters them. Swing calls must not be treated as an edge.
+- **Where the losses are.** Buys in a sideways market: expectancy −0.71%, profit factor 0.81 (in a bullish market
+  +0.13%, 1.04; the rules allow no buys in a bearish one). Stocks outside NSE's index lists, which have no size
+  label: −0.77%, 0.79 (micro +0.39%, mid +0.25%, small +0.08%, large −0.19%). Strong buys did better than buys
+  (+0.18% against −0.23%), breakouts better than pullbacks (−0.04% against −0.22%).
+- **It changes over time.** Every quarter from late March 2023 to early July 2024 was positive (+0.6% to +2.3% a
+  trade); 9 of the 10 quarters since were negative.
+- **Confidence does not separate winners from losers.** The first target came before the stop in 41–47% of trades
+  in every confidence band. Confidence is not a probability, and the app must not present it as one.
+
+These observations come from the period being tested, so acting on them (no buys in a sideways market, say) would
+fit the rules to the test. Changes will be chosen on the earlier part of the period and judged on the later part,
+with every variant tried recorded here.
+
+### Swing, point-in-time universe
+
+Pending: GitHub run 47972165895, the archive universe of every stock that traded each session.
+
 ## Forward (paper) performance
 
 The backtest replays the past; the **forward record** scores the calls the daily job actually made, on sessions

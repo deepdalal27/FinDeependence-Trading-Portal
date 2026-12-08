@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+/*
+ * FinDeependence terminal tokens. Checked with the dataviz palette validator (dark mode, OKLCH lightness band,
+ * colour-blind separation of up/down and the three moving averages) and for text contrast of 4.5:1 or more on every
+ * surface. Up and down are also told apart by shape (hollow up candles, arrows and signs), never by colour alone.
+ */
+@theme {
+  --color-bg: #0d1320;
+  --color-panel: #131b2b;
+  --color-raised: #1a2336;
+  --color-line: #233049;
+  --color-line-strong: #33425f;
+
+  --color-ink: #e7ebf3;
+  --color-ink-2: #a3aec2;
+  --color-ink-3: #8793ab;
+
+  --color-gold: #c8a55a;
+  --color-gold-soft: #c8a55a26;
+
+  --color-up: #12b382;
+  --color-up-soft: #12b38224;
+  --color-down: #ec5542;
+  --color-down-soft: #ec554224;
+  --color-hold: #94a0b8;
+  --color-warn: #e58a3a;
+  --color-info: #6aa8e8;
+
+  --color-ma20: #5f9ddc;
+  --color-ma50: #b59348;
+  --color-ma200: #a781e2;
+
+  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --font-cond: "Barlow Semi Condensed", "Barlow", ui-sans-serif, system-ui, sans-serif;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+  ::selection {
+    background: var(--color-gold-soft);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-cond);
+    font-weight: 600;
+    letter-spacing: 0.005em;
+  }
+}
+
+@layer components {
+  /* Figures line up in columns everywhere a number is shown. */
+  .num {
+    font-family: var(--font-cond);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+  .panel {
+    background: var(--color-panel);
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+  }
+  .link {
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--color-line-strong);
+    text-underline-offset: 3px;
+  }
+  .link:hover {
+    text-decoration-color: var(--color-gold);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -20,7 +20,8 @@ end-of-day for history) and is never presented as real-time.
 | 6b | Index history back to 2020 from NSE's daily index files, so backtests cover about four years → [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) | Done |
 | 6c | Forward (paper) record: every new buy signal since 7 Dec 2026 played forward with the backtest's rules and costs, daily, with win rate, expectancy, excess over Nifty 50 and calibration → [docs/BACKTEST.md](docs/BACKTEST.md#forward-paper-performance) | Running daily; results need weeks |
 | 6d | Point-in-time universe for backtests: every stock that traded each session, read from NSE's daily bhavcopy archive (renamed, suspended and delisted stocks included, so no survivorship bias from today's list), with the market regime recomputed from that universe and trades in stocks that stopped trading reported on their own → [docs/BACKTEST.md](docs/BACKTEST.md#universe-point-in-time) | Done; swing and positional runs 8 Dec 2026 |
-| 7–9 | Web app, portfolio and alerts, hardening | Planned |
+| 7 | Web app: a private, read-only terminal (command center, trade ideas, scanner, stock pages, markets, backtests, methodology) for phone and desktop, with password sign-in, every figure dated and sourced, and both horizons labelled unvalidated → [docs/WEB.md](docs/WEB.md) | Built and tested in CI on made-up development data; not hosted yet |
+| 8–9 | Portfolio, watchlists and alerts; hardening | Planned |
 
 ## Layout
 
@@ -30,6 +31,7 @@ packages/data    MCP client, NSE bhavcopy + live providers, NSE classification f
 packages/db      Postgres schema (Drizzle), migrations, idempotent repositories, lineage, analytics tables
 packages/quant   indicators, price action, chart patterns, fundamentals, regime and sectors, scoring, signals, risk, backtest: pure functions, no I/O
 apps/ingest      ingestion, analytics, backtest and forward-record CLI / scheduled jobs
+apps/web         Next.js terminal over the database: read-only, password sign-in (docs/WEB.md)
 ```
 
 ## Develop
@@ -42,4 +44,5 @@ pnpm ingest status
 ```
 
 Requires Node 22+. Tests use recorded real responses (see `packages/data/src/__fixtures__`) and an in-memory
-Postgres (PGlite); `pnpm test:live` calls the real NSE endpoints.
+Postgres (PGlite); `pnpm test:live` calls the real NSE endpoints. To run the web app on made-up data, see
+[docs/WEB.md](docs/WEB.md#run-it-locally).

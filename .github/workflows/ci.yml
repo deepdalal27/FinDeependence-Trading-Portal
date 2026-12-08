@@ -50,3 +50,46 @@ jobs:
       - run: pnpm vitest run --project unit packages/db/src/repo.test.ts
         env:
           TEST_DATABASE_URL: postgres://fd:fd-ci-only@localhost:5432/fd_test
+
+  # The web app as it runs in production (next build, then next start) on made-up development data
+  # (apps/ingest/scripts/seed-dev.ts): sign-in, every page, 404s, the revalidation hook and no secrets in what a
+  # browser receives (apps/web/src/pages.smoke.test.ts). Never touches the real database.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fd
+          POSTGRES_PASSWORD: fd-ci-only
+          POSTGRES_DB: fd_web
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fd -d fd_web" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://fd:fd-ci-only@localhost:5432/fd_web
+      # Throwaway values for a server that lives for this job only; the hosted app gets its own.
+      PORTAL_PASSWORD: ci-only-portal-password
+      SESSION_SECRET: ci-only-session-secret-0123456789abcdef
+      REVALIDATE_SECRET: ci-only-revalidate-secret-0123456789abcdef
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Seed development data
+        run: pnpm --filter @fd/ingest exec tsx scripts/seed-dev.ts
+      - name: Build
+        run: pnpm --filter @fd/web build
+      - name: Start the app and run the smoke test
+        env:
+          WEB_SMOKE_URL: http://localhost:3000
+        run: |
+          pnpm --filter @fd/web exec next start -p 3000 > "$RUNNER_TEMP/web.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:3000/login && break; sleep 1; done
+          pnpm vitest run --project smoke || { echo "::group::Server log"; cat "$RUNNER_TEMP/web.log"; echo "::endgroup::"; exit 1; }

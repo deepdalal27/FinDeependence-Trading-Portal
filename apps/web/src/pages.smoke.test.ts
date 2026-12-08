@@ -1,0 +1,189 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+/**
+ * Smoke test of the app as it runs in production (`next build`, then `next start`) on the made-up development data
+ * (apps/ingest/scripts/seed-dev.ts). CI's "web" job runs it. It checks that no page opens without a session, that
+ * signing in and out works, that every page renders, that unknown pages answer 404, and that nothing the browser
+ * receives contains a secret. Skipped unless WEB_SMOKE_URL is set:
+ *
+ *   WEB_SMOKE_URL=http://localhost:3000 PORTAL_PASSWORD=… SESSION_SECRET=… REVALIDATE_SECRET=… pnpm vitest run --project smoke
+ */
+const base = process.env.WEB_SMOKE_URL ?? "";
+const env = (k: string) => process.env[k] ?? "";
+const origin = base ? new URL(base).origin : "";
+
+const get = (path: string, cookie?: string) => fetch(new URL(path, base), { redirect: "manual", headers: cookie ? { cookie } : {} });
+const post = (path: string, form: Record<string, string>, headers: Record<string, string> = {}) =>
+  fetch(new URL(path, base), { method: "POST", redirect: "manual", body: new URLSearchParams(form), headers: { origin, ...headers } });
+/** A redirect's target, relative to the app. */
+const location = (res: Response) => {
+  const to = res.headers.get("location");
+  if (!to) return null;
+  const u = new URL(to, base);
+  return u.pathname + u.search;
+};
+const sessionCookie = (res: Response) => res.headers.getSetCookie().find((c) => c.startsWith("fd_session="));
+
+/** Each page, and text that only shows when it rendered with data. */
+const PAGES: Array<[path: string, expected: string]> = [
+  ["/", ">Risks</h2>"],
+  ["/ideas", ">Trade ideas</h1>"],
+  ["/scanner", ">Scanner</h1>"],
+  ["/markets", ">Markets</h1>"],
+  ["/backtests", ">Backtests</h1>"],
+  ["/methodology", ">Methodology</h1>"],
+  ["/more", ">More</h1>"],
+  ["/stock/DEVIT03", ">DEVIT03</h1>"],
+];
+
+describe.skipIf(!base)("web app smoke test", () => {
+  /** Values that must never reach a browser. */
+  const secrets = ["PORTAL_PASSWORD", "SESSION_SECRET", "REVALIDATE_SECRET"].map(env).filter((s) => s.length >= 12);
+  const dbPassword = (() => {
+    try {
+      return decodeURIComponent(new URL(env("DATABASE_URL")).password);
+    } catch {
+      return "";
+    }
+  })();
+  if (dbPassword.length >= 8) secrets.push(dbPassword);
+
+  let cookie = "";
+  const bodies = new Map<string, string>();
+
+  beforeAll(async () => {
+    expect(env("PORTAL_PASSWORD").length, "PORTAL_PASSWORD must be set for the smoke test").toBeGreaterThanOrEqual(12);
+    const res = await post("/api/session", { password: env("PORTAL_PASSWORD"), next: "/markets" });
+    expect(res.status).toBe(303);
+    expect(location(res)).toBe("/markets");
+    const set = sessionCookie(res);
+    expect(set).toBeDefined();
+    expect(set).toMatch(/;\s*HttpOnly/i);
+    expect(set).toMatch(/;\s*SameSite=lax/i);
+    expect(set).toMatch(/;\s*Secure/i);
+    cookie = set!.split(";")[0]!;
+  });
+
+  it("sends a visitor without a session to the sign-in page, from every page", async () => {
+    for (const [path] of [...PAGES, ["/backtests/1"], ["/no-such-page"]]) {
+      const res = await get(path!);
+      expect(res.status, path).toBe(307);
+      expect(location(res), path).toBe(path === "/" ? "/login" : `/login?next=${encodeURIComponent(path!)}`);
+    }
+  });
+
+  it("refuses a forged or expired session cookie", async () => {
+    const [name, token] = cookie.split("=") as [string, string];
+    const [v, expiry, sig] = token.split(".") as [string, string, string];
+    for (const bad of [`${name}=${v}.${expiry}.${sig.slice(0, -2)}xx`, `${name}=${v}.${Number(expiry) + 86_400}.${sig}`, `${name}=${v}.1.${sig}`, `${name}=nonsense`]) {
+      const res = await get("/markets", bad);
+      expect(res.status, bad).toBe(307);
+    }
+  });
+
+  it("serves the sign-in page with the security headers", async () => {
+    const res = await get("/login");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('name="password"');
+    const h = res.headers;
+    expect(h.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(h.get("content-security-policy")).toContain("default-src 'self'");
+    expect(h.get("x-frame-options")).toBe("DENY");
+    expect(h.get("x-content-type-options")).toBe("nosniff");
+    expect(h.get("referrer-policy")).toBe("same-origin");
+    expect(h.get("x-robots-tag")).toContain("noindex");
+    expect(h.get("strict-transport-security")).toContain("max-age=");
+    expect(h.get("x-powered-by")).toBeNull();
+  });
+
+  it("refuses a sign-in posted from another site", async () => {
+    const res = await post("/api/session", { password: env("PORTAL_PASSWORD") }, { origin: "https://elsewhere.example" });
+    expect(res.status).toBe(403);
+    expect(sessionCookie(res)).toBeUndefined();
+  });
+
+  it("refuses a wrong password and keeps the page asked for", async () => {
+    const res = await post("/api/session", { password: `${env("PORTAL_PASSWORD")}x`, next: "/scanner" });
+    expect(res.status).toBe(303);
+    expect(location(res)).toBe("/login?error=password&next=%2Fscanner");
+    expect(sessionCookie(res)).toBeUndefined();
+  });
+
+  it("never redirects a sign-in to another site", async () => {
+    for (const next of ["https://elsewhere.example/", "//elsewhere.example", "/\\elsewhere.example"]) {
+      const res = await post("/api/session", { password: env("PORTAL_PASSWORD"), next });
+      expect(res.status, next).toBe(303);
+      expect(location(res), next).toBe("/");
+    }
+  });
+
+  it("renders every page from the development data", async () => {
+    for (const [path, expected] of PAGES) {
+      const res = await get(path, cookie);
+      const body = await res.text();
+      expect(res.status, path).toBe(200);
+      expect(body, path).toContain(expected);
+      expect(body, path).toContain("Development data: made-up stocks");
+      expect(body, path).not.toContain("Database not connected");
+      expect(body, path).not.toContain("No analysed session yet");
+      expect(body, path).not.toContain('id="__next_error__"');
+      bodies.set(path, body);
+    }
+  });
+
+  it("opens a backtest from the list", async () => {
+    const list = bodies.get("/backtests") ?? (await (await get("/backtests", cookie)).text());
+    const id = /href="\/backtests\/(\d+)"/.exec(list)?.[1];
+    expect(id, "the backtests page links to a run").toBeDefined();
+    const res = await get(`/backtests/${id}`, cookie);
+    const body = await res.text();
+    expect(res.status).toBe(200);
+    expect(body).toContain("Portfolio against Nifty 50");
+    expect(body).not.toContain('id="__next_error__"');
+    bodies.set(`/backtests/${id}`, body);
+  });
+
+  it("answers 404 for pages that do not exist", async () => {
+    for (const path of ["/stock/NOSUCHSTOCK", "/backtests/999999", "/backtests/abc", "/no-such-page"]) {
+      const res = await get(path, cookie);
+      expect(res.status, path).toBe(404);
+    }
+  });
+
+  it("sends no secret to the browser, in a page or in a script", async () => {
+    expect(secrets.length).toBeGreaterThanOrEqual(2);
+    const scripts = new Set<string>();
+    for (const body of bodies.values()) {
+      for (const s of secrets) expect(body.includes(s)).toBe(false);
+      for (const m of body.matchAll(/<script[^>]+src="(\/_next\/static\/[^"]+\.js)"/g)) scripts.add(m[1]!);
+    }
+    expect(scripts.size).toBeGreaterThan(0);
+    for (const src of scripts) {
+      const res = await get(src);
+      expect(res.status, src).toBe(200);
+      const js = await res.text();
+      for (const s of secrets) expect(js.includes(s), src).toBe(false);
+      expect(js, src).not.toMatch(/postgres(ql)?:\/\//);
+    }
+  });
+
+  it("rebuilds the pages only for a caller with the revalidation secret", async () => {
+    expect((await post("/api/revalidate", {})).status).toBe(401);
+    expect((await post("/api/revalidate", {}, { authorization: "Bearer wrong-secret-of-the-same-sort-of-length" })).status).toBe(401);
+    const res = await post("/api/revalidate", {}, { authorization: `Bearer ${env("REVALIDATE_SECRET")}` });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ revalidated: true });
+    const page = await get("/markets", cookie);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain(">Markets</h1>");
+  });
+
+  it("signs out by deleting the session cookie", async () => {
+    const res = await post("/api/session", { intent: "logout" }, { cookie });
+    expect(res.status).toBe(303);
+    expect(location(res)).toBe("/login?signedOut=1");
+    const set = sessionCookie(res);
+    expect(set).toBeDefined();
+    expect(set).toMatch(/^fd_session=;|Max-Age=0|Expires=Thu, 01 Jan 1970/i);
+  });
+});

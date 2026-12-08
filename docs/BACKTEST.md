@@ -261,9 +261,50 @@ These observations come from the period being tested, so acting on them (no buys
 fit the rules to the test. Changes will be chosen on the earlier part of the period and judged on the later part,
 with every variant tried recorded here.
 
-### Swing, point-in-time universe
+### Swing, point-in-time universe (8 December 2026)
 
-Pending: GitHub run 47972165895, the archive universe of every stock that traded each session.
+GitHub run 47972165895 (code `b3938a1`), a signal check every session from 29 September 2021 to 7 December 2026
+(1,277 sessions). The universe is every equity share that traded on NSE each session, from NSE's daily archive:
+2,855 stocks, about 2,020 a session, 205 of which stopped trading during the period; 156 renamed stocks were joined
+to their earlier symbols. Its final database write failed in the same way as the first run's (it ran on code from
+before the fix), so the figures come from the summary in the run's log and the trade list was not kept.
+
+A check against the stored data on 50 stocks found the same close on all 31,536 sessions both hold; 5 sessions
+were only in the archive (gaps in the stored history) and 92 only in the stored data.
+
+| Measure | Result |
+|---|---|
+| Closed trades | 19,011 (138 still open at the end) |
+| Win rate | 42.8% (95% interval 42.1–43.5%) |
+| Average win, average loss | +7.57%, −6.16% |
+| Expectancy a trade, after costs | −0.28% (95% interval −0.40% to −0.17%) |
+| Profit factor | 0.92 |
+| Excess over Nifty 50 on the same sessions | −0.31% a trade (−0.42% to −0.20%) |
+| Exits | stop 8,901; time 4,358; second target 3,228; stop at entry after the first target 2,520; stopped trading 4 |
+| Portfolio (fixed fractional, above) | CAGR −16.9%, largest drawdown 68.5% (20 January 2022 to 2 February 2026), Sharpe −0.64, turnover 2,647%, 1,363 trades taken |
+| Portfolio by calendar year | 2021 (from 29 September) +8.2%, 2022 −33.7%, 2023 −5.0%, 2024 −19.1%, 2025 −25.6%, 2026 (to 7 December) −6.2% |
+| Nifty 50 over the period | CAGR 7.7%, largest drawdown 17.2%, Sharpe 0.60 |
+
+What it shows:
+
+- **The swing rules lose money on a universe without survivorship bias**, by more than on the stored universe,
+  over a period that adds the falls of late 2021 and 2022. They are not validated, and no swing call is an edge.
+- **Survivorship was not what flattered the first run.** Only 4 trades were open when their stock stopped
+  trading (average +8.1%, sold at the last close); counting all 4 as total losses moves the expectancy from −0.28%
+  to −0.29%.
+- **The portfolio loses far more than the average trade**, largely because of when the trades come. The rules give many
+  signals in strong rallies, where they win (April 2023 to early January 2024: +1.1% to +2.2% a trade, 1,200 to
+  1,600 trades a quarter), and fewer in falls, where they lose most (April to June 2022: −3.9% on 400 trades; late
+  January to early May 2025: −3.2% on 310). A portfolio limited to 10 positions is fully invested in both.
+  Weighted by quarter instead of by trade, the expectancy is −0.86%; 6 of the 21 quarterly folds were positive.
+- **The first run's pattern by market regime did not hold.** Here buys in a bullish market and in a sideways one
+  lose alike (−0.28% and −0.29%), where the first run showed +0.13% against −0.71%. This is why patterns seen in a
+  test period are not used to change the rules.
+- **Stocks with no size label lose most again**: 48% of the trades, −0.66% each (mid +0.23%, micro +0.14%, small
+  +0.05%, large −0.25%, all within their intervals of zero). These are stocks outside NSE's index lists today,
+  including every stock that has since stopped trading.
+- **Confidence still does not separate winners from losers**: the first target came before the stop in 40–44% of
+  trades in every confidence band.
 
 ## Forward (paper) performance
 

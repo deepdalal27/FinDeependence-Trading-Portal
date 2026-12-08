@@ -1,0 +1,56 @@
+# Temporary probe (not for main): can a GitHub runner list and download the exchanges' financial-result filings
+# (XBRL) and shareholding patterns? Decides the free source of fundamentals. Prints status, size and first bytes only.
+name: Filings probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ".github/workflows/filings-probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Probe NSE and BSE filings
+        shell: bash
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+          mkdir -p probe && cd probe
+          show() { # url file
+            echo "-- $(wc -c < "$2") bytes; first bytes:"; head -c 1500 "$2"; echo; echo
+          }
+          get() { # name url [extra curl args...]
+            local name="$1" url="$2"; shift 2
+            echo "=================================================================="
+            echo "== $name: $url"
+            curl -sS -L --compressed --max-time 40 -A "$UA" -o "$name" -w "HTTP %{http_code} type %{content_type} in %{time_total}s\n" "$@" "$url" || echo "curl exit $?"
+            [ -s "$name" ] && show "$name" "$name"
+            return 0
+          }
+          # ---- NSE: home page for cookies, then the JSON APIs behind the corporate-filings pages
+          get nse_home "https://www.nseindia.com/" -c jar -b jar -H "Accept: text/html"
+          get nse_fin_page "https://www.nseindia.com/companies-listing/corporate-filings-financial-results" -c jar -b jar -H "Accept: text/html"
+          NSEH=(-c jar -b jar -H "Accept: application/json, text/plain, */*" -H "Referer: https://www.nseindia.com/companies-listing/corporate-filings-financial-results")
+          get nse_results_infy "https://www.nseindia.com/api/corporates-financial-results?index=equities&symbol=INFY&period=Quarterly" "${NSEH[@]}"
+          get nse_results_recent "https://www.nseindia.com/api/corporates-financial-results?index=equities&period=Quarterly&from_date=01-11-2026&to_date=15-11-2026" "${NSEH[@]}"
+          get nse_shp_infy "https://www.nseindia.com/api/corporate-share-holdings-master?index=equities&symbol=INFY" "${NSEH[@]}"
+          get nse_integrated "https://www.nseindia.com/api/integrated-filing-results?index=equities&symbol=INFY" "${NSEH[@]}"
+          # an XBRL file named in the NSE answer, if any
+          x=$(grep -o 'https://nsearchives.nseindia.com/corporate/xbrl/[^"]*\.xml' nse_results_infy 2>/dev/null | head -1)
+          [ -n "$x" ] && get nse_xbrl "$x" || echo "== no NSE XBRL link found"
+          # ---- BSE: announcements of results for Infosys (scrip 500209), and the XBRL they point to
+          BSEH=(-H "Accept: application/json, text/plain, */*" -H "Referer: https://www.bseindia.com/" -H "Origin: https://www.bseindia.com")
+          get bse_ann "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=Result&strPrevDate=20261001&strScrip=500209&strSearch=P&strToDate=20261208&strType=C&subcategory=-1" "${BSEH[@]}"
+          get bse_ann_all "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=Result&strPrevDate=20261110&strScrip=&strSearch=P&strToDate=20261112&strType=C&subcategory=-1" "${BSEH[@]}"
+          b=$(grep -o '"XML_NAME":"[^"]*"' bse_ann 2>/dev/null | head -3); echo "== BSE XML_NAME fields: ${b:-none}"
+          bx=$(grep -o 'https://[^"]*\.xml' bse_ann 2>/dev/null | head -1)
+          [ -n "$bx" ] && get bse_xbrl "$bx" "${BSEH[@]}" || echo "== no BSE XML link found"
+          get bse_results_page "https://www.bseindia.com/stock-share-price/infosys-ltd/infy/500209/financials-results/" -H "Accept: text/html"
+          get bse_shp "https://api.bseindia.com/BseIndiaAPI/api/ShareholdingPattern/w?scripcode=500209" "${BSEH[@]}"
+          echo "done"

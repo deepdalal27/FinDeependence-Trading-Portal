@@ -49,7 +49,8 @@
   Older index sessions come from NSE's daily index files (next section).
 - **T+0 rows instead of EQ.** On some dates the source returns only a T+0 settlement row for a stock, with its
   close outside its own high–low range (RELIANCE 2026-04-23, IDEA 2025-12-23). The OHLC check rejects it, so the
-  EQ bar for that day is missing and logged. A repair source is needed before backtests (open item).
+  EQ bar for that day is missing and logged. NSE's daily bhavcopy archive has the EQ row (below): backtests on the
+  archive universe use it; repairing the stored bars from it is an open item.
 - **"Symbol not found" before a symbol's first session.** The server gives this answer for any range before a
   stock's first session under its current name, even when it holds later history (ADANIENSOL, renamed in 2023;
   AGARWALEYE, listed in February 2025). The newest-first walk therefore stops there and keeps what it has read,
@@ -60,8 +61,8 @@
   the history server), the symbol is logged as `SYMBOL_NOT_IN_HISTORY_SOURCE` (info) and retried next run, not
   counted as a failure. A stock suspended for the whole newest three months looks the same.
 - **Renames split a history.** Sessions before a rename stay under the old symbol (ADANITRANS before ADANIENSOL),
-  which the live feed no longer lists. Joining them needs NSE's symbol-change list (open item); until then a
-  renamed stock's history starts at its rename.
+  which the live feed no longer lists, so a stored renamed stock's history starts at its rename. The archive
+  universe joins them with NSE's list of symbol changes (below); the stored bars are not joined yet (open item).
 
 ## Older index history: NSE's daily index files
 
@@ -89,6 +90,47 @@ valuation). The names are the ones the bhavcopy MCP uses ("Nifty 50", "NIFTY Mid
 
 About 1,000 files for the first load (≈ 20 minutes), ≈ 50,000 rows (≈ 10 MB). Rows carry source
 `NSE_PUBLIC_FILES`, tool `ind_close_all`.
+
+## NSE bhavcopy archive: point-in-time universe
+
+Backtests need the stocks that traded on each past session, not only today's listed stocks (survivorship bias). NSE
+publishes one zipped file per session with every security traded on its capital-market segment that day, stocks
+since delisted or merged away included. Checked from GitHub's runners on 2026-12-08:
+
+| Sessions | File |
+|---|---|
+| to 5 July 2024 | `https://nsearchives.nseindia.com/content/historical/EQUITIES/YYYY/MON/cmDDMONYYYYbhav.csv.zip`: SYMBOL, SERIES, OPEN, HIGH, LOW, CLOSE, LAST, PREVCLOSE, TOTTRDQTY, TOTTRDVAL (₹), TIMESTAMP (08-DEC-2021), TOTALTRADES, ISIN |
+| from 8 July 2024 | `https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_YYYYMMDD_F_0000.csv.zip` (UDiFF): TradDt (2024-07-08), ISIN, TckrSymb, SctySrs, OpnPric, HghPric, LwPric, ClsPric, LastPric, PrvsClsgPric, TtlTradgVol, TtlTrfVal (₹), TtlNbOfTxsExctd, among others |
+
+Each format answers 404 for the other's sessions, and both for a day without a session. Prices are unadjusted;
+`PREVCLOSE` is not adjusted for a split or bonus either (IMFA's 1:1 bonus on 7 Jan 2022, IPCALAB's split on 10 Jan
+2022), so adjustment factors still come from the corporate actions. A face-value split changes a stock's ISIN.
+
+Read by `packages/data/src/nse/bhavcopy-archive.ts`:
+
+- kept: equity shares (ISIN `INE`/`IN9` + issuer + security type `01`) in the EQ, BE and BZ series, the series the
+  pipeline stores; not kept: SME (SM, ST), ETFs and fund units (`INF` ISINs), bonds, government securities, gold
+  bonds, REITs and InvITs. A file holds about 1,800 such rows in 2022 and 2,650 in 2026;
+- columns are read by name; a row dated otherwise than its file, with an unreadable number, or whose prices do not
+  form a bar is skipped and logged; an equity without a trade that session (volume 0) is left out; an error page or
+  an unknown header stops the run;
+- each archive's size and CRC-32 are checked when it is unzipped (`packages/data/src/zip.ts`), so a truncated or
+  damaged download fails instead of giving a short day.
+
+**Symbol changes.** `https://nsearchives.nseindia.com/content/equities/symbolchange.csv` (company, old symbol, new
+symbol, effective date; about 1,090 rows, 327 since 2021) links a renamed stock's rows to its current symbol: a row
+under an old symbol dated before the change belongs to the new symbol, through every later change (LTI → LTIM in
+December 2022 → LTM in February 2026). A symbol given up and later used by another company keeps its later rows.
+
+Other files there, not used yet: `sec_bhavdata_full_DDMMYYYY.csv` under `/products/content/` (each stock's
+**delivery quantity and percentage**, from at least December 2021, which the MCP gives as 0), and the daily
+`PRddmmyy.zip` bundle under `/archives/equities/bhavcopy/pr/` (corporate actions due, and from July 2024 a
+market-capitalisation file, `MCAPddmmyyyy.csv`). NSE's `delisted.csv` stops in 2020 and is of no use here.
+
+The backtest's archive universe ([BACKTEST.md](BACKTEST.md#universe-point-in-time)) keeps the files in a cache
+directory between runs (the backtest workflow keeps it in GitHub's Actions cache), so each is downloaded once, one
+request every 0.3 seconds. Nothing from these files is stored in the database: only the corporate actions fetched
+for stocks no longer listed, and the backtest's summary.
 
 ## Corporate-action adjustment
 

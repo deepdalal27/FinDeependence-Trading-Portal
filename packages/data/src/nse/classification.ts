@@ -18,6 +18,9 @@
  * an earlier date can use the classification that was current then (see the instrument_classifications table).
  */
 import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import type { DataQualityIssue, IsoDate, MarketCapCategory, Provenance } from "@fd/core";
 import { istDate } from "@fd/core";
@@ -457,6 +460,50 @@ export function createPublicFileFetcher(opts: { timeoutMs?: number; retries?: nu
           const text = await fetchWithCurl(url, timeoutMs);
           if (err instanceof HttpStatusError) curlOnly = true;
           return text;
+        }
+      },
+      { retries: opts.retries ?? 3, baseDelayMs: 1000, maxDelayMs: 8000, isRetryable: (e) => !(e instanceof HttpStatusError && e.status === 404) },
+    );
+}
+
+/** Downloads a file's bytes (zipped archives). */
+export type FetchBytes = (url: string) => Promise<Uint8Array>;
+
+async function fetchBytesWithNode(url: string, timeoutMs: number): Promise<Uint8Array> {
+  const res = await fetch(url, { headers: { "User-Agent": BROWSER_UA, Accept: "application/zip,application/octet-stream,*/*" }, signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new HttpStatusError(url, res.status);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Same request through curl, into a temporary file (the status comes from curl's report). */
+async function fetchBytesWithCurl(url: string, timeoutMs: number): Promise<Uint8Array> {
+  const dir = await mkdtemp(join(tmpdir(), "fd-fetch-"));
+  const file = join(dir, "body");
+  try {
+    const { stdout } = await execFileAsync("curl", ["-sS", "-L", "--max-time", String(Math.ceil(timeoutMs / 1000)), "-A", BROWSER_UA, "-o", file, "-w", "%{http_code}", url]);
+    const status = Number(stdout.trim());
+    if (!(status >= 200 && status < 300)) throw new HttpStatusError(url, status || 0);
+    return new Uint8Array(await readFile(file));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** As createPublicFileFetcher, for binary files. */
+export function createPublicBinaryFetcher(opts: { timeoutMs?: number; retries?: number } = {}): FetchBytes {
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  let curlOnly = false;
+  return (url) =>
+    withRetry(
+      async () => {
+        if (curlOnly) return fetchBytesWithCurl(url, timeoutMs);
+        try {
+          return await fetchBytesWithNode(url, timeoutMs);
+        } catch (err) {
+          if (err instanceof HttpStatusError && err.status !== 403 && err.status !== 401) throw err;
+          const bytes = await fetchBytesWithCurl(url, timeoutMs);
+          if (err instanceof HttpStatusError) curlOnly = true;
+          return bytes;
         }
       },
       { retries: opts.retries ?? 3, baseDelayMs: 1000, maxDelayMs: 8000, isRetryable: (e) => !(e instanceof HttpStatusError && e.status === 404) },

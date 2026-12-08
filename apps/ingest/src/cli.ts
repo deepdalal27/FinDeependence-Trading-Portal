@@ -12,7 +12,9 @@
  *   pnpm ingest daily [--full]                    # scheduled update and resumable backfill (see below); --full: analytics for every session
  *   pnpm ingest quality                           # recent runs and data-quality issues found so far
  *   pnpm ingest backtest --horizon SWING [--from D] [--to D] [--every N] [--symbols A,B] [--out trades.json]
- *                                                 # signal rules over stored history (Phase 6)
+ *                        [--universe archive|stored] [--archive-cache DIR]
+ *                                                 # signal rules over history (Phase 6): archive = every stock that
+ *                                                 # traded each session (point in time); stored = the database's stocks
  *   pnpm ingest forward [--out outcomes.json]     # paper record: what every new buy signal went on to do (Phase 6)
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
@@ -58,6 +60,8 @@ const { positionals, values } = parseArgs({
     every: { type: "string" },
     out: { type: "string" },
     "archive-years": { type: "string" },
+    universe: { type: "string", default: "stored" },
+    "archive-cache": { type: "string" },
     force: { type: "boolean", default: false },
   },
 });
@@ -189,9 +193,12 @@ async function main() {
         const horizon = (values.horizon ?? "SWING").toUpperCase();
         if (horizon !== "SWING" && horizon !== "POSITIONAL") throw new Error("backtest --horizon is SWING or POSITIONAL (investment needs fundamentals)");
         const isDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+        const universe = (values.universe ?? "stored").toLowerCase();
+        if (universe !== "stored" && universe !== "archive") throw new Error("backtest --universe is archive (every stock that traded each session) or stored");
         const { summary, trades, ...stats } = await runBacktest(deps, {
           horizon, from: isDate(values.from), to: isDate(values.to), every: positiveArg(values.every),
           symbols: values.symbols?.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean), code: process.env.GITHUB_SHA ?? null,
+          universe, archiveCacheDir: values["archive-cache"] ?? null,
         });
         if (values.out) writeFileSync(values.out, JSON.stringify({ summary, trades }));
         console.log(JSON.stringify({ ...stats, summary }, null, 2));

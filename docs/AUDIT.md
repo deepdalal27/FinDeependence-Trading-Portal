@@ -8,7 +8,7 @@ checked by calling the tool, not assumed from its description._
 | Item | Finding |
 |---|---|
 | Repository | `deepdalal27/FinDeependence-Trading-Portal`, created 6 Dec 2026, **no commits, no files**, default branch `main` not yet created. |
-| Visibility | **Public.** Anything committed is world-readable: no keys, tokens, `.env` files or proprietary model weights may ever be committed. Consider making it private before Phase 5 (signal logic). |
+| Visibility | **Public.** Anything committed is world-readable: no keys, tokens, `.env` files or proprietary model weights may ever be committed. Deep chose on 7 Dec 2026 to keep it public with the signal rules in it. |
 | Framework / backend / database / integrations | None. This is a greenfield build; there is no existing functionality to preserve. |
 
 ## 2. MCP capability matrix

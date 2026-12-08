@@ -5,7 +5,7 @@ import type { IsoDate } from "@fd/core";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import { excluded } from "./repo.js";
-import { backtestRuns, signalLog, signals } from "./schema.js";
+import { backtestRuns, signalLog, signalOutcomes, signals } from "./schema.js";
 
 const BATCH = 500;
 
@@ -51,6 +51,8 @@ export interface SignalLogEntry {
   stop: number | null;
   target1: number | null;
   target2: number | null;
+  /** PULLBACK or BREAKOUT for a call with an entry plan. */
+  entryType?: string | null;
   /** The change in words. */
   change: string;
 }
@@ -159,4 +161,155 @@ export async function insertBacktestRun(db: Db, row: BacktestRunRow, runId: stri
 /** Recent backtests, newest first. */
 export async function readBacktestRuns(db: Db, limit = 20) {
   return db.select().from(backtestRuns).orderBy(desc(backtestRuns.createdAt), desc(backtestRuns.id)).limit(limit);
+}
+
+// ---------- forward (paper) performance ----------
+
+/** A new buy from the signal log, with the entry plan of its day's final call. */
+export interface ForwardCandidate {
+  /** The day's final log entry for the stock and horizon (the key of its outcome). */
+  id: number;
+  symbol: string;
+  horizon: string;
+  date: IsoDate;
+  recommendation: string;
+  confidence: number | null;
+  reference: number | null;
+  entryLow: number;
+  entryHigh: number;
+  stop: number;
+  target1: number;
+  target2: number;
+  entryType: string | null;
+}
+
+/**
+ * New buys whose outcome is not known yet or not final, oldest first. A new buy is a session whose final call for
+ * the stock and horizon is BUY or STRONG BUY with an entry plan, where the call before that session was another
+ * (a stock's first call does not count). The job can run more than once a session as data arrives, so a session can
+ * hold several entries: the first one's `previous` is the call before the session, the last one is the session's.
+ */
+export async function readForwardCandidates(db: Db, horizons: readonly string[]): Promise<ForwardCandidate[]> {
+  if (!horizons.length) return [];
+  const res = (await db.execute(sql`
+    with day as (
+      select l.*,
+        row_number() over (partition by l.symbol, l.horizon, l.date order by l.id desc) as from_last,
+        first_value(l.previous) over (partition by l.symbol, l.horizon, l.date order by l.id) as before_day
+      from ${signalLog} l
+      where l.horizon in (${sql.join(horizons.map((h) => sql`${h}`), sql`, `)})
+    )
+    select d.id, d.symbol, d.horizon, d.date::text as date, d.recommendation, d.confidence, d.reference, d.entry_low as "entryLow",
+      d.entry_high as "entryHigh", d.stop, d.target1, d.target2, d.entry_type as "entryType"
+    from day d
+    left join ${signalOutcomes} o on o.signal_log_id = d.id
+    where d.from_last = 1 and d.recommendation in ('BUY', 'STRONG_BUY')
+      and d.before_day is not null and d.before_day not in ('BUY', 'STRONG_BUY')
+      and d.entry_low is not null and d.entry_high is not null and d.stop is not null and d.target1 is not null and d.target2 is not null
+      and (o.signal_log_id is null or not o.final)
+    order by d.date, d.id`)) as unknown as { rows: ForwardCandidate[] };
+  return res.rows.map((r) => ({ ...r, id: Number(r.id) }));
+}
+
+export interface SignalOutcomeRow {
+  signalLogId: number;
+  symbol: string;
+  horizon: string;
+  signalDate: IsoDate;
+  recommendation: string;
+  confidence: number | null;
+  entryType: string;
+  status: "PENDING" | "NO_ENTRY" | "SKIPPED" | "OPEN" | "CLOSED";
+  reason: string | null;
+  final: boolean;
+  entryDate: IsoDate | null;
+  entryPrice: number | null;
+  exitDate: IsoDate | null;
+  exitReason: string | null;
+  sessions: number | null;
+  grossReturnPct: number | null;
+  netReturnPct: number | null;
+  rMultiple: number | null;
+  target1BeforeStop: boolean | null;
+  mfePct: number | null;
+  maePct: number | null;
+  benchmarkReturnPct: number | null;
+  liveUntil: IsoDate | null;
+  asOf: IsoDate | null;
+}
+
+/** Final outcomes of some stocks (for the rule that a stock is not bought again while an order or trade in it is live). */
+export async function readFinalOutcomesOf(db: Db, symbols: readonly string[]): Promise<Array<Pick<SignalOutcomeRow, "signalLogId" | "symbol" | "horizon" | "signalDate" | "status" | "liveUntil">>> {
+  const out: Array<Pick<SignalOutcomeRow, "signalLogId" | "symbol" | "horizon" | "signalDate" | "status" | "liveUntil">> = [];
+  for (let i = 0; i < symbols.length; i += 5_000) {
+    out.push(...(await db
+      .select({
+        signalLogId: signalOutcomes.signalLogId, symbol: signalOutcomes.symbol, horizon: signalOutcomes.horizon, signalDate: signalOutcomes.signalDate,
+        status: sql<SignalOutcomeRow["status"]>`${signalOutcomes.status}`, liveUntil: signalOutcomes.liveUntil,
+      })
+      .from(signalOutcomes)
+      .where(and(eq(signalOutcomes.final, true), inArray(signalOutcomes.symbol, symbols.slice(i, i + 5_000))))));
+  }
+  return out;
+}
+
+/**
+ * Replaces every outcome that is not final with the given ones, in one transaction. Outcomes that are not final are
+ * recomputed on every run, so one whose new buy is gone (the session's call changed on a later run) disappears.
+ */
+export async function replaceOpenOutcomes(db: Db, rows: readonly SignalOutcomeRow[], runId: string | null): Promise<{ written: number; removed: number }> {
+  return db.transaction(async (tx) => {
+    const gone = await tx.delete(signalOutcomes).where(eq(signalOutcomes.final, false)).returning({ id: signalOutcomes.signalLogId });
+    for (let i = 0; i < rows.length; i += BATCH) {
+      await tx
+        .insert(signalOutcomes)
+        .values(rows.slice(i, i + BATCH).map((r) => ({ ...r, runId })))
+        .onConflictDoUpdate({
+          target: signalOutcomes.signalLogId,
+          set: {
+            ...excluded(signalOutcomes, [
+              "status", "reason", "final", "entryDate", "entryPrice", "exitDate", "exitReason", "sessions", "grossReturnPct", "netReturnPct", "rMultiple",
+              "target1BeforeStop", "mfePct", "maePct", "benchmarkReturnPct", "liveUntil", "asOf", "entryType", "runId",
+            ]),
+            updatedAt: sql`now()`,
+          },
+        });
+    }
+    const kept = new Set(rows.map((r) => r.signalLogId));
+    return { written: rows.length, removed: gone.filter((g) => !kept.has(g.id)).length };
+  });
+}
+
+/** The columns of the outcomes that summaries use (a lean read). */
+export type OutcomeStatsRow = Pick<
+  SignalOutcomeRow,
+  "horizon" | "signalDate" | "status" | "confidence" | "netReturnPct" | "rMultiple" | "sessions" | "benchmarkReturnPct" | "target1BeforeStop" | "asOf"
+>;
+
+export async function readOutcomeStats(db: Db): Promise<OutcomeStatsRow[]> {
+  return db
+    .select({
+      horizon: signalOutcomes.horizon, signalDate: signalOutcomes.signalDate, status: sql<SignalOutcomeRow["status"]>`${signalOutcomes.status}`,
+      confidence: signalOutcomes.confidence, netReturnPct: signalOutcomes.netReturnPct, rMultiple: signalOutcomes.rMultiple, sessions: signalOutcomes.sessions,
+      benchmarkReturnPct: signalOutcomes.benchmarkReturnPct, target1BeforeStop: signalOutcomes.target1BeforeStop, asOf: signalOutcomes.asOf,
+    })
+    .from(signalOutcomes)
+    .orderBy(asc(signalOutcomes.signalDate), asc(signalOutcomes.signalLogId));
+}
+
+/** Every stored outcome, optionally of one horizon, oldest first. */
+export async function readSignalOutcomes(db: Db, horizon?: string): Promise<SignalOutcomeRow[]> {
+  return db
+    .select({
+      signalLogId: signalOutcomes.signalLogId, symbol: signalOutcomes.symbol, horizon: signalOutcomes.horizon, signalDate: signalOutcomes.signalDate,
+      recommendation: signalOutcomes.recommendation, confidence: signalOutcomes.confidence, entryType: signalOutcomes.entryType,
+      status: sql<SignalOutcomeRow["status"]>`${signalOutcomes.status}`, reason: signalOutcomes.reason, final: signalOutcomes.final,
+      entryDate: signalOutcomes.entryDate, entryPrice: signalOutcomes.entryPrice, exitDate: signalOutcomes.exitDate, exitReason: signalOutcomes.exitReason,
+      sessions: signalOutcomes.sessions, grossReturnPct: signalOutcomes.grossReturnPct, netReturnPct: signalOutcomes.netReturnPct, rMultiple: signalOutcomes.rMultiple,
+      target1BeforeStop: signalOutcomes.target1BeforeStop, mfePct: signalOutcomes.mfePct, maePct: signalOutcomes.maePct,
+      benchmarkReturnPct: signalOutcomes.benchmarkReturnPct, liveUntil: signalOutcomes.liveUntil, asOf: signalOutcomes.asOf,
+    })
+    .from(signalOutcomes)
+    .where(horizon ? eq(signalOutcomes.horizon, horizon) : undefined)
+    .orderBy(asc(signalOutcomes.signalDate), asc(signalOutcomes.signalLogId));
 }

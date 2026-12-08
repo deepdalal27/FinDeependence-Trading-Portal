@@ -58,9 +58,11 @@ before a split or bonus, but no ratio or return, which is what the rules use.
 ## Events
 
 A **new buy** is a stock whose call for the horizon *becomes* BUY or STRONG BUY with an entry plan (breakout or
-pullback). The first session of the range only sets the starting calls. A stock already held, or with an order
-still waiting, is not bought again: such new buys are counted as `skippedLive`. HOLD, REDUCE, SELL and AVOID calls
-are not traded; they show up only as the absence of new buys.
+pullback). The first session of the range only sets the starting calls. A stock still held, or with an order still
+waiting, at the close of the signal's session is not bought again: such new buys are counted as `skippedLive`. An
+order ends on the session that cancels it or the last of its window, and a trade on its exit session, so a new buy
+on that session's close is taken. HOLD, REDUCE, SELL and AVOID calls are not traded; they show up only as the
+absence of new buys.
 
 ## Fill rules
 
@@ -169,6 +171,35 @@ Each run lists them with its results:
 8. **Hindsight in the design.** The rules were written before any backtest, but by people who had seen these
    markets. The period is not a clean holdout; forward performance from the signal log is.
 
+## Forward (paper) performance
+
+The backtest replays the past; the **forward record** scores the calls the daily job actually made, on sessions
+that came after them. Nothing in it was known when a call was made, so it is the only clean out-of-sample test,
+and the evidence that a calibrated probability will need. It started with the signal log (7 December 2026).
+
+- **Which calls.** Every new buy in the signal log, for the swing and positional horizons: a session whose final
+  call for the stock became BUY or STRONG BUY with an entry plan, where the call before that session was another.
+  A stock's first call does not count. The job can run more than once a session as data arrives; only the
+  session's final call counts, with its plan.
+- **How.** Each new buy is played forward with the backtest's fill rules, costs and windows (the same
+  `simulateTrade`). Prices are adjusted with today's corporate actions, and a split or bonus after the signal
+  scales the plan's levels to match. As in the backtest, a stock is not bought again while an order or trade from
+  an earlier new buy in the same horizon is live (`SKIPPED`).
+- **Status.** `PENDING` (the order could still fill), `NO_ENTRY` (with the reason), `OPEN` (marked at the last
+  close), `CLOSED`, or `SKIPPED`. A stock that has not traded for twice its order's window is taken as not filled
+  (`NO_DATA`). Outcomes that are not final are recomputed on every run; final ones never change.
+- **Reported** per horizon: counts by status; the closed trades' statistics as in the backtest (win rate with its
+  Wilson interval, expectancy with its 95% interval, profit factor); their excess return over Nifty 50 across the
+  same sessions; and the calibration table of target-before-stop by confidence, with no rate until a bucket holds
+  30 resolved trades.
+
+Run it with `pnpm ingest forward [--out outcomes.json]`; the daily job runs it after analytics (and skips it when
+analytics was skipped: same code, unchanged data). The outcomes are in table `signal_outcomes`, one row per new
+buy, keyed by the session's final log entry.
+
+The record is short for months: a few weeks of swing trades say little, and positional trades take up to 12 weeks
+to close. Say so with any number from it.
+
 ## Where the code is
 
 | Part | File |
@@ -180,4 +211,5 @@ Each run lists them with its results:
 | Portfolio | `packages/quant/src/backtest/portfolio.ts` |
 | Backtest job and summary | `apps/ingest/src/backtest.ts` |
 | Stored runs | table `backtest_runs` (`packages/db/src/schema.ts`) |
+| Forward (paper) record | `apps/ingest/src/forward.ts`; table `signal_outcomes` |
 | Workflow | `.github/workflows/backtest.yml` |

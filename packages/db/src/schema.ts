@@ -379,11 +379,57 @@ export const signalLog = pgTable(
     stop: doublePrecision("stop"),
     target1: doublePrecision("target1"),
     target2: doublePrecision("target2"),
+    /** PULLBACK or BREAKOUT for a call with an entry plan (logged from 8 Dec 2026; earlier rows have none). */
+    entryType: text("entry_type"),
     change: text("change").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
     runId: uuid("run_id"),
   },
   (t) => [index("signal_log_symbol_idx").on(t.symbol, t.horizon, t.date), index("signal_log_date_idx").on(t.date)],
+);
+
+/**
+ * Forward (paper) performance: what each new buy in the signal log went on to do, played with the backtest's fill
+ * rules over the sessions after it (Phase 6). Recomputed on every run until final; the out-of-sample record of the
+ * model.
+ */
+export const signalOutcomes = pgTable(
+  "signal_outcomes",
+  {
+    /** The session's final log entry for the stock and horizon (the job can log more than one a session). */
+    signalLogId: integer("signal_log_id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    horizon: text("horizon").notNull(),
+    signalDate: date("signal_date", { mode: "string" }).notNull(),
+    recommendation: text("recommendation").notNull(),
+    confidence: doublePrecision("confidence"),
+    entryType: text("entry_type").notNull(),
+    /** PENDING (order still open), NO_ENTRY, SKIPPED (a trade in the stock was still live), OPEN or CLOSED. */
+    status: text("status").notNull(),
+    /** Why there was no entry, or why it was skipped. */
+    reason: text("reason"),
+    /** No later session can change it. */
+    final: boolean("final").notNull(),
+    entryDate: date("entry_date", { mode: "string" }),
+    entryPrice: doublePrecision("entry_price"),
+    exitDate: date("exit_date", { mode: "string" }),
+    exitReason: text("exit_reason"),
+    sessions: integer("sessions"),
+    grossReturnPct: doublePrecision("gross_return_pct"),
+    netReturnPct: doublePrecision("net_return_pct"),
+    rMultiple: doublePrecision("r_multiple"),
+    target1BeforeStop: boolean("target1_before_stop"),
+    mfePct: doublePrecision("mfe_pct"),
+    maePct: doublePrecision("mae_pct"),
+    benchmarkReturnPct: doublePrecision("benchmark_return_pct"),
+    /** The last session of the order or trade (null while it is live): a new buy in the stock before then is skipped. */
+    liveUntil: date("live_until", { mode: "string" }),
+    /** The latest session this outcome has seen. */
+    asOf: date("as_of", { mode: "string" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    runId: uuid("run_id"),
+  },
+  (t) => [index("signal_outcomes_horizon_idx").on(t.horizon, t.status), index("signal_outcomes_symbol_idx").on(t.symbol, t.horizon, t.signalDate)],
 );
 
 /**

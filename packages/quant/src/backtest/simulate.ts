@@ -17,7 +17,7 @@
  *   entry price (from the next session) and aims for the second target.
  * - Time stop: if the first target has not been reached after `timeStopSessions` sessions, exit at that close; the
  *   rest of a position after the first target exits at the close after `maxHoldSessions`.
- * - The data ending first leaves the trade open, marked at the last close.
+ * - The data ending first leaves the trade open, marked at the last close, or the order waiting (no `lastDate`).
  */
 import { DEFAULT_COSTS, orderCosts, withSlippage, type CostSettings } from "./costs.js";
 
@@ -68,7 +68,13 @@ export interface SimFill {
 }
 
 export type SimResult =
-  | { status: "NO_ENTRY"; reason: NoEntryReason }
+  | {
+      status: "NO_ENTRY";
+      reason: NoEntryReason;
+      /** The session that ended the order: the one that cancelled it, or the last of its window. Absent when the data
+       *  ends first, while the order could still fill. */
+      lastDate?: string;
+    }
   | {
       status: "CLOSED" | "OPEN";
       entryDate: string;
@@ -90,6 +96,8 @@ export type SimResult =
       maePct: number;
     };
 
+const noEntry = (reason: NoEntryReason, lastDate: string | undefined): SimResult => (lastDate ? { status: "NO_ENTRY", reason, lastDate } : { status: "NO_ENTRY", reason });
+
 /** Simulates one long trade; `after` holds the sessions after the signal, oldest first. */
 export function simulateTrade(plan: SimPlan, after: readonly SimBar[], rules: SimRules): SimResult {
   const costs = rules.costs;
@@ -102,7 +110,7 @@ export function simulateTrade(plan: SimPlan, after: readonly SimBar[], rules: Si
   if (plan.entryType === "PULLBACK") {
     for (let k = 0; k < Math.min(rules.fillWindow, after.length); k++) {
       const b = after[k]!;
-      if (b.open <= plan.stop) return { status: "NO_ENTRY", reason: "GAP_BELOW_STOP" };
+      if (b.open <= plan.stop) return { status: "NO_ENTRY", reason: "GAP_BELOW_STOP", lastDate: b.date };
       if (b.open <= plan.entryHigh) {
         entryPrice = b.open;
       } else if (b.low < plan.entryHigh) {
@@ -112,23 +120,23 @@ export function simulateTrade(plan: SimPlan, after: readonly SimBar[], rules: Si
       entryIndex = k;
       break;
     }
-    if (entryIndex < 0) return { status: "NO_ENTRY", reason: "NOT_FILLED" };
+    if (entryIndex < 0) return noEntry("NOT_FILLED", after[rules.fillWindow - 1]?.date);
   } else {
     let trigger = -1;
     for (let k = 0; k < Math.min(rules.breakoutWindow, after.length); k++) {
       const b = after[k]!;
-      if (b.close < plan.stop) return { status: "NO_ENTRY", reason: "CLOSED_BELOW_STOP" };
-      if (b.close > plan.entryHigh) return { status: "NO_ENTRY", reason: "CLOSED_ABOVE_ZONE" };
+      if (b.close < plan.stop) return { status: "NO_ENTRY", reason: "CLOSED_BELOW_STOP", lastDate: b.date };
+      if (b.close > plan.entryHigh) return { status: "NO_ENTRY", reason: "CLOSED_ABOVE_ZONE", lastDate: b.date };
       if (b.close > plan.entryLow) {
         trigger = k;
         break;
       }
     }
-    if (trigger < 0) return { status: "NO_ENTRY", reason: "NO_BREAKOUT" };
+    if (trigger < 0) return noEntry("NO_BREAKOUT", after[rules.breakoutWindow - 1]?.date);
     const next = after[trigger + 1];
     if (!next) return { status: "NO_ENTRY", reason: "NO_DATA" };
-    if (next.open > plan.entryHigh) return { status: "NO_ENTRY", reason: "OPENED_ABOVE_ZONE" };
-    if (next.open <= plan.stop) return { status: "NO_ENTRY", reason: "GAP_BELOW_STOP" };
+    if (next.open > plan.entryHigh) return { status: "NO_ENTRY", reason: "OPENED_ABOVE_ZONE", lastDate: next.date };
+    if (next.open <= plan.stop) return { status: "NO_ENTRY", reason: "GAP_BELOW_STOP", lastDate: next.date };
     entryIndex = trigger + 1;
     entryPrice = withSlippage("BUY", next.open, costs);
   }

@@ -283,7 +283,7 @@ function logEntry(s: Signal, prev: SignalState | null): SignalLogEntry {
   return {
     symbol: s.symbol, horizon: s.horizon, date: s.date, recommendation: s.recommendation, previous: prev?.recommendation ?? null, composite: s.composite,
     previousComposite: prev?.composite ?? null, confidence: s.confidence, reference: p?.reference ?? null, entryLow: e?.entryLow ?? null, entryHigh: e?.entryHigh ?? null,
-    stop: p?.stop ?? null, target1: p?.target1 ?? null, target2: p?.target2 ?? null, change: describeChange(before, s),
+    stop: p?.stop ?? null, target1: p?.target1 ?? null, target2: p?.target2 ?? null, entryType: e?.entryType ?? null, change: describeChange(before, s),
   };
 }
 

@@ -30,6 +30,8 @@ import { inRun, type JobDeps, type JobStats } from "./jobs.js";
 const EVERYTHING: [IsoDate, IsoDate] = ["1900-01-01", "2999-12-31"];
 const SYMBOL_CHUNK = 150;
 const BUYS = new Set(["BUY", "STRONG_BUY"]);
+/** The end of an order or trade still live when the data ends. */
+const OPEN_ENDED: IsoDate = "9999-12-31";
 /** By default the backtest starts once the stored stocks have this many sessions of history (a 200-session trend). */
 export const STOCK_WARMUP_SESSIONS = 200;
 
@@ -99,17 +101,30 @@ export interface BacktestSummary {
   biases: string[];
 }
 
+/** The fill rules for a horizon, shared by backtests and the forward record so the two can be compared. */
+export function simRulesFor(horizon: "SWING" | "POSITIONAL", overrides: Partial<SimRules> = {}): SimRules {
+  const h = DEFAULT_SIGNAL_CONFIG.horizons[horizon];
+  return {
+    ...DEFAULT_SIM_RULES,
+    fillWindow: horizon === "SWING" ? 3 : 5,
+    timeStopSessions: h.timeStopSessions,
+    maxHoldSessions: h.timeStopSessions * 2,
+    ...overrides,
+  };
+}
+
+/** Nifty 50's return from the close before `entryDate` to the close of `lastDate`, percent (null when unknown). */
+export function benchmarkReturnPct(calendar: readonly IsoDate[], benchClose: ReadonlyMap<string, number>, entryDate: IsoDate, lastDate: IsoDate): number | null {
+  const startIdx = calendar.indexOf(entryDate) - 1;
+  const a = startIdx >= 0 ? benchClose.get(calendar[startIdx]!) : undefined;
+  const b = benchClose.get(lastDate);
+  return a && b ? (b / a - 1) * 100 : null;
+}
+
 export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise<JobStats & { summary: BacktestSummary | null; trades: BacktestTrade[] }> {
   let summary: BacktestSummary | null = null;
   const trades: BacktestTrade[] = [];
-  const horizonCfg = DEFAULT_SIGNAL_CONFIG.horizons[opts.horizon];
-  const rules: SimRules = {
-    ...DEFAULT_SIM_RULES,
-    fillWindow: opts.horizon === "SWING" ? 3 : 5,
-    timeStopSessions: horizonCfg.timeStopSessions,
-    maxHoldSessions: horizonCfg.timeStopSessions * 2,
-    ...opts.rules,
-  };
+  const rules = simRulesFor(opts.horizon, opts.rules);
   const stats = await inRun(deps, "backtest", { ...opts, rules }, async (runId, stats) => {
     const { db } = deps;
     const bench = await readIndexBars(db, BENCHMARK_INDEX, ...EVERYTHING);
@@ -153,7 +168,7 @@ export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise
 
     const position = new Map<string, number>(); // next index into each stock's bars
     const prev = new Map<string, string>(); // each stock's previous call
-    const liveUntil = new Map<string, IsoDate>(); // the last session of each stock's open order or trade
+    const liveUntil = new Map<string, IsoDate>(); // the last session of each stock's order or trade (OPEN_ENDED: still live)
     const benchSeries = bench.map((b) => ({ date: b.date, close: b.close }));
     let benchIdx = 0;
     let scoredTotal = 0;
@@ -189,25 +204,18 @@ export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise
         const p = sig.plan;
         if (!p || p.entryType === "HOLDING") continue;
         stats.newBuys = (stats.newBuys ?? 0) + 1;
-        if ((liveUntil.get(score.symbol) ?? "") >= d) {
+        if ((liveUntil.get(score.symbol) ?? "") > d) {
           skippedLive++;
           continue;
         }
         const bars = barsOf.get(score.symbol)!;
         const after = bars.slice(idxOf.get(score.symbol)! + 1);
         const result = simulateTrade({ entryType: p.entryType, entryLow: p.entryLow, entryHigh: p.entryHigh, stop: p.stop, target1: p.target1, target2: p.target2 }, after, rules);
-        const window = p.entryType === "BREAKOUT" ? rules.breakoutWindow + 1 : rules.fillWindow;
-        liveUntil.set(score.symbol, result.status === "NO_ENTRY" ? (after[Math.min(after.length, window) - 1]?.date ?? d) : result.exits.at(-1)!.date);
-        let benchmarkReturnPct: number | null = null;
-        if (result.status !== "NO_ENTRY") {
-          const startIdx = calendar.indexOf(result.entryDate) - 1;
-          const a = startIdx >= 0 ? benchClose.get(calendar[startIdx]!) : undefined;
-          const b = benchClose.get(result.exits.at(-1)!.date);
-          benchmarkReturnPct = a && b ? (b / a - 1) * 100 : null;
-        }
+        liveUntil.set(score.symbol, result.status === "NO_ENTRY" ? (result.lastDate ?? OPEN_ENDED) : result.status === "OPEN" ? OPEN_ENDED : result.exits.at(-1)!.date);
+        const benchPct = result.status === "NO_ENTRY" ? null : benchmarkReturnPct(calendar, benchClose, result.entryDate, result.exits.at(-1)!.date);
         trades.push({
           symbol: score.symbol, signalDate: d, recommendation: sig.recommendation, composite: sig.composite, confidence: sig.confidence,
-          entryType: p.entryType, stop: p.stop, regime: sig.regime, capCategory: score.capCategory, sector: score.sector, result, benchmarkReturnPct,
+          entryType: p.entryType, stop: p.stop, regime: sig.regime, capCategory: score.capCategory, sector: score.sector, result, benchmarkReturnPct: benchPct,
         });
       }
     }

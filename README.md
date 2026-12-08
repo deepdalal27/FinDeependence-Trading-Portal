@@ -17,7 +17,8 @@ end-of-day for history) and is never presented as real-time.
 | 4b | Composite score out of 100 per horizon (swing, positional, investment) from eight rule-based components, with a separate risk score and hard filters that a high score cannot override; stored daily for every recently traded stock → [docs/SCORING.md](docs/SCORING.md) | Done |
 | 5 | Signals per horizon (strong buy to avoid, or insufficient data) with entry zone, stop, two targets, risk/reward, invalidation and an explanation that separates facts, calculations, assumptions and opinion; market, sector, trend and risk caps; position sizing (fixed fractional, ATR) and portfolio limits; an audit log of every change of call → [docs/SIGNALS.md](docs/SIGNALS.md) | Done |
 | 6a | Backtesting of the signal rules over stored history with no look-ahead: conservative fill rules on daily bars, NSE delivery charges and slippage, win rate and expectancy with intervals, calibration of confidence, quarterly folds, a portfolio with fixed-fractional sizing against Nifty 50; runs on GitHub and is stored per run, with its biases → [docs/BACKTEST.md](docs/BACKTEST.md) | Done; the rules remain unvalidated |
-| 6b | Index history back to 2020 from NSE's daily index files, so backtests cover about four years → [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md); next: survivorship correction, forward (paper) performance from the signal log | In progress |
+| 6b | Index history back to 2020 from NSE's daily index files, so backtests cover about four years → [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) | Done |
+| 6c | Forward (paper) record: every new buy signal since 7 Dec 2026 played forward with the backtest's rules and costs, daily, with win rate, expectancy, excess over Nifty 50 and calibration → [docs/BACKTEST.md](docs/BACKTEST.md#forward-paper-performance); next: first backtest results, survivorship correction | In progress |
 | 7–9 | Web app, portfolio and alerts, hardening | Planned |
 
 ## Layout
@@ -27,7 +28,7 @@ packages/core    domain schemas (zod), IST time, freshness, INR formatting
 packages/data    MCP client, NSE bhavcopy + live providers, NSE classification files, StockScans parsers, data-quality checks
 packages/db      Postgres schema (Drizzle), migrations, idempotent repositories, lineage, analytics tables
 packages/quant   indicators, price action, chart patterns, fundamentals, regime and sectors, scoring, signals, risk, backtest: pure functions, no I/O
-apps/ingest      ingestion, analytics and backtest CLI / scheduled jobs
+apps/ingest      ingestion, analytics, backtest and forward-record CLI / scheduled jobs
 ```
 
 ## Develop

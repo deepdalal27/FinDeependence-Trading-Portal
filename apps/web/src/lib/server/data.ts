@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { Db } from "./types";
 import { getDb } from "./db";
 import * as q from "./queries";
+import { countUnreadAlerts } from "./alerts";
 
 /**
  * The queries bound to the app's database, each run at most once per page render (the layout and the page share
@@ -15,6 +16,7 @@ const withDb = <A extends unknown[], R>(fn: (db: Db, ...args: A) => Promise<R>) 
   });
 
 export const loadStatus = withDb(q.getStatus);
+export const loadUnreadAlerts = withDb(countUnreadAlerts);
 export const loadRegime = withDb(q.getRegime);
 export const loadRegimeHistory = withDb(q.getRegimeHistory);
 export const loadBreadth = withDb(q.getBreadth);

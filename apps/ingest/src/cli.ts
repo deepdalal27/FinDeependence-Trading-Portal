@@ -16,6 +16,8 @@
  *                                                 # signal rules over history (Phase 6): archive = every stock that
  *                                                 # traded each session (point in time); stored = the database's stocks
  *   pnpm ingest forward [--out outcomes.json]     # paper record: what every new buy signal went on to do (Phase 6)
+ *   pnpm ingest alerts                            # check holdings, plans, watchlists and the market at the latest session (Phase 8b)
+ *   pnpm ingest notify [--test]                   # send new alerts by Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID); --test: a test message
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
@@ -23,8 +25,8 @@
  * `daily` runs, in order: index history (--years), the delayed live snapshot (which registers the universe and
  * its turnover), classification, stock history for the --top most traded (--years), market breadth (--years),
  * stock history for every other active stock (--rest-years), older index history from NSE's daily files, then
- * analytics and the forward (paper) record. Source steps stop starting once the time budget is reached; analytics
- * and the forward record make no source calls and always run. A step that fails does not stop the steps after it;
+ * analytics, the forward (paper) record, alerts and their Telegram message. Source steps stop starting once the time
+ * budget is reached; the steps from analytics on make no source calls and always run. A step that fails does not stop the steps after it;
  * the command exits with an error at the end.
  */
 import { dirname, resolve } from "node:path";
@@ -35,6 +37,7 @@ import { createNseCallers, NseHistoricalProvider, NseLiveProvider } from "@fd/da
 import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, readSignalOutcomes, schema, summarizeIssues } from "@fd/db";
 import { desc } from "drizzle-orm";
 import { writeFileSync } from "node:fs";
+import { runAlerts, runNotify, sendTelegram, TEST_MESSAGE, telegramFromEnv } from "./alerts.js";
 import { runAnalytics, summarizeSignals } from "./analytics.js";
 import { runBacktest } from "./backtest.js";
 import { runForward } from "./forward.js";
@@ -63,6 +66,7 @@ const { positionals, values } = parseArgs({
     universe: { type: "string", default: "stored" },
     "archive-cache": { type: "string" },
     force: { type: "boolean", default: false },
+    test: { type: "boolean", default: false },
   },
 });
 
@@ -78,6 +82,14 @@ const positiveArg = (v: string | undefined): number | undefined => {
 
 async function main() {
   const cmd = positionals[0] ?? "status";
+  if (cmd === "notify" && values.test) {
+    // needs no database: proves the bot's secrets work
+    const telegram = telegramFromEnv();
+    if (!telegram) throw new Error("Telegram is not set up: add the repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID");
+    await sendTelegram(telegram, TEST_MESSAGE);
+    log("notify: test message sent");
+    return;
+  }
   const years = yearsArg(values.years, 5);
   const restYears = Math.min(years, yearsArg(values["rest-years"], 2));
   const top = positiveArg(values.top);
@@ -161,6 +173,9 @@ async function main() {
             const { summaries, ...stats } = await runForward({ ...deps, budget: undefined });
             return { ...stats, summaries: summaries.map(briefForward) };
           }, false],
+          // Always: the user's levels and lists can change between loads. Counts only in the (public) log.
+          ["alerts", () => runAlerts({ ...deps, budget: undefined }), false],
+          ["telegram", () => runNotify({ ...deps, budget: undefined }, { telegram: telegramFromEnv(), webUrl: process.env.WEB_URL ?? null }), false],
         ];
         const failed: string[] = [];
         for (const [name, run, usesSources] of steps) {
@@ -205,6 +220,12 @@ async function main() {
         console.log(JSON.stringify({ ...stats, summary }, null, 2));
         break;
       }
+      case "alerts":
+        console.log(JSON.stringify(await runAlerts(deps), null, 2));
+        break;
+      case "notify":
+        console.log(JSON.stringify(await runNotify(deps, { telegram: telegramFromEnv(), webUrl: process.env.WEB_URL ?? null }), null, 2));
+        break;
       case "forward": {
         const { summaries, ...stats } = await runForward(deps);
         if (values.out) writeFileSync(values.out, JSON.stringify({ summaries, outcomes: await readSignalOutcomes(handle.db) }));

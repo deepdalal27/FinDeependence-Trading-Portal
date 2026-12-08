@@ -4,7 +4,7 @@
 no market figure of its own: every score, call, plan and backtest figure is read from the tables written by
 `apps/ingest` (analytics, forward record, backtest), and every page says where its numbers come from and how old
 they are. The one thing it writes is the owner's own data (Phase 8): trades, stops and targets for holdings,
-watchlists and risk limits. The portfolio's figures are computed from those with the pure functions in
+watchlists, risk limits, which alerts to get, and which alerts have been read. The portfolio's figures are computed from those with the pure functions in
 `packages/quant` (`portfolio/ledger.ts`, `risk`), the same ones the signals use. It places no orders.
 
 ## Pages
@@ -20,7 +20,8 @@ watchlists and risk limits. The portfolio's figures are computed from those with
 | Methodology (`/methodology`) | Data sources and delays, how scores, calls and plans are made (weights and thresholds read from the code's defaults), how backtests work, and the portal's limits |
 | Portfolio (`/portfolio`) | Holdings built from the trades entered on the page, valued at the latest close: average cost (buy charges included), unrealised and realised profit, each holding's stop and target (the owner's, or the swing signal's stop for reference) with warnings when a close is below the stop or at the target; the account's value against Nifty 50; closed positions; risk against the limits in Settings (open risk to the stops, drawdown, correlation, concentration, daily loss); allocation by sector and size; the trade ledger |
 | Watchlists (`/watchlists`) | Named lists of stocks with the latest close, the day's and 21 sessions' change, the swing and positional calls, and optional price levels above and below that are marked once a close reaches them |
-| Settings (`/settings`) | Trading capital (the portfolio's cash starts from it) and the limits the portfolio is checked against: largest position and sector, total risk to the stops, daily loss, drawdown and the correlation counted as high |
+| Alerts (`/alerts`) | What changed at the close for the stocks held and watched and for the market, from the checks after each daily load (see "Alerts"): the last 90 days by session, the most important first, with the unread ones marked and a button to mark them read; when the checks and the Telegram message last ran; what is checked and what is not |
+| Settings (`/settings`) | Trading capital (the portfolio's cash starts from it) and the limits the portfolio is checked against: largest position and sector, total risk to the stops, daily loss, drawdown and the correlation counted as high; which alerts to get, the volume multiple counted as unusual, and the Telegram switch |
 | More (`/more`) | Links to the pages above that the phone menu has no room for, and sign-out |
 
 Confidence is shown as agreement of evidence, never as a probability, and both horizons carry their backtest
@@ -63,8 +64,70 @@ insufficient data rather than a guess.
   numbers, limits within sensible ranges) and every message says what to change. A sale of more shares than were
   held at that date is kept but reported on the page, and only the shares held count. Removing a trade, a list or a
   stock needs a second tap.
-- Alert levels and stop or target warnings are checked against the latest close each time a page is opened. Phase
-  8b adds checks after each daily load; nothing watches prices during the session.
+- Alert levels and stop or target warnings are checked against the latest close each time a page is opened, and
+  after each daily load by the alert checks below; nothing watches prices during the session.
+
+## Alerts (Phase 8b)
+
+The daily load (`pnpm ingest daily`) ends with two steps after the forward record, and both also run on their own:
+`pnpm ingest alerts` checks the latest analysed session, and `pnpm ingest notify` sends what is new by Telegram.
+They run after every load (weekdays after 20:47 IST, with the backup runs) on closing prices; nothing watches
+prices during the session, and the pages never claim otherwise. The rules are pure functions
+(`packages/quant/src/alerts`):
+
+| Alert | When | Importance |
+|---|---|---|
+| Stop, target | A holding closes at or below the stop, or at or above the target, set on the Portfolio page | Stop: act on it; target: worth a look |
+| Level above, below | A watched stock closes at or beyond a level set on a list | Worth a look |
+| Change of call | The call on a stock held or watched changes on any horizon | Act on it for a holding cut to Reduce, Sell or Avoid; else worth a look |
+| Market regime | The regime label changes between the last two sessions | Act on it when it turns bearish; else worth a look |
+| Breakout, breakdown | A close beyond the 52-week high or low, or beyond the 20-session high or low on at least 1.5 times the average volume | Act on it for a holding's breakdown; else worth a look |
+| Unusual volume | Volume at least the multiple set in Settings (2 by default) times the 20-session average | Worth a look for a holding; else for information |
+
+How noise is kept down:
+
+- A level alerts when a close first reaches it and stays quiet while closes stay there; it alerts again only after
+  a close moves back or the level is changed (each rule's state is kept in `alert_state`).
+- Each alert is keyed by its rule and session (unique), so a second run on the same session, such as the backup
+  run, adds nothing.
+- A stock with no bar on the session (it did not trade, or its data is late) is not checked, so no alert comes
+  from an old price.
+- A 20-session break needs volume; a stock that broke out is not also reported for volume. A change of call
+  compares the call before the session with the one after it, so a call that flips and flips back says nothing;
+  first calls and changes to or from insufficient data are left out.
+- Levels, stops and targets are compared in today's share terms, with the split and bonus factors the pages use.
+
+Storage: migration `0007_alerts` adds `alert_events` (one row per alert: session, kind, stock, source, importance,
+title, message, details as JSON, when it was read and when it went by Telegram) and `alert_state`. The site's
+role `fd_web` may read both and change only `read_at`: the alerts themselves are written by the daily load.
+
+In the app: the Alerts page is rendered on every visit; the menu (desktop), the More tab (phone) and the status bar
+show the unread count. Pages that are kept for an hour show the count as of their build: they are rebuilt after
+each load (with the refresh secrets set) and at once when the alerts are marked read. The switches are saved under
+`user_settings` key `alerts` and apply from the next load.
+
+### Telegram
+
+Optional, and free. Without it the alerts stay in the portal and the step reports "not set up".
+
+1. In Telegram, open @BotFather, send `/newbot` and follow it: it gives the bot's token. Keep it private.
+2. Send your new bot any message, then open `https://api.telegram.org/bot<token>/getUpdates` in a browser and read
+   the number after `"chat":{"id":` (that is the chat id).
+3. Add both as repository secrets (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN` and
+   `TELEGRAM_CHAT_ID`. Optionally add `WEB_URL` (the site's address) so the message links to the Alerts page.
+4. Run the "Telegram test" workflow from the Actions tab: it sends a test message and stores nothing.
+
+Each load sends one plain-text message with up to 20 of the new alerts, the most important first (and how many
+more are on the Alerts page), with the session and a reminder that the data is end of day and the portal gives no
+investment advice. It sends only alerts of the last three days that no message has carried, then marks them sent,
+so a failed send is retried by the next load; it also marks that load failed on GitHub and shows on the Alerts page
+and in Settings. The switch in Settings turns the message off.
+
+This repository is public, and so are its Actions logs: the alert steps log counts only, never a stock, a level
+or a message, and an error never shows the token.
+
+Not covered: company announcements, results and other changes in fundamentals (the pipeline has no feed of them
+yet), and moves during the session.
 
 ## Sign-in and security
 
@@ -102,12 +165,16 @@ pnpm --filter @fd/web dev
 - Unit tests (`pnpm test`): sign-in tokens and redirects, backtest verdicts, the day's risks, backtest formatting,
   and the database queries against an in-memory Postgres (PGlite); for Phase 8, the ledger and portfolio maths
   (splits and bonuses after a trade, average cost and partial sales, sales of shares not held, missing or old
-  prices), validation messages, every write, and the server functions refusing to run without a session.
+  prices), validation messages, every write, and the server functions refusing to run without a session; for
+  Phase 8b, the alert rules (crossings and their state, level changes, stale prices, switches, call flip-flops,
+  regime, breakouts with and without volume), the alerts job and Telegram message against PGlite (a repeat run adds
+  nothing, a message is sent once, the token never appears in an error), and the pages' reads and writes.
 - Smoke test (`apps/web/src/pages.smoke.test.ts`, CI job "web"): seeds a fresh Postgres with the development data,
   builds the app, starts it and checks sign-in protection on every page, sign-in and sign-out, forged and expired
-  cookies, every page rendering with data (the development data includes trades, plans, watchlists and settings),
-  404s, the revalidation hook, that a server function runs only with a session, and that no secret appears in a page
-  or a script.
+  cookies, every page rendering with data (the development data includes trades, plans, watchlists, settings and
+  the alerts they raise), 404s, the revalidation hook, that a server function runs only with a session (adding a
+  trade, marking alerts read, after which no page shows them as new), and that no secret appears in a page or a
+  script.
 
 ## Module setup
 
@@ -119,7 +186,7 @@ drizzle's classes once per module system, though they are the same objects at ru
 
 ## Hosting (Vercel, free Hobby plan)
 
-Not set up yet: it needs the owner's accounts. Vercel's Hobby plan is free for personal, non-commercial use only;
+Live since 8 December 2026 (the address is in the owner's Vercel account). Vercel's Hobby plan is free for personal, non-commercial use only;
 a business use of the portal needs a paid plan or another host. Its monthly allowance (a million function calls,
 four hours of active CPU, 100 GB of transfer) is far above one person's use. The steps:
 
@@ -141,7 +208,6 @@ database, which keeps the database reads fast.
 
 ## Not done yet
 
-- Alerts after each daily load, with an alerts page and settings to switch them (Phase 8b).
 - Position sizes on the trade plans from the risk per trade and the traded value (the signals compute them; the
   pages do not show them yet).
 - Pages the brief lists that are not built: a fundamental research page and the investment horizon (both need

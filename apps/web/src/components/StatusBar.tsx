@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { RegimeNow, Status } from "@/lib/server/queries";
 import { REGIME_LABEL, REGIME_TONE, TONE_TEXT, daysSince, formatDate, formatIstTime, score } from "@/lib/format";
 import { Wordmark } from "./Logo";
@@ -8,8 +9,9 @@ const STALE_DAYS = 4;
 /**
  * What the pages show and how old it is: the session analysed (end of day, never live), the market regime on it,
  * when the analytics ran, and when this page was built (pages are rebuilt at most hourly, and after each data load).
+ * Unread alerts get a link to the Alerts page.
  */
-export function StatusBar({ status, regime, builtAt }: { status: Status | null; regime: RegimeNow | null; builtAt: Date }) {
+export function StatusBar({ status, regime, builtAt, alerts = null }: { status: Status | null; regime: RegimeNow | null; builtAt: Date; alerts?: number | null }) {
   const session = status?.session ?? null;
   const stale = session != null && daysSince(session, builtAt) > STALE_DAYS;
   return (
@@ -42,6 +44,11 @@ export function StatusBar({ status, regime, builtAt }: { status: Status | null; 
         <span className="ml-auto hidden text-ink-3 xl:inline">
           Page built <span className="num text-ink-2">{formatIstTime(builtAt)}</span>
         </span>
+        {alerts ? (
+          <Link href="/alerts" className="ml-auto rounded-full border border-gold/50 bg-gold-soft px-2.5 py-0.5 text-xs text-gold hover:border-gold xl:ml-0">
+            <span className="num">{alerts > 99 ? "99+" : alerts}</span> new alert{alerts === 1 ? "" : "s"}
+          </Link>
+        ) : null}
       </div>
     </header>
   );

@@ -1,12 +1,14 @@
 "use client";
 
-import { useActionState, useEffect, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useId, useState, type ReactNode } from "react";
 import {
   addToWatchlistAction,
   addTradeAction,
   createWatchlistAction,
+  markAllAlertsReadAction,
   renameWatchlistAction,
   resetRiskSettingsAction,
+  saveAlertSettingsAction,
   saveRiskSettingsAction,
   setItemAlertsAction,
   setPlanAction,
@@ -14,7 +16,7 @@ import {
 } from "@/lib/server/actions";
 
 /**
- * The forms of the portfolio, watchlist and settings pages. Each sends a server action and shows its outcome in
+ * The forms of the portfolio, watchlist, alerts and settings pages. Each sends a server action and shows its outcome in
  * words; a failed form keeps what was typed, a successful one clears.
  */
 
@@ -285,4 +287,92 @@ export function RiskSettingsForm({ fields }: { fields: RiskField[] }) {
 
 export function ResetRiskButton() {
   return <ConfirmButton action={resetRiskSettingsAction} hidden={{}} label="Reset to the defaults" confirm="Tap again to reset" />;
+}
+
+// ---------------------------------------------------------------- alerts
+
+/** Shown while alerts are unread; after marking, it stays to say what was done. */
+export function MarkAllReadButton({ unread }: { unread: number }) {
+  const [state, action, pending] = useActionState(markAllAlertsReadAction, null);
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-3">
+      {unread > 0 ? (
+        <button type="submit" disabled={pending} className="rounded border border-line-strong px-3 py-1.5 text-sm text-ink hover:border-gold disabled:opacity-60">
+          {pending ? "Marking…" : "Mark all as read"}
+        </button>
+      ) : null}
+      <Outcome state={state} />
+    </form>
+  );
+}
+
+export interface AlertSwitch {
+  name: string;
+  label: string;
+  hint: ReactNode;
+  on: boolean;
+}
+
+/** A checkbox named by its label alone; the hint describes it. */
+function Switch({ s, checked }: { s: AlertSwitch; checked: boolean }) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-3">
+      <input id={id} type="checkbox" name={s.name} defaultChecked={checked} aria-describedby={`${id}-hint`} className="mt-0.5 h-4.5 w-4.5 shrink-0 cursor-pointer accent-gold" />
+      <div className="min-w-0">
+        <label htmlFor={id} className="block cursor-pointer text-[15px] leading-5 text-ink">
+          {s.label}
+        </label>
+        <p id={`${id}-hint`} className="mt-0.5 text-2xs leading-4 text-ink-3">
+          {s.hint}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The alert switches. `volume` is the unusual-volume switch, shown with its multiple; `telegram` the switch for the
+ * Telegram message, shown last with what happened to the last one.
+ */
+export function AlertSettingsForm({
+  switches,
+  volume,
+  volumeMultiple,
+  volumeRange,
+  telegram,
+}: {
+  switches: AlertSwitch[];
+  volume: AlertSwitch;
+  volumeMultiple: number;
+  volumeRange: { min: number; max: number; fallback: number };
+  telegram: AlertSwitch;
+}) {
+  const [state, action, pending] = useActionState(saveAlertSettingsAction, null);
+  const failed = !!state && !state.ok;
+  const checked = (sw: AlertSwitch) => (failed ? state.values?.[sw.name] === "on" : sw.on);
+  return (
+    <form action={action} className="space-y-4">
+      <fieldset className="grid gap-x-8 gap-y-4 md:grid-cols-2">
+        <legend className="sr-only">Alerts to check after each daily load</legend>
+        {switches.map((sw) => (
+          <Switch key={sw.name} s={sw} checked={checked(sw)} />
+        ))}
+        <div className="space-y-2">
+          <Switch s={volume} checked={checked(volume)} />
+          <Field label="Times the 20-session average" hint={`From ${volumeRange.min} to ${volumeRange.max}. Default ${volumeRange.fallback}.`} className="ml-7.5 max-w-44">
+            <input name="volumeMultiple" required inputMode="decimal" defaultValue={typed(state, "volumeMultiple", fieldNumber(volumeMultiple))} autoComplete="off" className={`${inputClass} num`} />
+          </Field>
+        </div>
+      </fieldset>
+      <fieldset className="border-t border-line pt-4">
+        <legend className="sr-only">Telegram</legend>
+        <Switch s={telegram} checked={checked(telegram)} />
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-3">
+        <Submit pending={pending}>Save alert settings</Submit>
+        <Outcome state={state} />
+      </div>
+    </form>
+  );
 }

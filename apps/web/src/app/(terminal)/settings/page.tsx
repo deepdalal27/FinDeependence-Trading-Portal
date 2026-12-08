@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
-import { DEFAULT_RISK_SETTINGS, type RiskSettings } from "@fd/quant";
-import { ResetRiskButton, RiskSettingsForm, type RiskField } from "@/components/forms";
+import Link from "next/link";
+import { DEFAULT_ALERT_SETTINGS, DEFAULT_RISK_SETTINGS, VOLUME_MULTIPLE_RANGE, type AlertSettings, type RiskSettings } from "@fd/quant";
+import { AlertSettingsForm, ResetRiskButton, RiskSettingsForm, type AlertSwitch, type RiskField } from "@/components/forms";
 import { Panel } from "@/components/Panel";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
+import { formatIstTime } from "@/lib/format";
+import { getAlertRuns, getAlertSettings, type AlertRuns } from "@/lib/server/alerts";
 import { getDb } from "@/lib/server/db";
 import { getRiskSettings, userTablesReady } from "@/lib/server/userdata";
 
@@ -20,18 +23,46 @@ const FIELDS: Array<Omit<RiskField, "value" | "fallback"> & { name: keyof RiskSe
   { name: "highCorrelation", label: "High correlation", unit: "0 to 1", hint: "Pairs of holdings whose daily returns move together this much are reported." },
 ];
 
+type Switch = keyof Omit<AlertSettings, "volumeMultiple">;
+
+const SWITCHES: Array<{ name: Switch; label: string; hint: string }> = [
+  { name: "stopsAndTargets", label: "Stops and targets of your holdings", hint: "A close at or below the stop, or at or above the target, set on the Portfolio page." },
+  { name: "watchLevels", label: "Levels on your watchlists", hint: "A close at or beyond the levels set on a watched stock." },
+  { name: "callChanges", label: "Changes of call", hint: "The call on a stock you hold or watch changes, for example from Buy to Hold." },
+  { name: "regime", label: "Market regime", hint: "The market turns bullish, sideways or bearish." },
+  { name: "breakouts", label: "Breakouts and breakdowns", hint: "A close beyond the 52-week high or low, or the 20-session high or low on 1.5 times the average volume." },
+];
+
+function telegramHint(r: AlertRuns): string {
+  const base = "Each daily load's new alerts, in one message.";
+  switch (r.telegram) {
+    case "not set up":
+      return `${base} Not set up yet: the bot's token and chat id go in the repository's GitHub secrets (docs/WEB.md, Alerts).`;
+    case "failed":
+      return `${base} The last message could not be sent (${formatIstTime(r.telegramAt, true)}); the next load tries again.`;
+    case "sent":
+    case "nothing new":
+    case "off":
+      return r.lastSentAt ? `${base} Last message ${formatIstTime(r.lastSentAt, true)}.` : `${base} No message sent yet.`;
+    default:
+      return `${base} It runs after the next daily load.`;
+  }
+}
+
 export default async function SettingsPage() {
   const db = getDb();
   if (!db) return <NoDatabase />;
   if (!(await userTablesReady(db))) return <UserTablesMissing page="settings" />;
-  const { settings, saved } = await getRiskSettings(db);
+  const [{ settings, saved }, alerts, runs] = await Promise.all([getRiskSettings(db), getAlertSettings(db), getAlertRuns(db)]);
   const fields: RiskField[] = FIELDS.map((f) => ({ ...f, value: settings[f.name], fallback: DEFAULT_RISK_SETTINGS[f.name] }));
+  const on = (name: Switch) => alerts.settings[name];
+  const switches: AlertSwitch[] = SWITCHES.map((sw) => ({ ...sw, on: on(sw.name) }));
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <header>
         <h1 className="text-2xl text-ink">Settings</h1>
-        <p className="text-sm text-ink-3">Your capital and the limits your portfolio is checked against.</p>
+        <p className="text-sm text-ink-3">Your capital, the limits your portfolio is checked against, and your alerts.</p>
       </header>
       <Panel
         title="Risk limits"
@@ -41,6 +72,31 @@ export default async function SettingsPage() {
         <div className="space-y-4 px-4 pb-4">
           <RiskSettingsForm fields={fields} />
           {saved ? <ResetRiskButton /> : null}
+        </div>
+      </Panel>
+      <Panel
+        id="alerts"
+        className="scroll-mt-16"
+        title="Alerts"
+        aside={alerts.saved ? "Saved" : "Using the defaults: all on"}
+        source={
+          <>
+            Checked once after each daily data load (weekdays after 20:47 IST), on closing prices; nothing watches prices during the session.{" "}
+            {runs.checkedAt ? `Last checked ${formatIstTime(runs.checkedAt, true)}.` : "Not checked yet."}{" "}
+            <Link href="/alerts" className="link">
+              See the alerts
+            </Link>
+          </>
+        }
+      >
+        <div className="px-4 pb-4">
+          <AlertSettingsForm
+            switches={switches}
+            volume={{ name: "unusualVolume", label: "Unusual volume", hint: "A session's volume at least this many times the 20-session average.", on: on("unusualVolume") }}
+            volumeMultiple={alerts.settings.volumeMultiple}
+            volumeRange={{ ...VOLUME_MULTIPLE_RANGE, fallback: DEFAULT_ALERT_SETTINGS.volumeMultiple }}
+            telegram={{ name: "telegram", label: "Send them to Telegram too", hint: telegramHint(runs), on: on("telegram") }}
+          />
         </div>
       </Panel>
     </div>

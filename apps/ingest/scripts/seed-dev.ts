@@ -12,6 +12,7 @@ import type { CorporateAction, DailyBar, IndexBar } from "@fd/core";
 import { CONSTITUENT_LISTS, EQUITY_LIST_URL, type ToolCaller } from "@fd/data";
 import { sql } from "drizzle-orm";
 import { openDb, schema, upsertCorporateActions, upsertDailyBars, upsertIndexBars } from "@fd/db";
+import { runAlerts } from "../src/alerts.js";
 import { runAnalytics } from "../src/analytics.js";
 import { runBacktest } from "../src/backtest.js";
 import { runForward } from "../src/forward.js";
@@ -172,13 +173,18 @@ try {
   const b = await runBacktest(deps, { horizon: "SWING", from: ds[N - 140]!, to: last, every: 3, code: "dev-seed", universe: "stored" });
   log(`backtest: ${b.status}, ${b.summary?.overall.trades ?? 0} trades`);
   await seedUserData();
+  // Alerts on the seeded holdings and watchlists, all unread (a second run would add none: they are keyed by session).
+  await h.db.execute(sql`truncate alert_events, alert_state restart identity`);
+  const al = await runAlerts(deps);
+  log(`alerts: ${al.status}, ${al.newAlerts} new on ${al.session}`);
 } finally {
   await h.close();
 }
 
 /**
  * The user's own data (Phase 8): trades at the stored closes, one of them bought before DEVIT03's split, a stop set
- * before the split, two watchlists with alert levels, and saved risk settings. Replaces what an earlier run seeded.
+ * before the split, a stop on DEVHLT02 that the last close is below (an alert), two watchlists with alert levels, and
+ * saved risk settings. Replaces what an earlier run seeded.
  */
 async function seedUserData() {
   const close = (symbol: string, t: number) => bars.find((x) => x.symbol === symbol && x.date === ds[t])!.close;
@@ -196,7 +202,10 @@ async function seedUserData() {
     trade("DEVMET04", "SELL", N - 70, 40),
   ]);
   // Set before the split, in that day's prices: the app shows it halved.
-  await h.db.insert(schema.holdingPlans).values({ symbol: "DEVIT03", stop: round2(close("DEVIT03", N - 90) * 0.85), target: null, basisDate: ds[N - 90]! });
+  await h.db.insert(schema.holdingPlans).values([
+    { symbol: "DEVIT03", stop: round2(close("DEVIT03", N - 90) * 0.85), target: null, basisDate: ds[N - 90]! },
+    { symbol: "DEVHLT02", stop: round2(close("DEVHLT02", N - 1) * 1.02), target: round2(close("DEVHLT02", N - 1) * 1.25), basisDate: ds[N - 1]! },
+  ]);
   const lists = await h.db.insert(schema.watchlists).values([{ name: "Dev breakouts" }, { name: "Dev banks" }]).returning({ id: schema.watchlists.id });
   const last = N - 1;
   await h.db.insert(schema.watchlistItems).values([
@@ -206,5 +215,5 @@ async function seedUserData() {
     ...["DEVFIN00", "DEVFIN01", "DEVFIN02"].map((symbol) => ({ watchlistId: lists[1]!.id, symbol })),
   ]);
   await h.db.insert(schema.userSettings).values({ key: "risk", value: { capital: 500_000, maxPositionPct: 15 } });
-  log("user data: 7 trades, 1 stop, 2 watchlists, risk settings");
+  log("user data: 7 trades, 2 plans, 2 watchlists, risk settings");
 }

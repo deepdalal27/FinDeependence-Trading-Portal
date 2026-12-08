@@ -22,7 +22,7 @@ end-of-day for history) and is never presented as real-time.
 | 6d | Point-in-time universe for backtests: every stock that traded each session, read from NSE's daily bhavcopy archive (renamed, suspended and delisted stocks included, so no survivorship bias from today's list), with the market regime recomputed from that universe and trades in stocks that stopped trading reported on their own → [docs/BACKTEST.md](docs/BACKTEST.md#universe-point-in-time) | Done; swing and positional runs 8 Dec 2026 |
 | 7 | Web app: a private, read-only terminal (command center, trade ideas, scanner, stock pages, markets, backtests, methodology) for phone and desktop, with password sign-in, every figure dated and sourced, and both horizons labelled unvalidated → [docs/WEB.md](docs/WEB.md) | Built and tested in CI on made-up development data; being put online on Vercel's free plan |
 | 8a | Portfolio monitor (a trade ledger with average cost, splits and bonuses applied, value against Nifty 50, risk against the owner's limits, allocation, stops and targets), watchlists with price levels, and risk settings; only a signed-in session can save → [docs/WEB.md](docs/WEB.md#the-owners-data-phase-8) | Built and tested on development data |
-| 8b | Alerts after each daily load: changes of call, stops and targets reached, watchlist levels | Planned |
+| 8b | Alerts after each daily load: stops and targets reached, watchlist levels, changes of call, market regime, breakouts and breakdowns, unusual volume; an alerts page with an unread count, switches in Settings, and an optional Telegram message → [docs/WEB.md](docs/WEB.md#alerts-phase-8b) | Built and tested on development data |
 | 9 | Integration testing, security review, performance, deployment | Planned |
 
 ## Layout

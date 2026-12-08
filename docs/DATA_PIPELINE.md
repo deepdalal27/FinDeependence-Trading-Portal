@@ -152,8 +152,10 @@ files (sector and size category, see [REGIME_SECTORS.md](REGIME_SECTORS.md)), th
 index files (once; see above), then analytics (breadth, market regime,
 sector strength, every recently traded stock's composite score, see [SCORING.md](SCORING.md), and its signals, see
 [SIGNALS.md](SIGNALS.md), from the stored data; no source calls, so it runs even when the time budget has been
-used), and last the forward (paper) record of every new buy signal (see [BACKTEST.md](BACKTEST.md)). Analytics,
-and the forward record with it, is skipped when the commit and its inputs are the same as at the last successful
+used), the forward (paper) record of every new buy signal (see [BACKTEST.md](BACKTEST.md)), and last the alerts
+for the owner's holdings and watchlists and their Telegram message (see [WEB.md](WEB.md#alerts-phase-8b); these
+always run, because the owner's levels can change between loads). Analytics, and the forward record with it, is
+skipped when the commit and its inputs are the same as at the last successful
 run: reading the bars (≈ 90 MB for the whole universe) is most of the network transfer that Neon's free plan
 limits to 5 GB a month.
 A step that fails does not stop the ones after it; the run is marked failed at the end. The first backfill
@@ -181,6 +183,8 @@ pnpm ingest classify                     # NSE sector and size category of every
 pnpm ingest analytics [--full]           # breadth, regime, sector strength, scores, signals (stored data only)
 pnpm ingest backtest --horizon SWING     # replays the signal rules over the stored history (see BACKTEST.md)
 pnpm ingest forward                      # paper record: what every new buy signal went on to do (see BACKTEST.md)
+pnpm ingest alerts                       # checks the owner's holdings, watchlists and the regime (see WEB.md)
+pnpm ingest notify [--test]              # sends the new alerts by Telegram; --test sends a test message only
 pnpm ingest daily --max-minutes 100      # scheduled update + resumable backfill (see above)
 pnpm ingest quality                      # recent runs, database size and data-quality issues
 pnpm test:live                           # proves the NSE endpoints are reachable from this machine

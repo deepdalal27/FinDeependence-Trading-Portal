@@ -517,3 +517,49 @@ export const userSettings = pgTable("user_settings", {
   value: jsonb("value").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------- alerts (Phase 8b)
+//
+// Written by the alerts step of the daily load (apps/ingest, `pnpm ingest alerts`). The web app's role may only
+// mark alerts read (migration 0007 grants UPDATE of read_at when the role exists).
+
+/**
+ * One alert: a rule that fired at a session's close (a stop or level reached, a change of call or regime, a
+ * breakout, unusual volume). `key` is the rule and the session, so a repeated run adds nothing.
+ */
+export const alertEvents = pgTable(
+  "alert_events",
+  {
+    id: serial("id").primaryKey(),
+    key: text("key").notNull(),
+    session: date("session", { mode: "string" }).notNull(),
+    /** STOP, TARGET, ABOVE, BELOW, CALL, REGIME, BREAKOUT, BREAKDOWN or VOLUME. */
+    kind: text("kind").notNull(),
+    /** Null for the market regime. */
+    symbol: text("symbol"),
+    /** HOLDING, WATCHLIST or MARKET. */
+    source: text("source").notNull(),
+    /** 2: act on it; 1: worth a look; 0: for information. */
+    severity: integer("severity").notNull(),
+    title: text("title").notNull(),
+    message: text("message").notNull(),
+    detail: jsonb("detail").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    /** When the user marked it read in the app. */
+    readAt: timestamp("read_at", { withTimezone: true, mode: "string" }),
+    /** When it went out in a Telegram message (null: not sent, or Telegram is not set up). */
+    notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "string" }),
+    runId: uuid("run_id"),
+  },
+  (t) => [uniqueIndex("alert_events_key_idx").on(t.key), index("alert_events_session_idx").on(t.session)],
+);
+
+/** Whether each level rule (a stop, a target, a watchlist level) held at its last check, so it alerts once per crossing. */
+export const alertState = pgTable("alert_state", {
+  /** The rule: for example STOP:INFY or ABOVE:3:TCS (list 3). */
+  key: text("key").primaryKey(),
+  active: boolean("active").notNull(),
+  level: doublePrecision("level"),
+  session: date("session", { mode: "string" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});

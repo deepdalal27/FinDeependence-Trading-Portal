@@ -82,6 +82,11 @@ jobs:
           REST_YEARS: ${{ inputs.rest_years || '2' }}
           MAX_MINUTES: ${{ inputs.max_minutes || '100' }}
           FULL: ${{ inputs.full_analytics && '--full' || '' }}
+          # alerts by Telegram, and the portal's address in the message (docs/WEB.md, "Alerts"); without the two
+          # TELEGRAM secrets the alerts stay in the portal. The log shows counts only (this repository is public).
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WEB_URL: ${{ secrets.WEB_URL }}
         run: pnpm ingest daily --top "$TOP" --years "$YEARS" --rest-years "$REST_YEARS" --max-minutes "$MAX_MINUTES" $FULL
       # Rebuilds the web app's pages now instead of within the hour (POST /api/revalidate, docs/WEB.md). Needs the
       # repository secrets WEB_URL (the site's address) and REVALIDATE_SECRET (the value set on the site); skipped

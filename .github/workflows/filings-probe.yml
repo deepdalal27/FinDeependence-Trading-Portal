@@ -46,7 +46,7 @@ jobs:
                   if c.tag.endswith("}context"):
                       cid = c.get("id"); per = []; dims = []
                       for x in c.iter():
-                          t = x.tag.split("}")[1]
+                          t = x.tag.split("}")[-1] if isinstance(x.tag, str) else ""
                           if t in ("startDate", "endDate", "instant"): per.append(f"{t[0]}={x.text}")
                           if t in ("explicitMember", "typedMember"): dims.append(f"{x.get('dimension')}={(x.text or ''.join(y.text or '' for y in x)).strip()}")
                       ctx[cid] = " ".join(per) + (" [" + "; ".join(dims) + "]" if dims else "")
@@ -56,7 +56,7 @@ jobs:
               n = 0
               for f in root:
                   t = f.tag
-                  if "}" not in t: continue
+                  if not isinstance(t, str) or "}" not in t: continue
                   ns, name = t[1:].split("}")
                   if name in ("context", "unit", "schemaRef") or f.get("contextRef") is None: continue
                   val = (f.text or "").strip().replace("\n", " ")

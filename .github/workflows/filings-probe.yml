@@ -1,5 +1,6 @@
-# Temporary probe (not for main): can a GitHub runner list and download the exchanges' financial-result filings
-# (XBRL) and shareholding patterns? Decides the free source of fundamentals. Prints status, size and first bytes only.
+# Temporary probe (not for main): sample NSE result filings (XBRL), integrated filings and shareholding patterns
+# for a few companies, to design the free source of fundamentals. Prints the listings and each file's facts in a
+# compact form (contexts, then element|context|unit|decimals|value). Public company disclosures only.
 name: Filings probe
 
 on:
@@ -15,51 +16,83 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - name: Probe NSE and BSE filings
-        shell: bash
+      - name: Sample filings
+        shell: python
         run: |
-          set +e +o pipefail
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-          mkdir -p probe && cd probe
-          show() { # url file
-            echo "-- $(wc -c < "$2") bytes; first bytes:"; head -c 1500 "$2"; echo; echo
-          }
-          get() { # name url [extra curl args...]
-            local name="$1" url="$2"; shift 2
-            echo "=================================================================="
-            echo "== $name: $url"
-            curl -sS -L --compressed --max-time 40 -A "$UA" -o "$name" -w "HTTP %{http_code} type %{content_type} in %{time_total}s\n" "$@" "$url" || echo "curl exit $?"
-            [ -s "$name" ] && show "$name" "$name"
-            return 0
-          }
-          # ---- NSE: home page for cookies, then the JSON APIs behind the corporate-filings pages
-          get nse_home "https://www.nseindia.com/" -c jar -b jar -H "Accept: text/html"
-          get nse_fin_page "https://www.nseindia.com/companies-listing/corporate-filings-financial-results" -c jar -b jar -H "Accept: text/html"
-          NSEH=(-c jar -b jar -H "Accept: application/json, text/plain, */*" -H "Referer: https://www.nseindia.com/companies-listing/corporate-filings-financial-results")
-          get nse_results_infy "https://www.nseindia.com/api/corporates-financial-results?index=equities&symbol=INFY&period=Quarterly" "${NSEH[@]}"
-          get nse_results_recent "https://www.nseindia.com/api/corporates-financial-results?index=equities&period=Quarterly&from_date=01-11-2026&to_date=15-11-2026" "${NSEH[@]}"
-          get nse_shp_infy "https://www.nseindia.com/api/corporate-share-holdings-master?index=equities&symbol=INFY" "${NSEH[@]}"
-          get nse_integrated "https://www.nseindia.com/api/integrated-filing-results?index=equities&symbol=INFY" "${NSEH[@]}"
-          # the fields of one result row, and the XBRL files the answers name
-          echo "== keys of a result row:"; python3 -c "import json;r=json.load(open('nse_results_infy'));print(len(r),'rows');print(sorted(r[0].keys()));print({k:r[0][k] for k in r[0] if 'xbrl' in k.lower() or 'link' in k.lower() or 'attach' in k.lower()})" || true
-          echo "== integrated filing types:"; grep -o '"type":"[^"]*"' nse_integrated | sort | uniq -c || true
-          echo "== shareholding row keys:"; python3 -c "import json;r=json.load(open('nse_shp_infy'));print(len(r),'rows');print(sorted(r[0].keys()))" || true
-          x=$(grep -o '"xbrl":"[^"]*"' nse_results_infy | head -3 || true); echo "== NSE result xbrl fields: ${x:-none}"
-          xu=$(grep -o '"xbrl":"https[^"]*"' nse_results_infy | head -1 | cut -d'"' -f4 || true)
-          [ -n "$xu" ] && get nse_xbrl "$xu" "${NSEH[@]}" || echo "== no NSE result XBRL link found"
-          iu=$(python3 -c "import json;d=json.load(open('nse_integrated'))['data'];print(next((r['xbrl'] for r in d if 'Financ' in (r.get('type') or '')),''))" || true)
-          [ -n "$iu" ] && get nse_integrated_fin_xbrl "$iu" "${NSEH[@]}" || echo "== no integrated financials XBRL found"
-          su=$(grep -o '"xbrl":"https[^"]*"' nse_shp_infy | head -1 | cut -d'"' -f4 || true)
-          [ -n "$su" ] && get nse_shp_xbrl "$su" "${NSEH[@]}" || echo "== no shareholding XBRL link found"
-          # ---- BSE: announcements of results for Infosys (scrip 500209), and the XBRL they point to
-          BSEH=(-H "Accept: application/json, text/plain, */*" -H "Referer: https://www.bseindia.com/" -H "Origin: https://www.bseindia.com")
-          get bse_ann "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=Result&strPrevDate=20261001&strScrip=500209&strSearch=P&strToDate=20261208&strType=C&subcategory=-1" "${BSEH[@]}"
-          get bse_ann_all "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=Result&strPrevDate=20261110&strScrip=&strSearch=P&strToDate=20261112&strType=C&subcategory=-1" "${BSEH[@]}"
-          b=$(grep -o '"XML_NAME":"[^"]*"' bse_ann | head -3 || true); echo "== BSE XML_NAME fields: ${b:-none}"
-          bx=$(grep -o 'https://[^"]*\.xml' bse_ann | head -1 || true)
-          [ -n "$bx" ] && get bse_xbrl "$bx" "${BSEH[@]}" || echo "== no BSE XML link found"
-          get bse_results_page "https://www.bseindia.com/stock-share-price/infosys-ltd/infy/500209/financials-results/" -H "Accept: text/html"
-          get bse_shp "https://api.bseindia.com/BseIndiaAPI/api/ShareholdingPattern/w?scripcode=500209" "${BSEH[@]}"
-          echo "done"
+          import http.cookiejar, json, re, sys, time, urllib.request, xml.etree.ElementTree as ET
+          UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+          jar = http.cookiejar.CookieJar()
+          op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+          def get(url, accept="application/json, text/plain, */*", ref="https://www.nseindia.com/companies-listing/corporate-filings-financial-results"):
+              req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept, "Referer": ref, "Accept-Language": "en-US,en;q=0.9"})
+              for attempt in range(3):
+                  try:
+                      with op.open(req, timeout=60) as r:
+                          return r.read()
+                  except Exception as e:
+                      print(f"   ! {url}: {e}"); time.sleep(2)
+              return b""
+          get("https://www.nseindia.com/companies-listing/corporate-filings-financial-results", accept="text/html")
+          def facts(url, label):
+              raw = get(url, accept="application/xml,text/xml,*/*")
+              print(f"\n######## {label}: {url} ({len(raw)} bytes)")
+              if not raw: return
+              try: root = ET.fromstring(raw)
+              except Exception as e: print("   ! parse", e); return
+              ctx = {}
+              for c in root.iter():
+                  if c.tag.endswith("}context"):
+                      cid = c.get("id"); per = []; dims = []
+                      for x in c.iter():
+                          t = x.tag.split("}")[1]
+                          if t in ("startDate", "endDate", "instant"): per.append(f"{t[0]}={x.text}")
+                          if t in ("explicitMember", "typedMember"): dims.append(f"{x.get('dimension')}={(x.text or ''.join(y.text or '' for y in x)).strip()}")
+                      ctx[cid] = " ".join(per) + (" [" + "; ".join(dims) + "]" if dims else "")
+              print("-- contexts:")
+              for k, v in ctx.items(): print(f"   {k}: {v}")
+              print("-- facts:")
+              n = 0
+              for f in root:
+                  t = f.tag
+                  if "}" not in t: continue
+                  ns, name = t[1:].split("}")
+                  if name in ("context", "unit", "schemaRef") or f.get("contextRef") is None: continue
+                  val = (f.text or "").strip().replace("\n", " ")
+                  if len(val) > 120: val = val[:120] + "…"
+                  pfx = ns.rstrip("/").split("/")[-1]
+                  print(f"   {pfx}:{name}|{f.get('contextRef')}|{f.get('unitRef') or ''}|{f.get('decimals') or ''}|{val}")
+                  n += 1
+              print(f"-- {n} facts")
+          for sym in ["POLYCAB", "HDFCBANK", "BAJFINANCE", "CASTROLIND"]:
+              print(f"\n==================== {sym}")
+              for period in ["Quarterly", "Annual", "Half-Yearly"]:
+                  rows = []
+                  try: rows = json.loads(get(f"https://www.nseindia.com/api/corporates-financial-results?index=equities&symbol={sym}&period={period}") or b"[]")
+                  except Exception as e: print("   ! json", e)
+                  print(f"-- {period}: {len(rows)} rows")
+                  for r in rows[:12]:
+                      print("   ", r.get("fromDate"), r.get("toDate"), r.get("consolidated"), r.get("audited"), r.get("bank"), r.get("indAs"), r.get("format"), "filed", r.get("filingDate"), r.get("relatingTo"), r.get("xbrl"))
+                  if period == "Quarterly" and rows:
+                      def pick(to, cons):
+                          return next((r for r in rows if r.get("toDate") == to and r.get("consolidated") == cons and r.get("xbrl")), None)
+                      for to in ["31-Mar-2024", "30-Sep-2024"]:
+                          r = pick(to, "Consolidated") or pick(to, "Non-Consolidated")
+                          if r: facts(r["xbrl"], f"{sym} result {to} {r.get('consolidated')}")
+              try:
+                  d = json.loads(get(f"https://www.nseindia.com/api/integrated-filing-results?index=equities&symbol={sym}") or b"{}").get("data", [])
+              except Exception as e:
+                  d = []; print("   ! json", e)
+              fins = [r for r in d if "Financ" in (r.get("type") or "")]
+              print(f"-- integrated financials: {len(fins)}")
+              for r in fins[:8]: print("   ", r.get("qe_Date"), r.get("type_Sub"), r.get("consolidated"), r.get("audited"), r.get("creation_Date"), r.get("broadcast_Date"), r.get("xbrlFileSize"), r.get("xbrl"))
+              if sym in ("POLYCAB", "HDFCBANK") and fins: facts(fins[0]["xbrl"], f"{sym} integrated {fins[0].get('qe_Date')}")
+              try: shp = json.loads(get(f"https://www.nseindia.com/api/corporate-share-holdings-master?index=equities&symbol={sym}") or b"[]")
+              except Exception as e: shp = []; print("   ! json", e)
+              print(f"-- shareholding: {len(shp)}")
+              for r in shp[:6]: print("   ", r.get("date"), r.get("submissionDate"), "promoter", r.get("pr_and_prgrp"), "public", r.get("public_val"), r.get("xbrl"))
+              if sym == "POLYCAB" and shp: facts(shp[0]["xbrl"], f"{sym} shareholding {shp[0].get('date')}")
+              pl = get(f"https://www.nseindia.com/api/corporate-pledgedata?index=equities&symbol={sym}")
+              print(f"-- pledge data ({len(pl)} bytes): {pl[:600]!r}")
+              sys.stdout.flush()

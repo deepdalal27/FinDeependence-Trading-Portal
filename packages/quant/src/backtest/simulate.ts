@@ -18,6 +18,9 @@
  * - Time stop: if the first target has not been reached after `timeStopSessions` sessions, exit at that close; the
  *   rest of a position after the first target exits at the close after `maxHoldSessions`.
  * - The data ending first leaves the trade open, marked at the last close, or the order waiting (no `lastDate`).
+ *   Unless the stock never trades again (`endsForGood`: delisted, merged away, or suspended until the data ends):
+ *   then a position still held is sold at its last close (exit `DELISTED`, with the usual charges, no slippage),
+ *   and an order still waiting ends on that session (`NO_DATA`).
  */
 import { DEFAULT_COSTS, orderCosts, withSlippage, type CostSettings } from "./costs.js";
 
@@ -57,7 +60,7 @@ export const DEFAULT_SIM_RULES: Omit<SimRules, "timeStopSessions" | "maxHoldSess
   costs: DEFAULT_COSTS,
 };
 
-export type ExitReason = "STOP" | "BREAKEVEN_STOP" | "TARGET1" | "TARGET2" | "TIME" | "OPEN";
+export type ExitReason = "STOP" | "BREAKEVEN_STOP" | "TARGET1" | "TARGET2" | "TIME" | "DELISTED" | "OPEN";
 export type NoEntryReason = "NOT_FILLED" | "GAP_BELOW_STOP" | "NO_BREAKOUT" | "CLOSED_ABOVE_ZONE" | "OPENED_ABOVE_ZONE" | "CLOSED_BELOW_STOP" | "NO_DATA";
 
 export interface SimFill {
@@ -96,12 +99,20 @@ export type SimResult =
       maePct: number;
     };
 
+export interface SimOptions {
+  /** The stock never trades after the last bar given (delisted, merged away, or suspended until the data ends). */
+  endsForGood?: boolean;
+}
+
 const noEntry = (reason: NoEntryReason, lastDate: string | undefined): SimResult => (lastDate ? { status: "NO_ENTRY", reason, lastDate } : { status: "NO_ENTRY", reason });
 
 /** Simulates one long trade; `after` holds the sessions after the signal, oldest first. */
-export function simulateTrade(plan: SimPlan, after: readonly SimBar[], rules: SimRules): SimResult {
+export function simulateTrade(plan: SimPlan, after: readonly SimBar[], rules: SimRules, opts: SimOptions = {}): SimResult {
   const costs = rules.costs;
   if (!after.length) return { status: "NO_ENTRY", reason: "NO_DATA" };
+  // An order whose window outlasts the data: it is still waiting, unless the stock has stopped trading for good.
+  const ended = (reason: NoEntryReason, windowEnd: string | undefined): SimResult =>
+    windowEnd ? noEntry(reason, windowEnd) : opts.endsForGood ? noEntry("NO_DATA", after.at(-1)!.date) : noEntry(reason, undefined);
 
   // ---- entry ----
   let entryIndex = -1;
@@ -120,7 +131,7 @@ export function simulateTrade(plan: SimPlan, after: readonly SimBar[], rules: Si
       entryIndex = k;
       break;
     }
-    if (entryIndex < 0) return noEntry("NOT_FILLED", after[rules.fillWindow - 1]?.date);
+    if (entryIndex < 0) return ended("NOT_FILLED", after[rules.fillWindow - 1]?.date);
   } else {
     let trigger = -1;
     for (let k = 0; k < Math.min(rules.breakoutWindow, after.length); k++) {
@@ -132,9 +143,9 @@ export function simulateTrade(plan: SimPlan, after: readonly SimBar[], rules: Si
         break;
       }
     }
-    if (trigger < 0) return noEntry("NO_BREAKOUT", after[rules.breakoutWindow - 1]?.date);
+    if (trigger < 0) return ended("NO_BREAKOUT", after[rules.breakoutWindow - 1]?.date);
     const next = after[trigger + 1];
-    if (!next) return { status: "NO_ENTRY", reason: "NO_DATA" };
+    if (!next) return noEntry("NO_DATA", opts.endsForGood ? after[trigger]!.date : undefined);
     if (next.open > plan.entryHigh) return { status: "NO_ENTRY", reason: "OPENED_ABOVE_ZONE", lastDate: next.date };
     if (next.open <= plan.stop) return { status: "NO_ENTRY", reason: "GAP_BELOW_STOP", lastDate: next.date };
     entryIndex = trigger + 1;
@@ -208,6 +219,7 @@ export function simulateTrade(plan: SimPlan, after: readonly SimBar[], rules: Si
     }
   }
 
+  if (held > 0 && opts.endsForGood) sell(last, after[last]!.close, held, "DELISTED");
   const open = held > 0;
   if (open) exits.push({ date: after[last]!.date, price: after[last]!.close, shares: held, reason: "OPEN" });
   const proceeds = exits.reduce((a, x) => a + x.price * x.shares, 0);

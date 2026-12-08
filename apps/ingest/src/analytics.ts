@@ -84,6 +84,24 @@ export interface AnalyticsResult {
   signalChanges: SignalLogEntry[];
 }
 
+/**
+ * The market regime of every session of the benchmark, from the stored indices (trend, volatility, leadership),
+ * NSE's own advance/decline counts, and the given breadth of a stock universe. Shared by the daily job (breadth of
+ * the stored stocks) and point-in-time backtests (breadth of every stock that traded each session).
+ */
+export async function regimeSeriesFor(db: JobDeps["db"], bench: ReadonlyArray<{ date: IsoDate; high: number | null; low: number | null; close: number }>, breadth: BreadthPoint[]): Promise<RegimeReport[]> {
+  const idx = async (name: string): Promise<IndexBarLike[]> => (await readIndexBars(db, name, ...EVERYTHING)).map((b) => ({ date: b.date, high: b.high, low: b.low, close: b.close }));
+  const others = await Promise.all(REGIME_INDICES.others.map(async (name) => ({ name, bars: await idx(name) })));
+  return regimeSeries({
+    benchmark: { name: BENCHMARK_INDEX, bars: bench.map((b) => ({ date: b.date, high: b.high, low: b.low, close: b.close })) },
+    others: others.filter((o) => o.bars.length),
+    vix: (await idx(REGIME_INDICES.vix)).map((b) => ({ date: b.date, close: b.close })),
+    breadth,
+    advanceDecline: await readExchangeAdvanceDecline(db, ...EVERYTHING),
+    capSegments: { large: await idx(REGIME_INDICES.large), mid: await idx(REGIME_INDICES.mid), small: await idx(REGIME_INDICES.small) },
+  });
+}
+
 export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): Promise<JobStats & { result: AnalyticsResult }> {
   const result: AnalyticsResult = { latest: null, regime: null, sectorIndices: null, thematicIndices: null, sectorComposites: null, scores: [], scoreSummary: null, signals: [], signalChanges: [] };
   // Skip a repeat: same code, same inputs as the last successful run (e.g. a morning run after the evening's).
@@ -170,16 +188,8 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
 
     // ---- market regime ----
     const breadth: BreadthPoint[] = await readUniverseBreadth(db, ...EVERYTHING);
+    const series = await regimeSeriesFor(db, bench, breadth);
     const idx = async (name: string): Promise<IndexBarLike[]> => (await readIndexBars(db, name, ...EVERYTHING)).map((b) => ({ date: b.date, high: b.high, low: b.low, close: b.close }));
-    const others = await Promise.all(REGIME_INDICES.others.map(async (name) => ({ name, bars: await idx(name) })));
-    const series = regimeSeries({
-      benchmark: { name: BENCHMARK_INDEX, bars: bench.map((b) => ({ date: b.date, high: b.high, low: b.low, close: b.close })) },
-      others: others.filter((o) => o.bars.length),
-      vix: (await idx(REGIME_INDICES.vix)).map((b) => ({ date: b.date, close: b.close })),
-      breadth,
-      advanceDecline: await readExchangeAdvanceDecline(db, ...EVERYTHING),
-      capSegments: { large: await idx(REGIME_INDICES.large), mid: await idx(REGIME_INDICES.mid), small: await idx(REGIME_INDICES.small) },
-    });
     // The series is recomputed in full: rows of other sessions that came out differently (older history arrived,
     // so a warm-up that was too short is now complete) are rewritten too.
     const regimeRows = series.filter((r) => wanted.has(r.date) || regimeChanged(storedRegime.get(r.date), r)).map((r) => ({

@@ -131,6 +131,28 @@ describe("trade simulation", () => {
     expect(simulateTrade(bo, bars([[100, 102, 99, 101.8]]), rules())).toEqual({ status: "NO_ENTRY", reason: "NO_DATA" });
   });
 
+  it("a stock that stops trading for good: the position is sold at its last close, a waiting order ends there", () => {
+    const flat = bars(Array.from({ length: 3 }, () => [100, 101, 99, 100.5] as [number, number, number, number]));
+    const sold = simulateTrade(plan, flat, rules({ costs: DEFAULT_COSTS }), { endsForGood: true });
+    if (sold.status === "NO_ENTRY") throw new Error("expected a fill");
+    expect(sold).toMatchObject({ status: "CLOSED", sessions: 3, target1BeforeStop: null });
+    expect(sold.exits).toEqual([{ date: "2026-01-04", price: 100.5, shares: 100, reason: "DELISTED" }]); // no slippage
+    expect(sold.costs).toBeCloseTo(orderCosts("BUY", 100, 100).total + orderCosts("SELL", 100.5, 100).total, 8);
+    // after the first target, the rest goes at the last close
+    const half = simulateTrade(plan, bars([[100, 101, 99.5, 100.8], [101, 107, 100.5, 104]]), rules(), { endsForGood: true });
+    if (half.status === "NO_ENTRY") throw new Error("expected a fill");
+    expect(half.exits.map((x) => [x.reason, x.price, x.shares])).toEqual([["TARGET1", 106, 50], ["DELISTED", 104, 50]]);
+    expect(half.target1BeforeStop).toBe(true);
+    // orders: a pullback never reached, a breakout without its next session, a quiet breakout window cut short
+    expect(simulateTrade(plan, bars([[103, 104, 102, 103]]), rules(), { endsForGood: true })).toEqual({ status: "NO_ENTRY", reason: "NO_DATA", lastDate: "2026-01-02" });
+    const bo: SimPlan = { entryType: "BREAKOUT", entryLow: 101.5, entryHigh: 102, stop: 97.5, target1: 107.5, target2: 113.5 };
+    expect(simulateTrade(bo, bars([[100, 102, 99, 101.8]]), rules(), { endsForGood: true })).toEqual({ status: "NO_ENTRY", reason: "NO_DATA", lastDate: "2026-01-02" });
+    expect(simulateTrade(bo, bars([[100, 101, 99, 100], [100, 101, 99, 100]]), rules(), { endsForGood: true })).toEqual({ status: "NO_ENTRY", reason: "NO_DATA", lastDate: "2026-01-03" });
+    // a complete window ends as before
+    const quiet = bars(Array.from({ length: 12 }, () => [100, 101, 99, 100] as [number, number, number, number]));
+    expect(simulateTrade(bo, quiet, rules(), { endsForGood: true })).toEqual({ status: "NO_ENTRY", reason: "NO_BREAKOUT", lastDate: "2026-01-11" });
+  });
+
   it("costs: the net return is the gross return less every charge, and the DP charge is once a day", () => {
     const r = simulateTrade(plan, bars([[100, 101, 99.5, 100.8], [101, 113, 100.5, 112]]), rules({ costs: DEFAULT_COSTS, notional: 100_000 }));
     if (r.status === "NO_ENTRY") throw new Error("expected a fill");

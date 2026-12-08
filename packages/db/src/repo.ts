@@ -206,6 +206,15 @@ export async function getWatermark(db: Db, dataset: string, key: string) {
   return row ?? null;
 }
 
+/** Every watermark of a dataset, by key (one read instead of one per key). */
+export async function readWatermarks(db: Db, dataset: string): Promise<Map<string, { earliestDate: IsoDate | null; latestDate: IsoDate | null }>> {
+  const rows = await db
+    .select({ key: ingestionWatermarks.key, earliestDate: ingestionWatermarks.earliestDate, latestDate: ingestionWatermarks.latestDate })
+    .from(ingestionWatermarks)
+    .where(eq(ingestionWatermarks.dataset, dataset));
+  return new Map(rows.map((r) => [r.key, { earliestDate: r.earliestDate, latestDate: r.latestDate }]));
+}
+
 /** Widens the stored [earliest, latest] range; never narrows it. */
 export async function extendWatermark(db: Db, dataset: string, key: string, earliest: IsoDate, latest: IsoDate): Promise<void> {
   await db

@@ -18,81 +18,76 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Sample filings
+      - name: Recent filings across companies, and StockScans sign-in metadata
         shell: python
         run: |
-          import http.cookiejar, json, re, sys, time, urllib.request, xml.etree.ElementTree as ET
+          import http.cookiejar, json, re, sys, time, urllib.request, urllib.error
           UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
           jar = http.cookiejar.CookieJar()
           op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-          def get(url, accept="application/json, text/plain, */*", ref="https://www.nseindia.com/companies-listing/corporate-filings-financial-results"):
-              req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept, "Referer": ref, "Accept-Language": "en-US,en;q=0.9"})
-              for attempt in range(3):
-                  try:
-                      with op.open(req, timeout=60) as r:
-                          return r.read()
-                  except Exception as e:
-                      print(f"   ! {url}: {e}"); time.sleep(2)
-              return b""
-          get("https://www.nseindia.com/companies-listing/corporate-filings-financial-results", accept="text/html")
-          def facts(url, label):
-              raw = get(url, accept="application/xml,text/xml,*/*")
-              print(f"\n######## {label}: {url} ({len(raw)} bytes)")
-              if not raw: return
-              try: root = ET.fromstring(raw)
-              except Exception as e: print("   ! parse", e); return
-              ctx = {}
-              for c in root.iter():
-                  if c.tag.endswith("}context"):
-                      cid = c.get("id"); per = []; dims = []
-                      for x in c.iter():
-                          t = x.tag.split("}")[-1] if isinstance(x.tag, str) else ""
-                          if t in ("startDate", "endDate", "instant"): per.append(f"{t[0]}={x.text}")
-                          if t in ("explicitMember", "typedMember"): dims.append(f"{x.get('dimension')}={(x.text or ''.join(y.text or '' for y in x)).strip()}")
-                      ctx[cid] = " ".join(per) + (" [" + "; ".join(dims) + "]" if dims else "")
-              print("-- contexts:")
-              for k, v in ctx.items(): print(f"   {k}: {v}")
-              print("-- facts:")
-              n = 0
-              for f in root:
-                  t = f.tag
-                  if not isinstance(t, str) or "}" not in t: continue
-                  ns, name = t[1:].split("}")
-                  if name in ("context", "unit", "schemaRef") or f.get("contextRef") is None: continue
-                  val = (f.text or "").strip().replace("\n", " ")
-                  if len(val) > 120: val = val[:120] + "…"
-                  pfx = ns.rstrip("/").split("/")[-1]
-                  print(f"   {pfx}:{name}|{f.get('contextRef')}|{f.get('unitRef') or ''}|{f.get('decimals') or ''}|{val}")
-                  n += 1
-              print(f"-- {n} facts")
-          for sym in ["POLYCAB", "HDFCBANK", "BAJFINANCE", "CASTROLIND"]:
-              print(f"\n==================== {sym}")
-              for period in ["Quarterly", "Annual", "Half-Yearly"]:
-                  rows = []
-                  try: rows = json.loads(get(f"https://www.nseindia.com/api/corporates-financial-results?index=equities&symbol={sym}&period={period}") or b"[]")
-                  except Exception as e: print("   ! json", e)
-                  print(f"-- {period}: {len(rows)} rows")
-                  for r in rows[:12]:
-                      print("   ", r.get("fromDate"), r.get("toDate"), r.get("consolidated"), r.get("audited"), r.get("bank"), r.get("indAs"), r.get("format"), "filed", r.get("filingDate"), r.get("relatingTo"), r.get("xbrl"))
-                  if period == "Quarterly" and rows:
-                      def pick(to, cons):
-                          return next((r for r in rows if r.get("toDate") == to and r.get("consolidated") == cons and r.get("xbrl")), None)
-                      for to in ["31-Mar-2024", "30-Sep-2024"]:
-                          r = pick(to, "Consolidated") or pick(to, "Non-Consolidated")
-                          if r: facts(r["xbrl"], f"{sym} result {to} {r.get('consolidated')}")
+          def get(url, accept="application/json, text/plain, */*", ref="https://www.nseindia.com/companies-listing/corporate-filings-financial-results", method="GET", data=None, headers=None):
+              h = {"User-Agent": UA, "Accept": accept, "Referer": ref, "Accept-Language": "en-US,en;q=0.9"}
+              h.update(headers or {})
+              req = urllib.request.Request(url, headers=h, method=method, data=data)
               try:
-                  d = json.loads(get(f"https://www.nseindia.com/api/integrated-filing-results?index=equities&symbol={sym}") or b"{}").get("data", [])
+                  with op.open(req, timeout=60) as r:
+                      return r.status, dict(r.headers), r.read()
+              except urllib.error.HTTPError as e:
+                  return e.code, dict(e.headers), e.read()
               except Exception as e:
-                  d = []; print("   ! json", e)
-              fins = [r for r in d if "Financ" in (r.get("type") or "")]
-              print(f"-- integrated financials: {len(fins)}")
-              for r in fins[:8]: print("   ", r.get("qe_Date"), r.get("type_Sub"), r.get("consolidated"), r.get("audited"), r.get("creation_Date"), r.get("broadcast_Date"), r.get("xbrlFileSize"), r.get("xbrl"))
-              if sym in ("POLYCAB", "HDFCBANK") and fins: facts(fins[0]["xbrl"], f"{sym} integrated {fins[0].get('qe_Date')}")
-              try: shp = json.loads(get(f"https://www.nseindia.com/api/corporate-share-holdings-master?index=equities&symbol={sym}") or b"[]")
-              except Exception as e: shp = []; print("   ! json", e)
-              print(f"-- shareholding: {len(shp)}")
-              for r in shp[:6]: print("   ", r.get("date"), r.get("submissionDate"), "promoter", r.get("pr_and_prgrp"), "public", r.get("public_val"), r.get("xbrl"))
-              if sym == "POLYCAB" and shp: facts(shp[0]["xbrl"], f"{sym} shareholding {shp[0].get('date')}")
-              pl = get(f"https://www.nseindia.com/api/corporate-pledgedata?index=equities&symbol={sym}")
-              print(f"-- pledge data ({len(pl)} bytes): {pl[:600]!r}")
-              sys.stdout.flush()
+                  return None, {}, str(e).encode()
+          get("https://www.nseindia.com/companies-listing/corporate-filings-financial-results", accept="text/html")
+          def show(url, n=3):
+              t = time.time(); st, hd, body = get(url); dt = time.time() - t
+              print(f"\n## {url}\n   status {st}, {len(body)} bytes, {dt:.1f}s")
+              try:
+                  j = json.loads(body or b"null")
+              except Exception:
+                  print("   not json:", body[:200]); return
+              rows = j.get("data", j) if isinstance(j, dict) else j
+              if isinstance(j, dict): print("   keys:", list(j.keys())[:12])
+              if isinstance(rows, list):
+                  print(f"   rows: {len(rows)}")
+                  for r in rows[:n]: print("   ", json.dumps(r)[:700])
+                  if rows and isinstance(rows[0], dict):
+                      for k in ("filingDate", "broadCastDate", "broadcast_Date", "creation_Date", "submissionDate", "date", "qe_Date", "toDate", "bm_date"):
+                          vals = [r.get(k) for r in rows if r.get(k)]
+                          if vals: print(f"    {k}: first {vals[0]} last {vals[-1]}")
+              else:
+                  print("   ", json.dumps(j)[:700])
+          base = "https://www.nseindia.com/api"
+          for u in [
+              f"{base}/corporates-financial-results?index=equities&period=Quarterly",
+              f"{base}/corporates-financial-results?index=equities&period=Quarterly&from_date=01-12-2026&to_date=08-12-2026",
+              f"{base}/corporates-financial-results?index=equities&period=Quarterly&from_date=01-11-2026&to_date=15-11-2026",
+              f"{base}/integrated-filing-results?index=equities",
+              f"{base}/integrated-filing-results?index=equities&from_date=01-11-2026&to_date=15-11-2026",
+              f"{base}/integrated-filing-results?index=equities&type=Integrated%20Filing-%20Financials&from_date=01-11-2026&to_date=15-11-2026",
+              f"{base}/corporate-share-holdings-master?index=equities",
+              f"{base}/corporate-share-holdings-master?index=equities&from_date=01-11-2026&to_date=15-11-2026",
+              f"{base}/event-calendar?index=equities",
+              f"{base}/corporate-pledgedata?index=equities",
+          ]:
+              show(u); time.sleep(1); sys.stdout.flush()
+
+          print("\n==================== StockScans MCP sign-in metadata (public documents only)")
+          for u in ["https://mcp.stockscans.in/.well-known/oauth-protected-resource",
+                    "https://mcp.stockscans.in/.well-known/oauth-protected-resource/mcp",
+                    "https://mcp.stockscans.in/.well-known/oauth-authorization-server",
+                    "https://mcp.stockscans.in/.well-known/openid-configuration"]:
+              st, hd, body = get(u, accept="application/json", ref="https://www.stockscans.in/")
+              print(f"\n## {u}\n   status {st}\n   {body[:2500].decode('utf-8', 'replace')}")
+          st, hd, body = get("https://mcp.stockscans.in/mcp", accept="application/json, text/event-stream", ref="https://www.stockscans.in/", method="POST",
+                             data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "probe", "version": "0"}}}).encode(),
+                             headers={"Content-Type": "application/json"})
+          print(f"\n## POST /mcp without sign-in: status {st}\n   www-authenticate: {hd.get('WWW-Authenticate') or hd.get('www-authenticate')}\n   {body[:400]!r}")
+          for issuer_doc in []: pass
+          st, hd, body = get("https://www.stockscans.in/terms", accept="text/html", ref="https://www.stockscans.in/")
+          text = re.sub(r"<script.*?</script>|<style.*?</style>", " ", body.decode("utf-8", "replace"), flags=re.S)
+          text = re.sub(r"<[^>]+>", " ", text); text = re.sub(r"\s+", " ", text)
+          print(f"\n## terms page: status {st}, {len(text)} chars of text")
+          sents = re.split(r"(?<=[.;:])\s+", text)
+          keys = re.compile(r"automat|scrap|robot|\bbot|crawl|spider|api\b|programmatic|redistribut|resell|commercial|personal use|non-commercial|third.party (?:app|tool|software)|mcp|artificial intelligence|\bAI\b|download|extract|reproduc|systematic", re.I)
+          hits = [x for x in sents if keys.search(x)]
+          print(f"   {len(hits)} sentences mention the keywords")
+          for x in hits[:40]: print("   -", x[:400])

@@ -19,8 +19,8 @@
      adjustment), otherwise `UNEXPLAINED_JUMP`,
    - demergers / rights issues: `UNADJUSTED_PRICE_EVENT` (the source gives no factor),
    - missing sessions against the exchange calendar derived from Nifty 50's actual trading dates (no hardcoded
-     holiday list). The source keeps index history for two years only (see below), so sessions older than
-     that are not checked yet.
+     holiday list). The MCP keeps index history for two years only (see below); older index sessions come from
+     NSE's daily index files.
 5. **Store** — idempotent upserts into Postgres. Every row carries `source`, `tool`, `retrieved_at`,
    `exchange_ts` and `run_id`; each job writes an `ingestion_runs` row (status SUCCEEDED / PARTIAL / FAILED,
    stats) and its `data_quality_issues`.
@@ -46,7 +46,7 @@
 - **Index history covers two years** (from 2024-12-06), against five years for stocks: `get_index_history` and
   `get_index_snapshot` both answer "No data" before that. The index walk stops there, records the range as
   covered (no daily re-asking) and notes `HISTORY_STARTS_LATER`. Market breadth does go back five years.
-  Benchmark-relative measures and five-year backtests therefore need an older index source (open item).
+  Older index sessions come from NSE's daily index files (next section).
 - **T+0 rows instead of EQ.** On some dates the source returns only a T+0 settlement row for a stock, with its
   close outside its own high–low range (RELIANCE 2026-04-23, IDEA 2025-12-23). The OHLC check rejects it, so the
   EQ bar for that day is missing and logged. A repair source is needed before backtests (open item).
@@ -63,6 +63,29 @@
   which the live feed no longer lists. Joining them needs NSE's symbol-change list (open item); until then a
   renamed stock's history starts at its rename.
 
+## Older index history: NSE's daily index files
+
+NSE publishes one file per session with the closing values of every index (about 150):
+`https://nsearchives.nseindia.com/content/indices/ind_close_all_DDMMYYYY.csv` (mirror
+`archives.nseindia.com`). Columns: index name, date (DD-MM-YYYY), open, high, low, close, points change, change %,
+volume, turnover (₹ crore), P/E, P/B, dividend yield; "-" where nothing is published (India VIX has no volume or
+valuation). The names are the ones the bhavcopy MCP uses ("Nifty 50", "NIFTY Midcap 100", "India VIX").
+
+`pnpm ingest index-archive` (also a step of `daily`, before analytics) loads the tracked indices from these files:
+
+- from ten days after the MCP's first Nifty 50 session back to six years ago (`--archive-years`), one file a
+  second, newest first; a day without a file is a holiday, unless stocks traded that day (then
+  `ARCHIVE_FILE_MISSING`). Weekend dates are tried only when stocks traded (special sessions);
+- bars already stored are kept: the MCP stays the primary source. On the overlapping days both closes are compared
+  and a difference over 0.01% is logged (`ARCHIVE_MISMATCH`);
+- an error page or a changed header stops the job (`ARCHIVE_FORMAT`) rather than reading it blindly; a row with
+  the wrong number of columns is skipped (a stray comma shifts every value after it);
+- the dates visited are one contiguous range in `ingestion_watermarks` (`index_archive`/`ind_close_all`), so a
+  stopped run resumes where it stopped and a finished one does nothing. `--force` with `--from`/`--to` revisits.
+
+About 1,000 files for the first load (≈ 20 minutes), ≈ 50,000 rows (≈ 10 MB). Rows carry source
+`NSE_PUBLIC_FILES`, tool `ind_close_all`.
+
 ## Corporate-action adjustment
 
 Stored prices are exactly as published (unadjusted). `adjustForCorporateActions` produces a split/bonus-adjusted
@@ -77,7 +100,8 @@ by it. Factor: bonus *a:b* → b/(a+b); split from face value F₁ to F₂ → F
 secret `DATABASE_URL`; without it the run does nothing. `daily` works in priority order: index history, the
 delayed live snapshot (which registers the universe and each stock's turnover), classification from NSE's public
 files (sector and size category, see [REGIME_SECTORS.md](REGIME_SECTORS.md)), the 1,000 most traded stocks with
-5 years, market breadth with 5 years, every other active stock with 2 years, then analytics (breadth, market regime,
+5 years, market breadth with 5 years, every other active stock with 2 years, older index history from NSE's daily
+index files (once; see above), then analytics (breadth, market regime,
 sector strength, every recently traded stock's composite score, see [SCORING.md](SCORING.md), and its signals, see
 [SIGNALS.md](SIGNALS.md), from the stored data; no source calls, so it runs even when the time budget has been
 used). Analytics is skipped when the commit and its inputs are the same as at the last successful run: reading the
@@ -102,8 +126,10 @@ pnpm ingest history --symbols RELIANCE,HDFCBANK --years 5
 pnpm ingest history --top 500 --years 5 # the 500 most traded (by the latest live snapshot)
 pnpm ingest history --all --years 2      # whole universe, most traded first (~3,150 symbols ≈ 8 calls each)
 pnpm ingest breadth --years 1
+pnpm ingest index-archive                # older index history from NSE's daily index files (resumable, once)
 pnpm ingest classify                     # NSE sector and size category of every stock (NSE's public files)
 pnpm ingest analytics [--full]           # breadth, regime, sector strength, scores, signals (stored data only)
+pnpm ingest backtest --horizon SWING     # replays the signal rules over the stored history (see BACKTEST.md)
 pnpm ingest daily --max-minutes 100      # scheduled update + resumable backfill (see above)
 pnpm ingest quality                      # recent runs, database size and data-quality issues
 pnpm test:live                           # proves the NSE endpoints are reachable from this machine

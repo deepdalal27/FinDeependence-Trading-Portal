@@ -423,25 +423,40 @@ async function fetchWithNode(url: string, timeoutMs: number): Promise<string> {
 
 const execFileAsync = promisify(execFile);
 
-/** Same request through curl. Some exchange sites refuse Node's HTTP client but serve curl (seen with NSE). */
+/**
+ * Same request through curl. Some exchange sites refuse Node's HTTP client but serve curl (seen with NSE). The
+ * status is read from curl's report, so a 404 is an HttpStatusError here too.
+ */
 async function fetchWithCurl(url: string, timeoutMs: number): Promise<string> {
-  const { stdout } = await execFileAsync("curl", ["-sS", "--fail", "-L", "--compressed", "--max-time", String(Math.ceil(timeoutMs / 1000)), "-A", BROWSER_UA, url], {
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  return stdout;
+  const { stdout } = await execFileAsync(
+    "curl",
+    ["-sS", "-L", "--compressed", "--max-time", String(Math.ceil(timeoutMs / 1000)), "-A", BROWSER_UA, "-w", "\n%{http_code}", url],
+    { maxBuffer: 16 * 1024 * 1024 },
+  );
+  const cut = stdout.lastIndexOf("\n");
+  const status = Number(stdout.slice(cut + 1).trim());
+  if (!(status >= 200 && status < 300)) throw new HttpStatusError(url, status || 0);
+  return stdout.slice(0, cut);
 }
 
-/** Downloads a public file: Node's fetch first, curl if the site refuses it; transient failures are retried. */
+/**
+ * Downloads a public file: Node's fetch first, curl if the site refuses it (and curl from then on, so a refusing
+ * site is not asked twice for every file); transient failures are retried, a 404 is not.
+ */
 export function createPublicFileFetcher(opts: { timeoutMs?: number; retries?: number } = {}): FetchText {
   const timeoutMs = opts.timeoutMs ?? 30_000;
+  let curlOnly = false;
   return (url) =>
     withRetry(
       async () => {
+        if (curlOnly) return fetchWithCurl(url, timeoutMs);
         try {
           return await fetchWithNode(url, timeoutMs);
         } catch (err) {
           if (err instanceof HttpStatusError && err.status !== 403 && err.status !== 401) throw err;
-          return fetchWithCurl(url, timeoutMs);
+          const text = await fetchWithCurl(url, timeoutMs);
+          if (err instanceof HttpStatusError) curlOnly = true;
+          return text;
         }
       },
       { retries: opts.retries ?? 3, baseDelayMs: 1000, maxDelayMs: 8000, isRetryable: (e) => !(e instanceof HttpStatusError && e.status === 404) },

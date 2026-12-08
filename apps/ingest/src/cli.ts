@@ -33,6 +33,7 @@ import { desc } from "drizzle-orm";
 import { writeFileSync } from "node:fs";
 import { runAnalytics, summarizeSignals } from "./analytics.js";
 import { runBacktest } from "./backtest.js";
+import { ingestIndexArchive } from "./index-archive.js";
 import { DEFAULT_INDICES } from "./indices.js";
 import { ingestBreadth, ingestClassification, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
 
@@ -53,6 +54,8 @@ const { positionals, values } = parseArgs({
     to: { type: "string" },
     every: { type: "string" },
     out: { type: "string" },
+    "archive-years": { type: "string" },
+    force: { type: "boolean", default: false },
   },
 });
 
@@ -136,6 +139,8 @@ async function main() {
             return ingestBreadth(deps, addMonths(status.to, -12 * years), status.to);
           }, true],
           [`stock history, all active, ${restYears}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db), restYears), true],
+          // older index history from NSE's daily index files: resumes where it stopped, nothing to do once complete
+          ["index archive", () => ingestIndexArchive(deps, { years: positiveArg(values["archive-years"]) }), true],
           ["analytics", async () => {
             // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
             const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { skipUnchangedFor: process.env.GITHUB_SHA ?? null });
@@ -158,6 +163,15 @@ async function main() {
         }
         log(`daily: done; database ${await sizeMb()} MB`);
         if (failed.length) throw new Error(`daily: ${failed.length} step(s) failed: ${failed.join(", ")}`);
+        break;
+      }
+      case "index-archive": {
+        // Index history before the MCP's two-year window, from NSE's daily index files (one a second).
+        const stats = await ingestIndexArchive(deps, {
+          years: positiveArg(values["archive-years"]), force: values.force,
+          ...(values.from ? { from: values.from } : {}), ...(values.to ? { to: values.to } : {}),
+        });
+        console.log(JSON.stringify(stats, null, 2));
         break;
       }
       case "backtest": {

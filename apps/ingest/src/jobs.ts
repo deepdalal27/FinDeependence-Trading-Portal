@@ -369,7 +369,7 @@ export async function budgetStop(deps: JobDeps, unit: number, every = 25): Promi
   return null;
 }
 
-function markStopped(deps: JobDeps, kind: string, meta: RunMeta, stats: Record<string, number>, reason: StopReason, remaining: number, total: number) {
+export function markStopped(deps: JobDeps, kind: string, meta: RunMeta, stats: Record<string, number>, reason: StopReason, remaining: number, total: number) {
   meta.stopReason = reason;
   stats.remaining = remaining;
   const why = { TIME_BUDGET_REACHED: "time budget reached", STORAGE_BUDGET_REACHED: "database storage budget reached", SOURCE_UNAVAILABLE: "source failing repeatedly" }[reason];

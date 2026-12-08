@@ -9,12 +9,15 @@
  * Sector strength comes from equal-weight composites of the stored stocks, cut at each session, as in the daily job.
  *
  * Known biases, reported with every run: the universe is today's listed stocks (delisted ones are missing:
- * survivorship bias); sector and size labels are today's; the market regime needs NSE index history, which goes
- * back two years. See docs/BACKTEST.md.
+ * survivorship bias); sector and size labels are today's; the earlier years hold only today's most traded stocks.
+ * See docs/BACKTEST.md.
  */
 import { addDays, type IsoDate } from "@fd/core";
 import { adjustPriceBars } from "@fd/data";
-import { insertBacktestRun, listSymbolsWithBars, readClassificationsNearest, readEquityBars, readIndexBars, readMarketRegime, readScalingActions, type LeanBar } from "@fd/db";
+import {
+  earliestStockBarDate, insertBacktestRun, listSymbolsWithBars, readClassificationsNearest, readEquityBars, readIndexBars, readMarketRegime, readScalingActions,
+  type LeanBar,
+} from "@fd/db";
 import {
   calibrationTable, curveStats, DEFAULT_PORTFOLIO_OPTIONS, DEFAULT_SIGNAL_CONFIG, DEFAULT_SIM_RULES, EqualWeightComposites, portfolioBacktest, scoreStocks, sectorStrength,
   signalFor, simulateTrade, stockFeatures, tradeStats, walkForwardFolds, type CurveStats, type PortfolioOptions, type PortfolioResult, type RegimeReport,
@@ -27,10 +30,15 @@ import { inRun, type JobDeps, type JobStats } from "./jobs.js";
 const EVERYTHING: [IsoDate, IsoDate] = ["1900-01-01", "2999-12-31"];
 const SYMBOL_CHUNK = 150;
 const BUYS = new Set(["BUY", "STRONG_BUY"]);
+/** By default the backtest starts once the stored stocks have this many sessions of history (a 200-session trend). */
+export const STOCK_WARMUP_SESSIONS = 200;
 
 export interface BacktestOptions {
   horizon: "SWING" | "POSITIONAL";
-  /** First and last signal sessions (default: the first session with a market regime, and the latest). */
+  /**
+   * First and last signal sessions. Default: the first session with a market regime and with
+   * STOCK_WARMUP_SESSIONS sessions of stored stock history before it; and the latest session.
+   */
   from?: IsoDate;
   to?: IsoDate;
   /** Compute signals every this many sessions (default 1). */
@@ -109,10 +117,13 @@ export async function runBacktest(deps: JobDeps, opts: BacktestOptions): Promise
     const calendar = bench.map((b) => b.date);
     const benchClose = new Map(bench.map((b) => [b.date, b.close]));
     const regimes = new Map((await readMarketRegime(db, ...EVERYTHING)).map((r) => [r.date, r.report as RegimeReport]));
-    const withRegime = calendar.filter((d) => regimes.get(d) && regimes.get(d)!.label !== "INSUFFICIENT_DATA");
+    const firstStock = await earliestStockBarDate(db);
+    const warm = firstStock ? calendar.findIndex((d) => d >= firstStock) : -1;
+    const warmFrom = warm >= 0 ? calendar[warm + STOCK_WARMUP_SESSIONS] : undefined;
+    const withRegime = calendar.filter((d) => regimes.get(d) && regimes.get(d)!.label !== "INSUFFICIENT_DATA" && (!warmFrom || d >= warmFrom));
     const from = opts.from ?? withRegime[0];
     const to = opts.to ?? calendar.at(-1)!;
-    if (!from) throw new Error("No stored market regime: run `pnpm ingest analytics` first");
+    if (!from) throw new Error("No stored market regime after the stocks' warm-up: run `pnpm ingest analytics` first");
     const every = Math.max(1, opts.every ?? 1);
     const signalDates = calendar.filter((d) => d >= from && d <= to).filter((_, i) => i % every === 0);
     stats.sessions = signalDates.length;
@@ -278,6 +289,7 @@ function summarize(
     biases: [
       "Survivorship: the universe is the stocks listed today; stocks delisted during the period are missing, which flatters results",
       "Sector and size labels are today's (NSE's index lists), applied to the whole period",
+      "History depth differs by stock: the 1,000 most traded stocks today have five years of bars, the others two, so the earlier years hold only stocks that are liquid today (a selection bias)",
       "No fundamentals: the positional calls rest on technical evidence only, as in the daily job",
       "Sector composites are built from the stored stocks under today's labels, so they share the survivorship bias",
       "Prices are adjusted for splits and bonuses, not dividends: returns are price returns",

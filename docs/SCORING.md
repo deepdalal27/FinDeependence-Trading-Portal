@@ -140,8 +140,9 @@ the stored bars. A dated history of scores is not kept; every change of signal i
   win rate is attached to any score.
 - **No fundamentals in the automated pipeline** (above), no delivery data, no announcement feed, no surveillance
   lists.
-- **Short benchmark history.** NSE's index history covers two years, so one-year beta, Mansfield strength and the
-  regime have about a year of warm-up behind them.
+- **Benchmark history.** The MCP's index history covers two years; NSE's daily index files extend it back to
+  December 2020 once loaded (see [DATA_PIPELINE.md](DATA_PIPELINE.md)), so one-year beta, Mansfield strength and
+  the regime have their full warm-up.
 - **Gaps.** Sessions where NSE's history returned only a T0 row are missing for that stock (see
   [DATA_PIPELINE.md](DATA_PIPELINE.md)); indicators skip over them rather than invent a bar.
 - **Sector composites use today's membership** for their whole history (survivorship bias, labelled as computed).

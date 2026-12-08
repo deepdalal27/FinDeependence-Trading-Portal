@@ -448,3 +448,72 @@ export const backtestRuns = pgTable("backtest_runs", {
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   runId: uuid("run_id"),
 });
+
+// ---------------------------------------------------------------- the user's own data (Phase 8)
+//
+// Written by the web app. Its database role (fd_web) can read every table but write only these; migration
+// 0006 grants that when the role exists. The portal places no orders: trades are entered by hand.
+
+/**
+ * The user's trades, a manual ledger. Quantity and price as traded; the portfolio adjusts them for later splits and
+ * bonuses on read, as it does the price history.
+ */
+export const portfolioTrades = pgTable(
+  "portfolio_trades",
+  {
+    id: serial("id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    /** BUY or SELL. */
+    side: text("side").notNull(),
+    tradeDate: date("trade_date", { mode: "string" }).notNull(),
+    quantity: doublePrecision("quantity").notNull(),
+    price: doublePrecision("price").notNull(),
+    /** Brokerage, taxes and fees paid on the trade, ₹; 0 when not entered. */
+    charges: doublePrecision("charges").notNull().default(0),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [index("portfolio_trades_symbol_idx").on(t.symbol, t.tradeDate)],
+);
+
+/** The stop and target the user keeps for a holding, in the prices of `basis_date` (adjusted for later splits on read). */
+export const holdingPlans = pgTable("holding_plans", {
+  symbol: text("symbol").primaryKey(),
+  stop: doublePrecision("stop"),
+  target: doublePrecision("target"),
+  basisDate: date("basis_date", { mode: "string" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});
+
+export const watchlists = pgTable(
+  "watchlists",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("watchlists_name_idx").on(t.name)],
+);
+
+/** A stock on a watchlist, with optional price-alert levels in the prices of `basis_date`. */
+export const watchlistItems = pgTable(
+  "watchlist_items",
+  {
+    watchlistId: integer("watchlist_id")
+      .notNull()
+      .references(() => watchlists.id, { onDelete: "cascade" }),
+    symbol: text("symbol").notNull(),
+    alertAbove: doublePrecision("alert_above"),
+    alertBelow: doublePrecision("alert_below"),
+    basisDate: date("basis_date", { mode: "string" }),
+    addedAt: timestamp("added_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.watchlistId, t.symbol] }), index("watchlist_items_symbol_idx").on(t.symbol)],
+);
+
+/** Settings the user changes in the app, one JSON value per key (for example "risk"). */
+export const userSettings = pgTable("user_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});

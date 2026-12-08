@@ -22,3 +22,16 @@ export function NoSession() {
     </div>
   );
 }
+
+/** The tables for the user's own data are added by a migration that the daily data load applies; a deploy can come first. */
+export function UserTablesMissing({ page }: { page: string }) {
+  return (
+    <div className="panel mx-auto max-w-xl p-6">
+      <h1 className="text-xl text-ink">Not ready yet</h1>
+      <p className="mt-2 text-sm text-ink-2">
+        The database has no tables for your {page} yet. The daily data load adds them the next time it runs (weekdays after 20:47 IST),
+        or when it is started by hand from GitHub Actions. Then reload this page.
+      </p>
+    </div>
+  );
+}

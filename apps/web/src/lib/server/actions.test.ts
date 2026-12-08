@@ -1,0 +1,128 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDb, schema, type DbHandle } from "@fd/db";
+import { createSessionToken } from "@/lib/auth";
+import * as actions from "./actions";
+import type { FormState } from "./actions";
+
+/**
+ * The server actions check the session themselves: an action can be called by a direct POST, so the sign-in wall in
+ * front of the pages is not the only guard. Next's request scope is replaced by a cookie set here.
+ */
+const ctx = vi.hoisted(() => {
+  const saved = { password: process.env.PORTAL_PASSWORD, secret: process.env.SESSION_SECRET };
+  process.env.PORTAL_PASSWORD = "test-password-for-actions";
+  process.env.SESSION_SECRET = "test-session-secret-0123456789abcdef0123";
+  return { cookie: undefined as string | undefined, db: null as unknown, refreshed: 0, saved };
+});
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (name: string) => (name === "fd_session" && ctx.cookie ? { name, value: ctx.cookie } : undefined) }),
+}));
+vi.mock("next/cache", () => ({ refresh: () => void ctx.refreshed++ }));
+vi.mock("./db", () => ({ getDb: () => ctx.db }));
+
+const form = (fields: Record<string, string>) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  return fd;
+};
+const session = () => createSessionToken({ password: process.env.PORTAL_PASSWORD!, secret: process.env.SESSION_SECRET! });
+const prov = { source: "test", tool: "test", retrievedAt: "2026-12-08T00:00:00Z" };
+
+let h: DbHandle;
+const count = async () => {
+  const r = (await h.db.execute(
+    "select (select count(*) from portfolio_trades) + (select count(*) from holding_plans) + (select count(*) from watchlists) + (select count(*) from user_settings) as n",
+  )) as unknown as { rows: Array<{ n: number | string }> };
+  return Number(r.rows[0]!.n);
+};
+
+beforeAll(async () => {
+  h = await openDb({ url: null, dataDir: "memory" });
+  await h.db.insert(schema.instrumentClassifications).values({ symbol: "AAA", validFrom: "2026-01-01", listed: true, name: "Alpha", marketCapCategory: "LARGE", ...prov });
+}, 60_000);
+afterAll(async () => {
+  await h?.close();
+  for (const [k, v] of [["PORTAL_PASSWORD", ctx.saved.password], ["SESSION_SECRET", ctx.saved.secret]] as const) {
+    if (v == null) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
+beforeEach(() => {
+  ctx.db = h.db;
+  ctx.cookie = undefined;
+  ctx.refreshed = 0;
+});
+
+const TRADE = { symbol: "AAA", side: "BUY", date: "2026-11-02", quantity: "10", price: "100" };
+
+describe("server actions", () => {
+  it("do nothing without a valid session", async () => {
+    type Action = (prev: FormState, fd: FormData) => Promise<FormState>;
+    const calls: Array<[string, Record<string, string>]> = [
+      ["addTradeAction", TRADE],
+      ["deleteTradeAction", { id: "1" }],
+      ["setPlanAction", { symbol: "AAA", stop: "90" }],
+      ["createWatchlistAction", { name: "List" }],
+      ["renameWatchlistAction", { watchlistId: "1", name: "Other" }],
+      ["deleteWatchlistAction", { watchlistId: "1" }],
+      ["addToWatchlistAction", { watchlistId: "1", symbol: "AAA" }],
+      ["removeFromWatchlistAction", { watchlistId: "1", symbol: "AAA" }],
+      ["setItemAlertsAction", { watchlistId: "1", symbol: "AAA", above: "120" }],
+      ["saveRiskSettingsAction", { capital: "500000", maxPositionPct: "10", maxSectorPct: "25", maxOpenRiskPct: "6", dailyLossLimitPct: "2", maxDrawdownPct: "10", highCorrelation: "0.8" }],
+      ["resetRiskSettingsAction", {}],
+    ];
+    for (const cookie of [undefined, "v1.9999999999.forged", `${session().slice(0, -2)}xx`]) {
+      ctx.cookie = cookie;
+      for (const [name, fields] of calls) {
+        const action = (actions as unknown as Record<string, Action>)[name]!;
+        const r = await action(null, form(fields));
+        expect(r, `${name} with ${cookie}`).toMatchObject({ ok: false, message: "You are signed out. Sign in again, then repeat this." });
+      }
+    }
+    expect(await count()).toBe(0);
+    expect(ctx.refreshed).toBe(0);
+  });
+
+  it("save for a signed-in session, refresh the page and count successes", async () => {
+    ctx.cookie = session();
+    const first = await actions.addTradeAction(null, form(TRADE));
+    expect(first).toEqual({ ok: true, message: "Added: bought 10 AAA on 2026-11-02.", done: 1 });
+    expect(ctx.refreshed).toBe(1);
+    const second = await actions.addTradeAction(first, form({ ...TRADE, side: "SELL", quantity: "4" }));
+    expect(second).toMatchObject({ ok: true, done: 2 });
+    expect(await count()).toBe(2);
+  });
+
+  it("keep what was typed when a form fails", async () => {
+    ctx.cookie = session();
+    const r = await actions.addTradeAction({ ok: true, message: "", done: 3 }, form({ ...TRADE, symbol: "ZZZ", note: "typed" }));
+    expect(r).toEqual({
+      ok: false,
+      message: "ZZZ is not a stock the portal has data for. Check the NSE symbol.",
+      done: 3,
+      values: { symbol: "ZZZ", side: "BUY", date: "2026-11-02", quantity: "10", price: "100", charges: "", note: "typed" },
+    });
+    expect(ctx.refreshed).toBe(0);
+  });
+
+  it("explain a missing database, missing tables and a refused write", async () => {
+    ctx.cookie = session();
+    ctx.db = null;
+    expect(await actions.createWatchlistAction(null, form({ name: "X" }))).toMatchObject({ ok: false, message: "The database is not connected." });
+    const failing = (code: string) => ({ execute: async () => Promise.reject(Object.assign(new Error("failed"), { cause: { code, message: "no" } })) });
+    ctx.db = failing("42P01");
+    expect((await actions.createWatchlistAction(null, form({ name: "X" })))?.message).toBe("The tables for your own data are not in the database yet. The next daily data load adds them.");
+    ctx.db = failing("42501");
+    expect((await actions.createWatchlistAction(null, form({ name: "X" })))?.message).toMatch(/^The site's database login may not save this yet/);
+    ctx.db = failing("57P01");
+    expect((await actions.createWatchlistAction(null, form({ name: "X" })))?.message).toBe("The database did not save this. Try again in a minute.");
+  });
+
+  it("refuse a malformed row id", async () => {
+    ctx.cookie = session();
+    for (const id of ["", "-1", "1.5", "1e3", "1; drop table portfolio_trades"]) {
+      expect(await actions.deleteTradeAction(null, form({ id })), id).toMatchObject({ ok: false, message: "No such trade." });
+    }
+  });
+});

@@ -43,6 +43,13 @@
       "when": 1796688658553,
       "tag": "0005_forward_outcomes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796742206607,
+      "tag": "0006_user_data",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,11 @@
-# Web app (Phase 7)
+# Web app (Phases 7 and 8)
 
-`apps/web` is the portal's terminal: a private, read-only Next.js app over the database that the daily jobs fill.
-It computes nothing of its own: every score, call, plan and backtest figure is read from the tables written by
+`apps/web` is the portal's terminal: a private Next.js app over the database that the daily jobs fill. It computes
+no market figure of its own: every score, call, plan and backtest figure is read from the tables written by
 `apps/ingest` (analytics, forward record, backtest), and every page says where its numbers come from and how old
-they are.
+they are. The one thing it writes is the owner's own data (Phase 8): trades, stops and targets for holdings,
+watchlists and risk limits. The portfolio's figures are computed from those with the pure functions in
+`packages/quant` (`portfolio/ledger.ts`, `risk`), the same ones the signals use. It places no orders.
 
 ## Pages
 
@@ -16,6 +18,9 @@ they are.
 | Markets (`/markets`) | Broad indices over a session, a month, a quarter and a year; trend scores; a year of breadth; the session's biggest rises and falls; sector rotation against Nifty 50 for NSE sector and thematic indices and for equal-weight composites of each sector's stocks |
 | Backtests (`/backtests`, `/backtests/[id]`) | Each horizon's latest point-in-time run against Nifty 50, every stored run, and one run in full: trade statistics with intervals, the portfolio against Nifty 50 with drawdowns and calendar years, quarterly folds, calibration of confidence, splits by regime, size, entry and call, costs and known biases |
 | Methodology (`/methodology`) | Data sources and delays, how scores, calls and plans are made (weights and thresholds read from the code's defaults), how backtests work, and the portal's limits |
+| Portfolio (`/portfolio`) | Holdings built from the trades entered on the page, valued at the latest close: average cost (buy charges included), unrealised and realised profit, each holding's stop and target (the owner's, or the swing signal's stop for reference) with warnings when a close is below the stop or at the target; the account's value against Nifty 50; closed positions; risk against the limits in Settings (open risk to the stops, drawdown, correlation, concentration, daily loss); allocation by sector and size; the trade ledger |
+| Watchlists (`/watchlists`) | Named lists of stocks with the latest close, the day's and 21 sessions' change, the swing and positional calls, and optional price levels above and below that are marked once a close reaches them |
+| Settings (`/settings`) | Trading capital (the portfolio's cash starts from it) and the limits the portfolio is checked against: largest position and sector, total risk to the stops, daily loss, drawdown and the correlation counted as high |
 | More (`/more`) | Links to the pages above that the phone menu has no room for, and sign-out |
 
 Confidence is shown as agreement of evidence, never as a probability, and both horizons carry their backtest
@@ -31,11 +36,35 @@ insufficient data rather than a guess.
 - Every query selects only the columns a page shows; long series are thinned in SQL (the equity curve to about 640
   points, keeping both drawdown troughs). The free Neon plan allows 5 GB of transfer a month, and a page is read from
   the database at most once an hour, so a single user stays far below it.
-- The app should connect with a role that can only `SELECT`. Without `DATABASE_URL` every page says the database is
-  not connected; with a database that has no analysed session yet, the pages say so.
+- The app should connect with a role that can read every table and write only the owner's own data (see "Hosting").
+  Without `DATABASE_URL` every page says the database is not connected; with a database that has no analysed session
+  yet, the pages say so.
+- Portfolio, watchlists and settings are rendered on every visit (they change when the owner saves) and read only
+  what they show: closes of each stock in the ledger over the sessions it was held (at most three years), 200 days
+  of the stocks held now for correlations, the last 23 closes of watched stocks, Nifty 50 over the same span, and
+  the latest session's calls for those stocks.
 - Development data: `apps/ingest/scripts/seed-dev.ts` fills a local database with 120 made-up stocks ("Dev data …")
   through the real jobs. It refuses any database that is not on the same machine, and every page shows a banner
   while the database holds it.
+
+## The owner's data (Phase 8)
+
+- Tables (migration `0006_user_data`): `portfolio_trades` (a ledger of buys and sells with charges), `holding_plans`
+  (a stop and target per holding, with the session they were set in), `watchlists` and `watchlist_items` (with
+  optional alert levels and their session), and `user_settings` (the risk limits, as JSON). Any job of
+  `apps/ingest` applies migrations when it opens the database, so the daily load creates them; until then the pages
+  say the tables are missing.
+- Prices are entered as traded. Holdings, levels and closes are put in today's share terms with the split and bonus
+  factors the rest of the portal uses, so a split after a trade, a stop or an alert level does not break it.
+- Holdings use average cost: a sale realises its proceeds after charges less the average cost of the shares sold.
+  The account's value at each close is the trading capital less purchases plus sales after charges, plus holdings
+  at that close. Dividends, deposits and withdrawals are not recorded, so the value leaves them out.
+- Saving is validated on the server (a stock the portal knows, a real date that is not in the future, positive
+  numbers, limits within sensible ranges) and every message says what to change. A sale of more shares than were
+  held at that date is kept but reported on the page, and only the shares held count. Removing a trade, a list or a
+  stock needs a second tap.
+- Alert levels and stop or target warnings are checked against the latest close each time a page is opened. Phase
+  8b adds checks after each daily load; nothing watches prices during the session.
 
 ## Sign-in and security
 
@@ -52,6 +81,10 @@ insufficient data rather than a guess.
   framing), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, HSTS and `noindex`. Scripts are
   allowed inline because static pages cannot carry per-request nonces.
 - No secret reaches the browser: CI checks every page and every script it loads for the configured secrets.
+- Saving goes through Next.js server functions. Their ids are in the public scripts, so anyone can post to one
+  directly; each one therefore checks the session itself before touching the database, besides the proxy's check of
+  the page it is posted to. Next.js refuses a call whose `Origin` is another site, and the session cookie is not sent
+  with cross-site posts. The smoke test calls one with and without a session.
 
 ## Run it locally
 
@@ -67,11 +100,14 @@ pnpm --filter @fd/web dev
 ## Tests
 
 - Unit tests (`pnpm test`): sign-in tokens and redirects, backtest verdicts, the day's risks, backtest formatting,
-  and the database queries against an in-memory Postgres (PGlite).
+  and the database queries against an in-memory Postgres (PGlite); for Phase 8, the ledger and portfolio maths
+  (splits and bonuses after a trade, average cost and partial sales, sales of shares not held, missing or old
+  prices), validation messages, every write, and the server functions refusing to run without a session.
 - Smoke test (`apps/web/src/pages.smoke.test.ts`, CI job "web"): seeds a fresh Postgres with the development data,
   builds the app, starts it and checks sign-in protection on every page, sign-in and sign-out, forged and expired
-  cookies, every page rendering with data, 404s, the revalidation hook, and that no secret appears in a page or a
-  script.
+  cookies, every page rendering with data (the development data includes trades, plans, watchlists and settings),
+  404s, the revalidation hook, that a server function runs only with a session, and that no secret appears in a page
+  or a script.
 
 ## Module setup
 
@@ -89,7 +125,9 @@ four hours of active CPU, 100 GB of transfer) is far above one person's use. The
 
 1. **A read-only database role.** Create it through Neon's API or CLI with read-only access to schema `public`
    (`neon roles create --access read_only`), not in the console: console roles can write to every table. Then, in
-   the Neon console, reset that role's password and copy its pooled connection string.
+   the Neon console, reset that role's password and copy its pooled connection string. The portal's role is named
+   `fd_web`: migration `0006_user_data` lets a role of that name insert, update and delete in the five tables of the
+   owner's data, and nowhere else.
 2. **The Vercel project.** Sign up with GitHub, import this repository, set the root directory to `apps/web`, and
    add the environment variables `DATABASE_URL` (that connection string), `PORTAL_PASSWORD` (a long generated
    password), `SESSION_SECRET` and `REVALIDATE_SECRET` (each at least 32 random characters). `apps/web/vercel.json`
@@ -103,7 +141,9 @@ database, which keeps the database reads fast.
 
 ## Not done yet
 
-- Portfolio monitor, watchlists, alerts and settings (Phase 8).
+- Alerts after each daily load, with an alerts page and settings to switch them (Phase 8b).
+- Position sizes on the trade plans from the risk per trade and the traded value (the signals compute them; the
+  pages do not show them yet).
 - Pages the brief lists that are not built: a fundamental research page and the investment horizon (both need
   fundamentals in the pipeline, which waits on StockScans access), a multi-timeframe technical page, per-index and
   per-sector pages with constituents, the research desk, and a backtest builder (backtests run on GitHub from the

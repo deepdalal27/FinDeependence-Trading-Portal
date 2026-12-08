@@ -71,8 +71,11 @@ export function chaikinMoneyFlow(high: Input, low: Input, close: Input, volume: 
 export function moneyFlowIndex(high: Input, low: Input, close: Input, volume: Input, period = 14): Series {
   assertPeriod("period", period);
   const tp = combine((h, l, c) => (h + l + c) / 3, high, low, close);
-  const pos = combine((t, p, v) => (t > p ? t * v : 0), tp, lag(tp), volume);
-  const neg = combine((t, p, v) => (t < p ? t * v : 0), tp, lag(tp), volume);
+  // A typical price that is unchanged in decimal terms can differ by floating-point noise, depending on how
+  // h + l + c rounds; within 1e-14 relative it counts as unchanged (no flow), as in TA-Lib 0.8.
+  const moved = (t: number, p: number) => Math.abs(t - p) > 1e-14 * (Math.abs(t) + Math.abs(p));
+  const pos = combine((t, p, v) => (t > p && moved(t, p) ? t * v : 0), tp, lag(tp), volume);
+  const neg = combine((t, p, v) => (t < p && moved(t, p) ? t * v : 0), tp, lag(tp), volume);
   return combine((p, n) => (p + n > 0 ? (100 * p) / (p + n) : NaN), rollingSum(pos, period), rollingSum(neg, period));
 }
 

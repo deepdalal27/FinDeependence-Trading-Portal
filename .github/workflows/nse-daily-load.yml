@@ -8,10 +8,15 @@
 #   repositories after 60 days without commits; "Run workflow" on the Actions tab starts one by hand.
 name: NSE daily load
 
+# GitHub starts scheduled runs late, or drops them, when its servers are busy, above all at the start of an hour
+# (on 7 Dec 2026 the 07:00 IST run started 8.5 hours late and the 20:30 IST run never started). So the times are
+# off the hour and half hour, and a later run backs up each weekday's load: a run with nothing new to fetch takes a
+# few minutes and skips analytics.
 on:
   schedule:
-    - cron: "0 15 * * 1-5" # 20:30 IST, Mon–Fri: after the day's end-of-day files
-    - cron: "30 1 * * *" # 07:00 IST daily: catch-up, and backfill while history is incomplete
+    - cron: "17 15 * * 1-5" # 20:47 IST, Mon–Fri: after the day's end-of-day files
+    - cron: "43 17 * * 1-5" # 23:13 IST, Mon–Fri: backup of the run above
+    - cron: "11 2 * * *" # 07:41 IST daily: catch-up, and backfill while history is incomplete
   workflow_dispatch:
     inputs:
       top:

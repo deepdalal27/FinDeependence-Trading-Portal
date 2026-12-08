@@ -95,8 +95,10 @@ by it. Factor: bonus *a:b* → b/(a+b); split from face value F₁ to F₂ → F
 
 ## Scheduled loads (GitHub Actions)
 
-`.github/workflows/nse-daily-load.yml` runs `pnpm ingest daily` on GitHub's servers at 20:30 IST on weekdays and
-07:00 IST daily, plus on demand ("Run workflow"). It stores data in the Postgres database named by the repository
+`.github/workflows/nse-daily-load.yml` runs `pnpm ingest daily` on GitHub's servers at 20:47 IST on weekdays (with a
+backup run at 23:13 IST) and 07:41 IST daily, plus on demand ("Run workflow"). GitHub starts scheduled runs late or
+drops them when busy, above all on the hour (on 7 Dec 2026 one started 8.5 hours late and another never started),
+hence the odd minutes and the backup; a run with nothing new to fetch takes a few minutes and skips analytics. It stores data in the Postgres database named by the repository
 secret `DATABASE_URL`; without it the run does nothing. `daily` works in priority order: index history, the
 delayed live snapshot (which registers the universe and each stock's turnover), classification from NSE's public
 files (sector and size category, see [REGIME_SECTORS.md](REGIME_SECTORS.md)), the 1,000 most traded stocks with

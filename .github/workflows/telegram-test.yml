@@ -1,0 +1,28 @@
+# Sends one test message to the Telegram chat that receives the portal's alerts (docs/WEB.md, "Alerts"), to check
+# the repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. Start it from the Actions tab ("Run workflow").
+# Needs no database. The log never shows either secret or the message.
+name: Telegram test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Send a test message
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: pnpm ingest notify --test

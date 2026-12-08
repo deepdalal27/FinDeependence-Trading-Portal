@@ -12,13 +12,16 @@ const ctx = vi.hoisted(() => {
   const saved = { password: process.env.PORTAL_PASSWORD, secret: process.env.SESSION_SECRET };
   process.env.PORTAL_PASSWORD = "test-password-for-actions";
   process.env.SESSION_SECRET = "test-session-secret-0123456789abcdef0123";
-  return { cookie: undefined as string | undefined, db: null as unknown, refreshed: 0, saved };
+  return { cookie: undefined as string | undefined, db: null as unknown, refreshed: 0, revalidated: [] as string[], saved };
 });
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (name === "fd_session" && ctx.cookie ? { name, value: ctx.cookie } : undefined) }),
 }));
-vi.mock("next/cache", () => ({ refresh: () => void ctx.refreshed++ }));
+vi.mock("next/cache", () => ({
+  refresh: () => void ctx.refreshed++,
+  revalidatePath: (path: string, type?: string) => void ctx.revalidated.push(`${path} ${type ?? ""}`.trim()),
+}));
 vi.mock("./db", () => ({ getDb: () => ctx.db }));
 
 const form = (fields: Record<string, string>) => {
@@ -40,6 +43,10 @@ const count = async () => {
 beforeAll(async () => {
   h = await openDb({ url: null, dataDir: "memory" });
   await h.db.insert(schema.instrumentClassifications).values({ symbol: "AAA", validFrom: "2026-01-01", listed: true, name: "Alpha", marketCapCategory: "LARGE", ...prov });
+  await h.db.insert(schema.alertEvents).values({
+    key: "VOLUME:AAA:2026-12-07", session: "2026-12-07", kind: "VOLUME", symbol: "AAA", source: "WATCHLIST", severity: 0,
+    title: "AAA traded 3.0 times its usual volume", message: "Closed at ₹100.00.", detail: {},
+  });
 }, 60_000);
 afterAll(async () => {
   await h?.close();
@@ -52,7 +59,12 @@ beforeEach(() => {
   ctx.db = h.db;
   ctx.cookie = undefined;
   ctx.refreshed = 0;
+  ctx.revalidated = [];
 });
+const unread = async () => {
+  const r = (await h.db.execute("select count(*)::int as n from alert_events where read_at is null")) as unknown as { rows: Array<{ n: number }> };
+  return r.rows[0]!.n;
+};
 
 const TRADE = { symbol: "AAA", side: "BUY", date: "2026-11-02", quantity: "10", price: "100" };
 
@@ -71,6 +83,8 @@ describe("server actions", () => {
       ["setItemAlertsAction", { watchlistId: "1", symbol: "AAA", above: "120" }],
       ["saveRiskSettingsAction", { capital: "500000", maxPositionPct: "10", maxSectorPct: "25", maxOpenRiskPct: "6", dailyLossLimitPct: "2", maxDrawdownPct: "10", highCorrelation: "0.8" }],
       ["resetRiskSettingsAction", {}],
+      ["markAllAlertsReadAction", {}],
+      ["saveAlertSettingsAction", { stopsAndTargets: "on", volumeMultiple: "3" }],
     ];
     for (const cookie of [undefined, "v1.9999999999.forged", `${session().slice(0, -2)}xx`]) {
       ctx.cookie = cookie;
@@ -81,7 +95,9 @@ describe("server actions", () => {
       }
     }
     expect(await count()).toBe(0);
+    expect(await unread()).toBe(1);
     expect(ctx.refreshed).toBe(0);
+    expect(ctx.revalidated).toEqual([]);
   });
 
   it("save for a signed-in session, refresh the page and count successes", async () => {
@@ -112,7 +128,7 @@ describe("server actions", () => {
     expect(await actions.createWatchlistAction(null, form({ name: "X" }))).toMatchObject({ ok: false, message: "The database is not connected." });
     const failing = (code: string) => ({ execute: async () => Promise.reject(Object.assign(new Error("failed"), { cause: { code, message: "no" } })) });
     ctx.db = failing("42P01");
-    expect((await actions.createWatchlistAction(null, form({ name: "X" })))?.message).toBe("The tables for your own data are not in the database yet. The next daily data load adds them.");
+    expect((await actions.createWatchlistAction(null, form({ name: "X" })))?.message).toBe("The tables for this are not in the database yet. The next daily data load adds them.");
     ctx.db = failing("42501");
     expect((await actions.createWatchlistAction(null, form({ name: "X" })))?.message).toMatch(/^The site's database login may not save this yet/);
     ctx.db = failing("57P01");
@@ -124,5 +140,26 @@ describe("server actions", () => {
     for (const id of ["", "-1", "1.5", "1e3", "1; drop table portfolio_trades"]) {
       expect(await actions.deleteTradeAction(null, form({ id })), id).toMatchObject({ ok: false, message: "No such trade." });
     }
+  });
+
+  it("mark the alerts read and rebuild every page, whose menus show the unread count", async () => {
+    ctx.cookie = session();
+    expect(await actions.markAllAlertsReadAction(null, form({}))).toEqual({ ok: true, message: "Marked 1 alert read.", done: 1 });
+    expect(await unread()).toBe(0);
+    expect(ctx.revalidated).toEqual(["/ layout"]);
+    expect(await actions.markAllAlertsReadAction(null, form({}))).toMatchObject({ ok: true, message: "There were no unread alerts." });
+  });
+
+  it("save the alert switches: an unticked box is off, and a bad volume multiple keeps what was typed", async () => {
+    ctx.cookie = session();
+    const saved = await actions.saveAlertSettingsAction(null, form({ stopsAndTargets: "on", regime: "on", telegram: "on", volumeMultiple: "2.5×" }));
+    expect(saved).toEqual({ ok: true, message: "Saved the alert settings. They apply from the next daily load.", done: 1 });
+    const r = (await h.db.execute("select value from user_settings where key = 'alerts'")) as unknown as { rows: Array<{ value: unknown }> };
+    expect(r.rows[0]!.value).toEqual({
+      stopsAndTargets: true, watchLevels: false, callChanges: false, regime: true, breakouts: false, unusualVolume: false, volumeMultiple: 2.5, telegram: true,
+    });
+    const bad = await actions.saveAlertSettingsAction(saved, form({ unusualVolume: "on", volumeMultiple: "20" }));
+    expect(bad).toMatchObject({ ok: false, message: "The volume multiple must be between 1.5 and 10.", done: 1 });
+    expect(bad?.values).toMatchObject({ unusualVolume: "on", volumeMultiple: "20", telegram: "" });
   });
 });

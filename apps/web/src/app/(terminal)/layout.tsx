@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { RailNav, TabBar } from "@/components/Nav";
 import { Wordmark } from "@/components/Logo";
 import { DevDataBanner, StatusBar } from "@/components/StatusBar";
-import { loadRegime, loadStatus } from "@/lib/server/data";
+import { loadRegime, loadStatus, loadUnreadAlerts } from "@/lib/server/data";
 
 export const revalidate = 3600;
 
 export default async function TerminalLayout({ children }: { children: ReactNode }) {
-  const [status, regime] = await Promise.all([loadStatus(), loadRegime()]);
+  const [status, regime, alerts] = await Promise.all([loadStatus(), loadRegime(), loadUnreadAlerts()]);
   const builtAt = new Date();
   return (
     <div className="lg:grid lg:grid-cols-[212px_minmax(0,1fr)]">
@@ -15,7 +15,7 @@ export default async function TerminalLayout({ children }: { children: ReactNode
         <div className="px-3 pb-5">
           <Wordmark />
         </div>
-        <RailNav />
+        <RailNav alerts={alerts} />
         <div className="mt-auto space-y-3 px-3 text-2xs leading-4 text-ink-3">
           <p>Research and paper trading only. Not investment advice; no orders are placed.</p>
           <form method="post" action="/api/session">
@@ -27,11 +27,11 @@ export default async function TerminalLayout({ children }: { children: ReactNode
         </div>
       </aside>
       <div className="min-w-0">
-        <StatusBar status={status} regime={regime} builtAt={builtAt} />
+        <StatusBar status={status} regime={regime} builtAt={builtAt} alerts={alerts} />
         {status?.devData ? <DevDataBanner /> : null}
         <main className="mx-auto w-full max-w-[1480px] px-3 pt-4 pb-24 sm:px-4 lg:px-6 lg:pb-10">{children}</main>
       </div>
-      <TabBar />
+      <TabBar alerts={alerts} />
     </div>
   );
 }

@@ -36,8 +36,12 @@ const PAGES: Array<[path: string, expected: string]> = [
   ["/stock/DEVIT03", ">DEVIT03</h1>"],
   ["/portfolio", ">Holdings</h2>"],
   ["/watchlists", ">Dev breakouts</h2>"],
+  ["/alerts", "DEVHLT02 closed at or below your stop"],
   ["/settings", ">Risk limits</h2>"],
 ];
+
+/** The unread-alerts link in the status bar of every page. */
+const UNREAD = /<span class="num">\d+<\/span> new alert/;
 
 describe.skipIf(!base)("web app smoke test", () => {
   /** Values that must never reach a browser. */
@@ -171,6 +175,34 @@ describe.skipIf(!base)("web app smoke test", () => {
     expect(page.status).toBe(307);
     for (const path of ["/login", "/api/session"]) {
       expect(await (await call(path)).text(), path).not.toContain("is not a stock the portal has data for");
+    }
+  });
+
+  it("marks the alerts read only for a signed-in session, after which no page shows them as new", async () => {
+    const page = bodies.get("/alerts") ?? "";
+    for (const path of ["/markets", "/alerts"]) expect(bodies.get(path), path).toMatch(UNREAD);
+    const scripts = new Set<string>();
+    for (const m of page.matchAll(/<script[^>]+src="(\/_next\/static\/[^"]+\.js)"/g)) scripts.add(m[1]!);
+    let id: string | undefined;
+    for (const src of scripts) {
+      id ??= /createServerReference\)\("([0-9a-f]{20,})",[^)]*?"markAllAlertsReadAction"/.exec(await (await get(src)).text())?.[1];
+    }
+    expect(id, "the alerts page's scripts reference the mark-read action").toBeDefined();
+    const call = (withCookie?: string) => {
+      const fd = new FormData();
+      fd.append("0", JSON.stringify([null, "$K1"]));
+      return fetch(new URL("/alerts", base), { method: "POST", redirect: "manual", body: fd, headers: { "next-action": id!, origin, accept: "text/x-component", ...(withCookie ? { cookie: withCookie } : {}) } });
+    };
+    expect((await call()).status).toBe(307);
+    expect(await (await get("/alerts", cookie)).text()).toMatch(UNREAD);
+    const ran = await call(cookie);
+    expect(ran.status).toBe(200);
+    expect(await ran.text()).toMatch(/Marked \d+ alerts? read/);
+    // The action rebuilds every page, so the menus of the pages kept for an hour drop the count too.
+    for (const path of ["/alerts", "/markets", "/"]) {
+      const body = await (await get(path, cookie)).text();
+      expect(body, path).not.toMatch(UNREAD);
+      expect(body, path).not.toContain('id="__next_error__"');
     }
   });
 

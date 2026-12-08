@@ -1,6 +1,7 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
+import * as a from "./alerts";
 import { getDb } from "./db";
 import { hasSession } from "./session";
 import type { Db } from "./types";
@@ -41,7 +42,7 @@ function pgCode(e: unknown): string | undefined {
 
 function explain(e: unknown): string {
   const code = pgCode(e);
-  if (code === "42P01") return "The tables for your own data are not in the database yet. The next daily data load adds them.";
+  if (code === "42P01") return "The tables for this are not in the database yet. The next daily data load adds them.";
   if (code === "42501") return "The site's database login may not save this yet. The daily data load allows it when it adds the tables: run the load once more.";
   const cause = (e as { cause?: { message?: unknown } } | null)?.cause?.message;
   console.error("[actions] write failed:", code ?? "", typeof cause === "string" ? cause : e instanceof Error ? e.name : "");
@@ -136,4 +137,20 @@ export async function saveRiskSettingsAction(prev: FormState, fd: FormData): Pro
 
 export async function resetRiskSettingsAction(prev: FormState, fd: FormData): Promise<FormState> {
   return run(prev, fd, [], (db) => u.resetRiskSettings(db));
+}
+
+// ---------------------------------------------------------------- alerts
+
+export async function markAllAlertsReadAction(prev: FormState, fd: FormData): Promise<FormState> {
+  const state = await run(prev, fd, [], (db) => a.markAllAlertsRead(db));
+  // Every page shows the unread count in its menu, and most pages are kept for up to an hour: rebuild them.
+  if (state?.ok) revalidatePath("/", "layout");
+  return state;
+}
+
+export async function saveAlertSettingsAction(prev: FormState, fd: FormData): Promise<FormState> {
+  return run(prev, fd, a.ALERT_FIELDS, async (db) => {
+    const p = a.alertSettingsInput.safeParse(fields(fd, a.ALERT_FIELDS));
+    return p.success ? a.saveAlertSettings(db, p.data) : invalid(u.firstIssue(p.error));
+  });
 }

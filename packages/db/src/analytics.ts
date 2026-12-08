@@ -212,12 +212,17 @@ export async function readEquityBars(db: Db, symbols: readonly string[], from: I
   return out;
 }
 
-/** Split and bonus actions of every symbol (for adjusting on read), by symbol. */
-export async function readScalingActions(db: Db): Promise<Map<string, Array<{ exDate: IsoDate; adjustmentFactor: number; actionType: string }>>> {
+/** Split and bonus actions (for adjusting on read), by symbol: of every symbol, or of `symbols` only. */
+export async function readScalingActions(db: Db, symbols?: readonly string[]): Promise<Map<string, Array<{ exDate: IsoDate; adjustmentFactor: number; actionType: string }>>> {
+  if (symbols && !symbols.length) return new Map();
   const rows = await db
     .select({ symbol: corporateActions.symbol, exDate: corporateActions.exDate, adjustmentFactor: corporateActions.adjustmentFactor, actionType: corporateActions.actionType })
     .from(corporateActions)
-    .where(and(inArray(corporateActions.actionType, ["SPLIT", "BONUS"]), ne(corporateActions.adjustmentFactor, 1)))
+    .where(and(
+      inArray(corporateActions.actionType, ["SPLIT", "BONUS"]),
+      ne(corporateActions.adjustmentFactor, 1),
+      ...(symbols ? [inArray(corporateActions.symbol, [...symbols])] : []),
+    ))
     .orderBy(asc(corporateActions.symbol), asc(corporateActions.exDate));
   const out = new Map<string, Array<{ exDate: IsoDate; adjustmentFactor: number; actionType: string }>>();
   for (const r of rows) {

@@ -184,9 +184,14 @@ describe("point-in-time universe from NSE's archive", () => {
   it("backtests over it: point-in-time breadth and regime, stocks that stopped trading, a check against the stored bars", async () => {
     const { fetchBytes, fetchText, asked } = fakeArchive();
     const deps = { db: h.db, bhavcopy: fakeMcp([]), live: fakeMcp([]) };
-    const opts = { horizon: "SWING" as const, from: ds[N - 100]!, to: ds[N - 15]!, universe: "archive" as const, archiveCacheDir: cacheDir, archiveMinIntervalMs: 0, fetchBytes, fetchText };
+    const handedOver: number[] = [];
+    const opts = {
+      horizon: "SWING" as const, from: ds[N - 100]!, to: ds[N - 15]!, universe: "archive" as const, archiveCacheDir: cacheDir, archiveMinIntervalMs: 0, fetchBytes, fetchText,
+      beforeStore: (_s: unknown, t: readonly unknown[]) => void handedOver.push(t.length),
+    };
     const res = await runBacktest(deps, opts);
     expect(res.status).toBe("SUCCEEDED");
+    expect(handedOver).toEqual([res.trades.length]); // the results reach the caller before they are stored
     const s = res.summary!;
     expect(s.universe).toMatchObject({ kind: "ARCHIVE", stocks: LISTED.length + 1, stoppedTrading: 1 });
     expect(s.universe.archive).toMatchObject({ files: N - 1, downloaded: N - 1, fromCache: 0, missing: 1, renamedStocks: 1, missingSessions: [ds[MISSING]] });

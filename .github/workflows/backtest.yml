@@ -83,8 +83,10 @@ jobs:
           path: ${{ runner.temp }}/nse-archive
           key: nse-archive-v1-${{ github.run_id }}
       - name: Summary
-        if: success()
+        # also after a failed database write: the file is written before the summary is stored
+        if: always()
         run: |
+          [ -f "$RUNNER_TEMP/backtest.json" ] || { echo "No result file (the run stopped before its results)."; exit 0; }
           {
             echo "### Backtest summary (decision support, not advice; see docs/BACKTEST.md for the biases)"
             echo '```json'
@@ -92,8 +94,9 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: always()
         with:
           name: backtest-${{ inputs.horizon }}-${{ github.run_id }}
           path: ${{ runner.temp }}/backtest.json
           retention-days: 30
+          if-no-files-found: ignore

@@ -219,6 +219,26 @@ describe.skipIf(!base)("web app smoke test", () => {
     expect(settings).toContain("Match my device");
   });
 
+  it("shows the round logo, whose files and the app icons load before signing in", async () => {
+    const login = await (await get("/login")).text();
+    expect(login).toContain("/brand/fd-round-");
+    expect(login).toMatch(/<link rel="icon" href="\/icon\.png[^"]*"/);
+    expect(login).toMatch(/<link rel="apple-touch-icon" href="\/apple-icon\.png[^"]*"/);
+    const home = bodies.get("/") ?? (await (await get("/", cookie)).text());
+    expect(home).toContain("/brand/fd-round-");
+    const files: Array<[path: string, type: string]> = [
+      ["/brand/fd-round-128.webp", "image/webp"],
+      ["/brand/fd-round-768.webp", "image/webp"],
+      ["/icon.png", "image/png"],
+      ["/apple-icon.png", "image/png"],
+    ];
+    for (const [path, type] of files) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("content-type"), path).toBe(type);
+    }
+  });
+
   it("carries a stock from its page into the watchlist and trade forms", async () => {
     const stock = bodies.get("/stock/DEVIT03") ?? (await (await get("/stock/DEVIT03", cookie)).text());
     expect(stock).toContain('href="/watchlists?add=DEVIT03#add-to-list"');

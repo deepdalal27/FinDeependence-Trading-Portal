@@ -37,9 +37,14 @@ insufficient data rather than a guess.
   section of Settings and the search box all switch it.
 - **How it works.** Every colour is a CSS variable in `app/globals.css`: the dark values in `@theme`, the light ones
   under `:root[data-theme="light"]`, so components need no theme classes (the `light:` variant exists for the rare
-  exception, such as the logo's two drawings). The server always sends `data-theme="dark"`; a script in the head
+  exception, such as the theme button's sun and moon). The server always sends `data-theme="dark"`; a script in the head
   (`lib/theme.ts`) applies the saved theme while the page is parsed, so there is no flash, and the pages stay static.
   The candle chart draws on a canvas, so it reads the variables when drawn and is drawn again after a switch.
+- **The logo.** The round FinDeependence logo, exactly as the brand uses it (white disc, charcoal lettering, green
+  leaves, teal line, "Freedom with finance"), the same in both themes: large at the top of the side menu, on the
+  sign-in page and at the top of the phone's More page, small in the phone's top bar, and as the browser tab and
+  home-screen icons. `components/Logo.tsx`; the files in `public/brand` come at four widths so each screen gets a
+  sharp one.
 - **Built for long days.** No pure black or white surface, body text a step below full brightness, colour only for
   meaning. `lib/theme.test.ts` reads both palettes from `globals.css` and checks every text colour at 4.5:1 or more
   on every surface, the signal colours on their soft fills, and text on the gold, up and down fills.
@@ -156,7 +161,8 @@ connected yet), and moves during the session.
 - One password for the whole portal (`PORTAL_PASSWORD`, at least 12 characters) and a signing secret
   (`SESSION_SECRET`, at least 32). Without both, nobody can sign in: the app fails closed.
 - `src/proxy.ts` checks the session before anything is served, cached pages included; only the sign-in page, the
-  sign-in endpoint, the revalidation hook (which checks its own secret) and static files are open.
+  sign-in endpoint, the revalidation hook (which checks its own secret), the logo files under `/brand`, the app
+  icons and static files are open.
 - The session is a cookie (`fd_session`: HttpOnly, SameSite=Lax, Secure in production) holding an expiry and an
   HMAC-SHA256 signature, valid 30 days. The signing key is derived from both the secret and the password, so
   changing either signs every device out. Signing out deletes the cookie on that device only.
@@ -196,8 +202,8 @@ pnpm --filter @fd/web dev
   cookies, every page rendering with data (the development data includes trades, plans, watchlists, settings and
   the alerts they raise), 404s, the revalidation hook, that a server function runs only with a session (adding a
   trade, marking alerts read, after which no page shows them as new), that every page is sent dark with the theme
-  script, that a stock page's buttons carry the symbol into the watchlist and trade forms, and that no secret appears
-  in a page or a script.
+  script, that the round logo and the app icons load before sign-in, that a stock page's buttons carry the symbol
+  into the watchlist and trade forms, and that no secret appears in a page or a script.
 
 ## Module setup
 

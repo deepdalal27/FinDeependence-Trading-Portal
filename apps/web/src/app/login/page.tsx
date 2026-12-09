@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LogoLockup } from "@/components/Logo";
+import { LogoRound } from "@/components/Logo";
 import { authConfig, safeNextPath } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -25,7 +25,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       </svg>
       <div className="relative w-full max-w-[380px]">
         <div className="mb-9 flex justify-center">
-          <LogoLockup height={150} />
+          <LogoRound size={176} priority />
         </div>
         <form method="post" action="/api/session" className="panel space-y-4 p-5 sm:p-6">
           <input type="hidden" name="next" value={next} />

@@ -291,6 +291,22 @@ describe.skipIf(!base)("web app smoke test", () => {
     expect(location(cb)).toBe("/settings?stockscans=expired");
   });
 
+  it("names the live build without a session, and pages carry the same build for the reload notice", async () => {
+    const res = await get("/api/version");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    const body = (await res.json()) as { build?: unknown };
+    expect(typeof body.build).toBe("string");
+    // CI builds with FD_BUILD set: the answer is that build, and the code the pages load compares against it.
+    const build = env("FD_BUILD");
+    if (!build) return;
+    expect(body.build).toBe(build);
+    const home = bodies.get("/") ?? (await (await get("/", cookie)).text());
+    const scripts = [...home.matchAll(/<script[^>]+src="(\/_next\/static\/[^"]+\.js)"/g)].map((m) => m[1]!);
+    const texts = await Promise.all(scripts.map(async (src) => (await get(src)).text()));
+    expect(texts.some((js) => js.includes(build))).toBe(true);
+  });
+
   it("carries a stock from its page into the watchlist and trade forms", async () => {
     const stock = bodies.get("/stock/DEVIT03") ?? (await (await get("/stock/DEVIT03", cookie)).text());
     expect(stock).toContain('href="/watchlists?add=DEVIT03#add-to-list"');

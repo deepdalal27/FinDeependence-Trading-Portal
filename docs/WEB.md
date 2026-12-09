@@ -45,6 +45,12 @@ insufficient data rather than a guess.
   sign-in page and at the top of the phone's More page, small in the phone's top bar, and as the browser tab and
   home-screen icons. `components/Logo.tsx`; the files in `public/brand` come at four widths so each screen gets a
   sharp one.
+- **Updates reach open pages.** A page left open keeps the look it loaded with. Links reload it by themselves once a
+  newer version is live, but a page nobody clicks on would not, so `components/UpdateNotice.tsx` asks `/api/version`
+  a few seconds after the page opens, when it is shown again and every ten minutes while it is visible, and offers
+  "Reload" (or "Later") when the live build differs. `/api/version` is a file made at build time (no database read,
+  no session check) naming the build: Vercel's commit id, or `FD_BUILD` in CI and local checks; without either the
+  check is off (`next.config.ts`, `lib/update.ts`).
 - **Built for long days.** No pure black or white surface, body text a step below full brightness, colour only for
   meaning. `lib/theme.test.ts` reads both palettes from `globals.css` and checks every text colour at 4.5:1 or more
   on every surface, the signal colours on their soft fills, and text on the gold, up and down fills.
@@ -244,7 +250,7 @@ flow against `packages/data/src/__fixtures__/fake-oauth.ts` on an in-memory data
   (`SESSION_SECRET`, at least 32). Without both, nobody can sign in: the app fails closed.
 - `src/proxy.ts` checks the session before anything is served, cached pages included; only the sign-in page, the
   sign-in endpoint, the revalidation hook (which checks its own secret), the logo files under `/brand`, the app
-  icons and static files are open.
+  icons, `/api/version` (the build's commit id, for the reload notice) and static files are open.
 - The session is a cookie (`fd_session`: HttpOnly, SameSite=Lax, Secure in production) holding an expiry and an
   HMAC-SHA256 signature, valid 30 days. The signing key is derived from both the secret and the password, so
   changing either signs every device out. Signing out deletes the cookie on that device only.
@@ -284,8 +290,9 @@ pnpm --filter @fd/web dev
   cookies, every page rendering with data (the development data includes trades, plans, watchlists, settings and
   the alerts they raise), 404s, the revalidation hook, that a server function runs only with a session (adding a
   trade, marking alerts read, after which no page shows them as new), that every page is sent dark with the theme
-  script, that the round logo and the app icons load before sign-in, that a stock page's buttons carry the symbol
-  into the watchlist and trade forms, and that no secret appears in a page or a script.
+  script, that the round logo and the app icons load before sign-in, that `/api/version` names the build the pages'
+  code carries, that a stock page's buttons carry the symbol into the watchlist and trade forms, and that no secret
+  appears in a page or a script.
 
 ## Module setup
 

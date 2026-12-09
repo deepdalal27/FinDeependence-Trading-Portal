@@ -18,6 +18,8 @@ export class McpToolError extends Error {
     readonly tool: string,
     message: string,
     readonly retryable: boolean,
+    /** The HTTP status when the server answered with an error status (401: the access token was refused). */
+    readonly status: number | null = null,
   ) {
     super(`[${serverId}.${tool}] ${message}`);
     this.name = "McpToolError";

@@ -3,6 +3,8 @@ import { RateLimiter } from "./mcp/limiter.js";
 
 export const DEFAULT_NSE_BHAVCOPY_MCP_URL = "https://mcp.nseindia.in/bhavcopy/cm/mcp";
 export const DEFAULT_NSE_LIVE_MCP_URL = "https://mcp.nseindia.in/cmmkt/mcp";
+/** StockScans' MCP server. It needs the account holder's own sign-in (OAuth), connected from the web app's Settings. */
+export const DEFAULT_STOCKSCANS_MCP_URL = "https://mcp.stockscans.in/mcp";
 
 const intEnv = (env: NodeJS.ProcessEnv, k: string, d: number) => {
   const v = Number(env[k]);
@@ -25,15 +27,4 @@ export function createNseCallers(env: NodeJS.ProcessEnv = process.env) {
       limiter: new RateLimiter(rps, conc),
     }),
   };
-}
-
-/** Returns null when StockScans is not configured, so callers degrade to "fundamentals unavailable". */
-export function createStockScansCaller(env: NodeJS.ProcessEnv = process.env): McpHttpToolCaller | null {
-  if (!env.STOCKSCANS_MCP_URL || !env.STOCKSCANS_ACCESS_TOKEN) return null;
-  return new McpHttpToolCaller({
-    serverId: "stockscans",
-    url: env.STOCKSCANS_MCP_URL,
-    headers: { Authorization: `Bearer ${env.STOCKSCANS_ACCESS_TOKEN}` },
-    limiter: new RateLimiter(intEnv(env, "MCP_MAX_RPS", 3), intEnv(env, "MCP_MAX_CONCURRENCY", 2)),
-  });
 }

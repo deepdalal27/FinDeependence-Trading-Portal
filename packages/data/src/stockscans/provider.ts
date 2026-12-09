@@ -17,6 +17,7 @@ import {
   parseShareholdingMarkdown,
   snapshotFromRatios,
 } from "./company.js";
+import { parseCorporateEvents, parseLatestResult, type CorporateEvents, type LatestResult } from "./events.js";
 import { findTable, parseCsvBlock, parseMarkdownTables, parseNumberCell, tableToRecords } from "./markdown.js";
 import { parseStatementsMarkdown, resolveCompanies, type ParsedStatements } from "./statements.js";
 
@@ -79,8 +80,9 @@ export interface PriceCandle {
 }
 
 /**
- * Adapter for the StockScans MCP server. Requires the account holder's OAuth access; whether the app's
- * backend may hold that access (and redistribute the data) is an open item — see docs/AUDIT.md.
+ * Adapter for the StockScans MCP server. It needs the account holder's own sign-in (OAuth), which the web app
+ * connects from Settings (docs/WEB.md, "StockScans"). StockScans' figures never go into the public repository or
+ * the public Actions logs.
  */
 export class StockScansProvider {
   static readonly SOURCE = "STOCKSCANS_MCP" as const;
@@ -157,11 +159,23 @@ export class StockScansProvider {
     return parseLenderAssetQuality(text, this.prov("getFinancials"), company);
   }
 
+  /** The latest declared quarter against the one before and the year-ago one, with links to its filings. */
+  async getLatestResult(company: string): Promise<LatestResult> {
+    return parseLatestResult(await this.text("getLatestResult", { companyKey: company }), this.prov("getLatestResult"));
+  }
+
+  /** Dividends, bonuses, splits, rights, buybacks and results board meetings, newest first, upcoming ones included. */
+  async getCorporateEvents(company: string, days = 400, limit = 30): Promise<CorporateEvents> {
+    return parseCorporateEvents(await this.text("getCorporateEvents", { companyKey: company, days, limit }), this.prov("getCorporateEvents"));
+  }
+
   /**
    * Everything the fundamental engine reads for one company, in 5–6 calls. Annual statements are required;
    * every other part degrades to null with a WARNING issue, so one failing tool does not lose the rest.
+   * With `parallel`, the parts after the annual statements are asked for at once (the caller's rate limiter still
+   * paces them): for a person waiting on a page.
    */
-  async getFundamentalsBundle(company: string): Promise<{ bundle: FundamentalsBundle; issues: DataQualityIssue[] }> {
+  async getFundamentalsBundle(company: string, opts: { parallel?: boolean } = {}): Promise<{ bundle: FundamentalsBundle; issues: DataQualityIssue[] }> {
     const annual = await this.getStatements(company, "annual");
     const symbol = annual.statements.symbol;
     const issues: DataQualityIssue[] = [...annual.issues];
@@ -180,16 +194,31 @@ export class StockScansProvider {
         return null;
       }
     };
-    const quarterly = await optional("quarterly statements", async () => {
-      const q = await this.getStatements(company, "quarterly");
-      issues.push(...q.issues);
-      return q.statements;
-    });
-    const snapshot = await optional("ratios snapshot", async () => (await this.getSnapshots([symbol])).get(symbol) ?? null);
-    const shareholding = await optional("shareholding", () => this.getShareholding(symbol));
-    const peers = await optional("peers", () => this.getPeers(symbol));
     const lender = annual.statements.layout === "BANK" || annual.statements.layout === "NBFC";
-    const assetQuality = lender ? await optional("asset quality", () => this.getLenderAssetQuality(symbol)) : null;
+    const parts = [
+      () => optional("quarterly statements", async () => {
+        const q = await this.getStatements(company, "quarterly");
+        issues.push(...q.issues);
+        return q.statements;
+      }),
+      () => optional("ratios snapshot", async () => (await this.getSnapshots([symbol])).get(symbol) ?? null),
+      () => optional("shareholding", () => this.getShareholding(symbol)),
+      () => optional("peers", () => this.getPeers(symbol)),
+      () => (lender ? optional("asset quality", () => this.getLenderAssetQuality(symbol)) : Promise.resolve(null)),
+    ] as const;
+    let got: unknown[];
+    if (opts.parallel) got = await Promise.all(parts.map((p) => p()));
+    else {
+      got = [];
+      for (const p of parts) got.push(await p());
+    }
+    const [quarterly, snapshot, shareholding, peers, assetQuality] = got as [
+      FundamentalsBundle["quarterly"],
+      FundamentalsBundle["snapshot"],
+      FundamentalsBundle["shareholding"],
+      FundamentalsBundle["peers"],
+      FundamentalsBundle["assetQuality"],
+    ];
     return { bundle: { symbol, annual: annual.statements, quarterly, snapshot, shareholding, assetQuality, peers }, issues };
   }
 }

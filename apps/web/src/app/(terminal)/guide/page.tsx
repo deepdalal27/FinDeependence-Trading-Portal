@@ -233,8 +233,10 @@ export default function GuidePage() {
               Nifty 50 after costs. The <Link href="/backtests" className="link">Backtests</Link> page shows exactly where they stand.
             </li>
             <li>
-              <strong className="font-semibold text-ink">It does not read company accounts yet.</strong> Results, debt and valuation will come from
-              StockScans through the owner&apos;s login. Until then there are no 6-to-24-month investment calls.
+              <strong className="font-semibold text-ink">Its calls do not use company accounts yet.</strong> A stock page can read the latest result,
+              corporate actions and statements from StockScans through the owner&apos;s login when you ask (connect it in{" "}
+              <Link href="/settings#stockscans" className="link">Settings</Link>), but the calls do not use those figures yet, so there are no
+              6-to-24-month investment calls.
             </li>
             <li>
               <strong className="font-semibold text-ink">It covers NSE only.</strong> SENSEX and BSE-only stocks are not shown.

@@ -684,3 +684,28 @@ export const fundamentalBundles = pgTable("fundamental_bundles", {
   bytes: integer("bytes").notNull(),
   runId: uuid("run_id"),
 });
+
+// ---------------------------------------------------------------- connected accounts (StockScans)
+//
+// The web app keeps the user's StockScans sign-in here: the OAuth client it registered and the tokens, each sealed
+// with AES-256-GCM under a key derived from the web app's SESSION_SECRET (docs/WEB.md, "StockScans"). Migration
+// 0009 lets the web app's role read and write this table.
+
+/** One row per connected service ("stockscans"). */
+export const oauthConnections = pgTable("oauth_connections", {
+  provider: text("provider").primaryKey(),
+  /** The address the service sends the user back to; the client below is registered for it. */
+  redirectUri: text("redirect_uri").notNull(),
+  /** The registered OAuth client (id, secret, authentication method), sealed. */
+  client: text("client").notNull(),
+  /** Access and refresh tokens, sealed; null when not connected. */
+  tokens: text("tokens"),
+  scope: text("scope"),
+  /** When the access token runs out (it is refreshed before then). */
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }),
+  connectedAt: timestamp("connected_at", { withTimezone: true, mode: "string" }),
+  refreshedAt: timestamp("refreshed_at", { withTimezone: true, mode: "string" }),
+  /** Why the connection stopped working (the service refused the tokens): shown in Settings until reconnected. */
+  problem: text("problem"),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});

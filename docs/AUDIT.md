@@ -92,13 +92,17 @@ not public. Options:
 | B. Claude-assisted import: Claude pulls fundamentals through the connector on a schedule and writes them to the database with provenance | Works today | Claude in the loop; limited batch size |
 | C. Another licensed fundamentals vendor | Independent | Cost, new integration |
 
-The provider boundary (`StockScansProvider`, `createStockScansCaller`) is built so A plugs in without other changes;
+The provider boundary (`StockScansProvider` over any MCP tool caller) is built so A plugs in without other changes;
 until then fundamentals show as **unavailable**, never as zero or estimates.
 
 *Update, December 2026:* for a few days the daily pipeline read fundamentals from the companies' own results filings
 with NSE (public XBRL files), see [FUNDAMENTALS.md](FUNDAMENTALS.md). It stopped on 9 December 2026: NSE's website
 terms forbid systematic or automated data collection. Fundamentals will come through the owner's StockScans login
-instead (route A, with a one-time connect page in the portal; StockScans' own terms still need checking).
+instead (route A, with a one-time connect page in the portal).
+
+*Update, 9 December 2026:* route A is built for stock pages. The owner connects their own StockScans account in
+Settings (OAuth, as MCP clients connect), and a stock page reads the latest result, corporate actions and statements
+when asked, without storing them; the daily calls do not use them yet. See [WEB.md](WEB.md#stockscans).
 
 ## 5. Gap analysis
 

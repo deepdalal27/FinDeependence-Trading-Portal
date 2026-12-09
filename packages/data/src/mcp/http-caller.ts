@@ -14,6 +14,15 @@ export interface McpHttpOptions {
   clientName?: string;
 }
 
+/** The HTTP status a transport error carries (the SDK's StreamableHTTPError keeps it as `code`), else null. */
+export function httpStatusOf(err: unknown): number | null {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "number" && code >= 400 && code < 600 ? code : null;
+}
+
+/** A refused token or permission is not fixed by asking again. */
+const retryableStatus = (status: number | null) => status !== 401 && status !== 403;
+
 /**
  * Calls tools on a remote MCP server over Streamable HTTP, from the application's own backend.
  * Connects lazily, reconnects after transport failures, throttles and retries transient errors.
@@ -61,7 +70,8 @@ export class McpHttpToolCaller implements ToolCaller {
           try {
             client = await this.connect();
           } catch (err) {
-            throw new McpToolError(this.serverId, name, `connect failed: ${(err as Error).message}`, true);
+            const status = httpStatusOf(err);
+            throw new McpToolError(this.serverId, name, `connect failed: ${(err as Error).message}`, retryableStatus(status), status);
           }
           try {
             const res = await client.callTool({ name, arguments: args }, undefined, {
@@ -75,7 +85,8 @@ export class McpHttpToolCaller implements ToolCaller {
             return { text, isError: res.isError === true };
           } catch (err) {
             await this.reset();
-            throw new McpToolError(this.serverId, name, (err as Error).message, true);
+            const status = httpStatusOf(err);
+            throw new McpToolError(this.serverId, name, (err as Error).message, retryableStatus(status), status);
           }
         },
         {

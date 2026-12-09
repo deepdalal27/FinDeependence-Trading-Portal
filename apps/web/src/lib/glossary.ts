@@ -151,7 +151,7 @@ export const GLOSSARY = {
   investment: {
     group: "calls",
     term: "Investment",
-    text: "Holdings of 6 to 24 months, scored mostly on company fundamentals (results, debt, cash flow, valuation). Insufficient data until fundamentals are connected (from StockScans).",
+    text: "Holdings of 6 to 24 months, scored mostly on company fundamentals (results, debt, cash flow, valuation). Insufficient data until the calls use fundamentals (from StockScans, through the owner's login).",
   },
   unvalidated: {
     group: "calls",

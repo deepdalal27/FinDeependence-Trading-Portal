@@ -1,22 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, SESSION_DAYS, authConfig, createSessionToken, passwordMatches, safeNextPath } from "@/lib/auth";
+import { sameOrigin } from "@/lib/server/request";
 
 export const dynamic = "force-dynamic";
 
 /** Every failed attempt waits this long: a slow guess rate on top of a long password. */
 const FAILURE_DELAY_MS = 1_000;
-
-/** Browsers send Origin with every form POST; a post from another site is refused. */
-function sameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  if (!origin || !host) return false;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
 
 /** Sign in (password) or sign out (intent=logout), from the plain forms on the sign-in page and in the menu. */
 export async function POST(req: NextRequest) {

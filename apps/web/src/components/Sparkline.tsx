@@ -1,4 +1,4 @@
-/** A word-sized line of closes, oldest to newest, scaled to its own range (labelled by the row it sits in). */
+/** A word-sized line of closes, oldest to newest, scaled to its own range, in the teal of price lines. */
 export function Sparkline({ values, width = 72, height = 22, label }: { values: number[]; width?: number; height?: number; label: string }) {
   if (values.length < 2) return <span className="inline-block" style={{ width, height }} />;
   const min = Math.min(...values);
@@ -11,8 +11,8 @@ export function Sparkline({ values, width = 72, height = 22, label }: { values: 
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="shrink-0">
       <title>{label}</title>
-      <path d={d} fill="none" stroke="var(--color-ink-2)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
-      <circle cx={x(values.length - 1)} cy={y(last)} r="2.2" fill="var(--color-ink)" />
+      <path d={d} fill="none" stroke="var(--color-teal)" strokeOpacity="0.85" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={x(values.length - 1)} cy={y(last)} r="2.4" fill="var(--color-teal)" />
     </svg>
   );
 }

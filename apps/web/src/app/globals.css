@@ -1,41 +1,64 @@
 @import "tailwindcss";
 
 /*
- * FinDeependence terminal tokens. Checked with the dataviz palette validator (dark mode, OKLCH lightness band,
- * colour-blind separation of up/down and the three moving averages) and for text contrast of 4.5:1 or more on every
- * surface. Up and down are also told apart by shape (hollow up candles, arrows and signs), never by colour alone.
+ * FinDeependence design tokens. The palette comes from the logo: night navy surfaces, the logo's teal for price lines
+ * (the rising line in the logo is a price line too), its leaf green for the brand only, muted gold for what needs your
+ * attention (the page you are on, focus, the main action), and emerald and red for up and down alone.
+ *
+ * Text contrast is 4.5:1 or more on every surface (ink-3, the dimmest text, is 5.6:1 on a panel); the signal colours
+ * keep 4.8:1 or more on their own soft fills, so a call chip is readable. Up and down are also told apart by shape
+ * (triangles, signs, hollow up candles), never by colour alone.
  */
 @theme {
-  --color-bg: #0d1320;
-  --color-panel: #131b2b;
-  --color-raised: #1a2336;
-  --color-line: #233049;
-  --color-line-strong: #33425f;
+  --color-bg: #0a111d;
+  --color-well: #070d17;
+  --color-panel: #0f1828;
+  --color-raised: #16223a;
+  --color-line: #1c2940;
+  --color-line-strong: #2b3b58;
 
-  --color-ink: #e7ebf3;
-  --color-ink-2: #a3aec2;
-  --color-ink-3: #8793ab;
+  --color-ink: #edf2f8;
+  --color-ink-2: #aebacb;
+  --color-ink-3: #8592a8;
 
-  --color-gold: #c8a55a;
-  --color-gold-soft: #c8a55a26;
+  --color-gold: #d2b06a;
+  --color-gold-soft: #d2b06a24;
+  --color-teal: #7fd3d6;
+  --color-teal-soft: #7fd3d61f;
+  --color-leaf: #4db012;
 
   --color-up: #12b382;
   --color-up-soft: #12b38224;
-  --color-down: #ec5542;
-  --color-down-soft: #ec554224;
+  --color-down: #f26652;
+  --color-down-soft: #f2665224;
   --color-hold: #94a0b8;
-  --color-warn: #e58a3a;
+  --color-hold-soft: #94a0b81f;
+  --color-warn: #e8913f;
+  --color-warn-soft: #e8913f1f;
   --color-info: #6aa8e8;
 
   --color-ma20: #5f9ddc;
   --color-ma50: #b59348;
   --color-ma200: #a781e2;
 
-  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
-  --font-cond: "Barlow Semi Condensed", "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--ff-text), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--ff-display), var(--ff-text), ui-sans-serif, system-ui, sans-serif;
+  /* The old condensed face is gone; anything still asking for it gets the display face. */
+  --font-cond: var(--font-display);
 
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
+  /* Twelve pixels is the smallest text in the app: it is used all day, on phones too. */
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.05rem;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.2rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.35rem;
+
+  --radius-card: 14px;
+  --radius-panel: 12px;
+  --radius-control: 8px;
+
+  --shadow-pop: 0 18px 50px -12px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.04);
 }
 
 @layer base {
@@ -46,12 +69,14 @@
     background: var(--color-bg);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-feature-settings: "calt" 1;
     -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
   }
   body {
     min-height: 100dvh;
     font-size: 0.9375rem;
-    line-height: 1.45;
+    line-height: 1.5;
   }
   ::selection {
     background: var(--color-gold-soft);
@@ -59,7 +84,7 @@
   :focus-visible {
     outline: 2px solid var(--color-gold);
     outline-offset: 2px;
-    border-radius: 3px;
+    border-radius: 4px;
   }
   a {
     color: inherit;
@@ -68,32 +93,203 @@
   h1,
   h2,
   h3 {
-    font-family: var(--font-cond);
+    font-family: var(--font-display);
     font-weight: 600;
-    letter-spacing: 0.005em;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  h1 {
+    letter-spacing: -0.02em;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  summary {
+    cursor: pointer;
+  }
+  summary::-webkit-details-marker {
+    display: none;
   }
 }
 
 @layer components {
   /* Figures line up in columns everywhere a number is shown. */
   .num {
-    font-family: var(--font-cond);
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1;
   }
+  /* A headline figure: the display face with its own tabular figures. */
+  .figure {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    letter-spacing: -0.02em;
+  }
+
   .panel {
     background: var(--color-panel);
     border: 1px solid var(--color-line);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.025);
   }
+
   .link {
     color: var(--color-ink);
     text-decoration: underline;
     text-decoration-color: var(--color-line-strong);
+    text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
   .link:hover {
     text-decoration-color: var(--color-gold);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.95rem;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    font-weight: 550;
+    white-space: nowrap;
+    transition:
+      background-color 120ms,
+      border-color 120ms,
+      color 120ms;
+  }
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .btn-primary {
+    background: var(--color-gold);
+    color: #11141a;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: #dcbd7c;
+  }
+  .btn-quiet {
+    border: 1px solid var(--color-line-strong);
+    color: var(--color-ink);
+  }
+  .btn-quiet:hover:not(:disabled) {
+    border-color: var(--color-gold);
+    background: var(--color-raised);
+  }
+
+  .field {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.5rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-well);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.9375rem;
+    color: var(--color-ink);
+    outline: none;
+    transition: border-color 120ms;
+  }
+  .field::placeholder {
+    color: color-mix(in oklab, var(--color-ink-3) 75%, transparent);
+  }
+  .field:focus {
+    border-color: var(--color-gold);
+  }
+
+  .kbd {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.35rem;
+    height: 1.35rem;
+    padding: 0 0.3rem;
+    border-radius: 5px;
+    border: 1px solid var(--color-line-strong);
+    border-bottom-width: 2px;
+    font-size: 0.6875rem;
+    color: var(--color-ink-2);
+  }
+
+  /* A term with an explanation one tap away: the dotted underline says "there is more to read here". */
+  .term {
+    text-decoration: underline dotted;
+    text-decoration-color: color-mix(in oklab, var(--color-ink-3) 70%, transparent);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+    cursor: help;
+  }
+  .term:hover {
+    text-decoration-color: var(--color-gold);
+  }
+
+  /*
+   * Explanations open in the browser's top layer (the popover attribute: no script). Where the browser can anchor
+   * them they open under the term; elsewhere as a card at the bottom of the screen (phones) or in the middle.
+   */
+  .tip-pop {
+    position: fixed;
+    inset: auto 0.75rem 0.75rem 0.75rem;
+    margin: 0;
+    max-width: none;
+    padding: 0.9rem 1rem 1rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-panel);
+    background: var(--color-raised);
+    color: var(--color-ink-2);
+    box-shadow: var(--shadow-pop);
+    font-size: 0.875rem;
+    line-height: 1.45;
+    text-align: left;
+    font-weight: 400;
+    letter-spacing: normal;
+  }
+  .tip-pop::backdrop {
+    background: rgb(4 8 15 / 0.45);
+  }
+  @media (min-width: 640px) {
+    .tip-pop {
+      inset: 50% auto auto 50%;
+      translate: -50% -50%;
+      width: min(26rem, calc(100vw - 2rem));
+    }
+    .tip-pop::backdrop {
+      background: rgb(4 8 15 / 0.25);
+    }
+  }
+  @supports (position-area: bottom) {
+    @media (min-width: 640px) {
+      .tip-pop {
+        inset: auto;
+        translate: none;
+        width: min(22rem, calc(100vw - 2rem));
+        position-area: bottom span-right;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+        margin: 6px 0;
+      }
+      .tip-pop::backdrop {
+        background: transparent;
+      }
+    }
+  }
+
+  /* A row of filter or view choices that behaves like radio buttons. */
+  .seg {
+    display: inline-flex;
+    padding: 3px;
+    gap: 2px;
+    border-radius: 10px;
+    background: var(--color-well);
+    border: 1px solid var(--color-line);
+  }
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DEFAULT_ALERT_SETTINGS, DEFAULT_RISK_SETTINGS, VOLUME_MULTIPLE_RANGE, type AlertSettings, type RiskSettings } from "@fd/quant";
 import { AlertSettingsForm, ResetRiskButton, RiskSettingsForm, type AlertSwitch, type RiskField } from "@/components/forms";
-import { Panel } from "@/components/Panel";
+import { PageHeader, Panel } from "@/components/Panel";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
 import { formatIstTime } from "@/lib/format";
 import { getAlertRuns, getAlertSettings, type AlertRuns } from "@/lib/server/alerts";
@@ -29,7 +29,7 @@ const SWITCHES: Array<{ name: Switch; label: string; hint: string }> = [
   { name: "stopsAndTargets", label: "Stops and targets of your holdings", hint: "A close at or below the stop, or at or above the target, set on the Portfolio page." },
   { name: "watchLevels", label: "Levels on your watchlists", hint: "A close at or beyond the levels set on a watched stock." },
   { name: "callChanges", label: "Changes of call", hint: "The call on a stock you hold or watch changes, for example from Buy to Hold." },
-  { name: "regime", label: "Market regime", hint: "The market turns bullish, sideways or bearish." },
+  { name: "regime", label: "Market mood", hint: "The market turns to an uptrend, sideways or a downtrend (bullish, sideways or bearish)." },
   { name: "breakouts", label: "Breakouts and breakdowns", hint: "A close beyond the 52-week high or low, or the 20-session high or low on 1.5 times the average volume." },
 ];
 
@@ -59,25 +59,28 @@ export default async function SettingsPage() {
   const switches: AlertSwitch[] = SWITCHES.map((sw) => ({ ...sw, on: on(sw.name) }));
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      <header>
-        <h1 className="text-2xl text-ink">Settings</h1>
-        <p className="text-sm text-ink-3">Your capital, the limits your portfolio is checked against, and your alerts.</p>
-      </header>
+    <div className="max-w-5xl space-y-4 lg:space-y-5">
+      <PageHeader title="Settings" lede="Your capital, the limits your portfolio is checked against, and which alerts you get." />
       <Panel
         title="Risk limits"
+        lede="Your portfolio is checked against these after every close. A breach is reported on the Portfolio page."
         aside={saved ? "Saved" : "Using the defaults"}
         source="The defaults are common starting points, not advice. Limits report a breach; they never block anything, and the portal places no orders."
       >
-        <div className="space-y-4 px-4 pb-4">
+        <div className="space-y-3 px-4 pb-5 sm:px-5">
           <RiskSettingsForm fields={fields} />
-          {saved ? <ResetRiskButton /> : null}
+          {saved ? (
+            <div className="-ml-1.5">
+              <ResetRiskButton />
+            </div>
+          ) : null}
         </div>
       </Panel>
       <Panel
         id="alerts"
-        className="scroll-mt-16"
+        className="scroll-mt-20"
         title="Alerts"
+        lede="Choose what the daily check looks for. Each alert appears on the Alerts page, and on Telegram if you switch it on."
         aside={alerts.saved ? "Saved" : "Using the defaults: all on"}
         source={
           <>
@@ -89,7 +92,7 @@ export default async function SettingsPage() {
           </>
         }
       >
-        <div className="px-4 pb-4">
+        <div className="px-4 pb-5 sm:px-5">
           <AlertSettingsForm
             switches={switches}
             volume={{ name: "unusualVolume", label: "Unusual volume", hint: "A session's volume at least this many times the 20-session average.", on: on("unusualVolume") }}

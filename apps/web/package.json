@@ -13,8 +13,6 @@
     "@fd/data": "workspace:*",
     "@fd/db": "workspace:*",
     "@fd/quant": "workspace:*",
-    "@fontsource/barlow": "5.3.1",
-    "@fontsource/barlow-semi-condensed": "5.3.1",
     "drizzle-orm": "^0.45.0",
     "lightweight-charts": "5.3.0",
     "next": "16.4.6",

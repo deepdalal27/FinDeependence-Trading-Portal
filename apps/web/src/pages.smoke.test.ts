@@ -31,7 +31,8 @@ const PAGES: Array<[path: string, expected: string]> = [
   ["/scanner", ">Scanner</h1>"],
   ["/markets", ">Markets</h1>"],
   ["/backtests", ">Backtests</h1>"],
-  ["/methodology", ">Methodology</h1>"],
+  ["/methodology", ">How it works</h1>"],
+  ["/guide", "Beginner&#x27;s guide</h1>"],
   ["/more", ">More</h1>"],
   ["/stock/DEVIT03", ">DEVIT03</h1>"],
   ["/portfolio", ">Holdings</h2>"],
@@ -40,8 +41,8 @@ const PAGES: Array<[path: string, expected: string]> = [
   ["/settings", ">Risk limits</h2>"],
 ];
 
-/** The unread-alerts link in the status bar of every page. */
-const UNREAD = /<span class="num">\d+<\/span> new alert/;
+/** The unread-alerts badge in the top bar of every page (absent when nothing is unread). */
+const UNREAD = /data-unread="\d+"/;
 
 describe.skipIf(!base)("web app smoke test", () => {
   /** Values that must never reach a browser. */
@@ -72,7 +73,7 @@ describe.skipIf(!base)("web app smoke test", () => {
   });
 
   it("sends a visitor without a session to the sign-in page, from every page", async () => {
-    for (const [path] of [...PAGES, ["/backtests/1"], ["/no-such-page"]]) {
+    for (const [path] of [...PAGES, ["/backtests/1"], ["/api/symbols"], ["/no-such-page"]]) {
       const res = await get(path!);
       expect(res.status, path).toBe(307);
       expect(location(res), path).toBe(path === "/" ? "/login" : `/login?next=${encodeURIComponent(path!)}`);
@@ -204,6 +205,13 @@ describe.skipIf(!base)("web app smoke test", () => {
       expect(body, path).not.toMatch(UNREAD);
       expect(body, path).not.toContain('id="__next_error__"');
     }
+  });
+
+  it("serves the stock list for the search box to a signed-in session", async () => {
+    const res = await get("/api/symbols", cookie);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { symbols: Array<[string, string | null, string | null]> };
+    expect(body.symbols.some(([symbol]) => symbol === "DEVIT03")).toBe(true);
   });
 
   it("answers 404 for pages that do not exist", async () => {

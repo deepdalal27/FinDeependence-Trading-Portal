@@ -1,5 +1,5 @@
 # Temporary probe (removed before merge): which real results filings the XBRL reader cannot read, and how they
-# are built. Public company disclosures only; nothing is stored.
+# are built. Public company disclosures only; nothing is stored. (Run 3: share-count check.)
 name: Filings probe
 
 on:

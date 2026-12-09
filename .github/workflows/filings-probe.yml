@@ -1,0 +1,66 @@
+# Temporary probe (removed before merge): which real results filings the XBRL reader cannot read, and how they
+# are built. Public company disclosures only; nothing is stored.
+name: Filings probe
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ".github/workflows/filings-probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Unreadable filings and their structure
+        working-directory: apps/ingest
+        run: |
+          cat > probe.mts <<'TS'
+          import { createNseFilingsClient, listCompanyFilings, parseXbrl, readResultsFiling } from "@fd/data";
+          const client = createNseFilingsClient({ timeoutMs: 30_000 });
+          let shown = 0;
+          for (const sym of ["ADANIPOWER", "IDEA", "YESBANK", "SUZLON", "TATAPOWER", "RELIANCE", "HDFCBANK", "ITC"]) {
+            const ls = await listCompanyFilings(client, sym);
+            const want = ls.filter((l) => l.periodEnd.slice(5) === "03-31" || l.periodEnd >= "2023-09-30");
+            let ok = 0;
+            const bad: string[] = [];
+            for (const l of want) {
+              const xml = await client.file(l.xbrl);
+              try {
+                readResultsFiling(xml, l.xbrl);
+                ok++;
+              } catch (e) {
+                bad.push(`${l.basis} ${l.periodEnd} ${l.format} ${l.xbrl.split("/").pop()}: ${(e as Error).message}`);
+                if (shown++ < 4) {
+                  const inst = parseXbrl(xml);
+                  const counts = new Map<string, number>();
+                  for (const f of inst.facts) counts.set(f.contextRef, (counts.get(f.contextRef) ?? 0) + 1);
+                  console.log(`--- ${sym} ${l.basis} ${l.periodEnd} ${l.xbrl}`);
+                  console.log(`    ${inst.contexts.size} contexts, ${inst.facts.length} facts, ${xml.length} bytes`);
+                  for (const [id, c] of [...inst.contexts].slice(0, 16)) {
+                    console.log(`    ctx ${id}: ${c.start ?? "-"}..${c.end ?? "-"} instant ${c.instant ?? "-"} dims ${JSON.stringify(c.dims)} facts ${counts.get(id) ?? 0}`);
+                  }
+                  const withFacts = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5);
+                  console.log(`    busiest contexts: ${withFacts.map(([id, n]) => `${id}=${n}`).join(", ")}`);
+                  console.log(`    facts: ${inst.facts.slice(0, 14).map((f) => `${f.prefix}:${f.name}@${f.contextRef}=${f.value.slice(0, 24)}`).join(" | ")}`);
+                  console.log(`    root: ${xml.slice(0, 900).replace(/\s+/g, " ")}`);
+                }
+              }
+            }
+            console.log(`${sym}: ${ls.length} listed, ${want.length} tried, ${ok} read, ${bad.length} unreadable`);
+            for (const b of bad) console.log(`    ${b}`);
+          }
+          console.log(`calls: ${client.stats.apiCalls} api, ${client.stats.fileCalls} files, ${Math.round(client.stats.bytes / 1e6)} MB`);
+          TS
+          npx tsx probe.mts

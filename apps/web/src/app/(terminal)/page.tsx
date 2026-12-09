@@ -6,6 +6,7 @@ import { Empty, Panel } from "@/components/Panel";
 import { ChangeItem, IdeaItem, UnusualItem } from "@/components/signals";
 import { StartHere } from "@/components/StartHere";
 import { CautionIcon } from "@/components/icons";
+import { LiveBoardAside, LiveFeed } from "@/components/live";
 import { NoDatabase, NoSession } from "@/components/states";
 import { Info, Term } from "@/components/Term";
 import { HORIZON_LABEL, HORIZON_SPAN, formatDate, formatIstTime, int } from "@/lib/format";
@@ -69,6 +70,7 @@ export default async function Today() {
   return (
     <div className="space-y-4 lg:space-y-5">
       <StartHere />
+      <LiveFeed indices={BOARD} symbols={[...(swing ?? []), ...(positional ?? [])].map((i) => i.symbol)} />
       <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
         <div className="lg:col-span-8">
           {regime ? (
@@ -83,10 +85,10 @@ export default async function Today() {
         <Panel
           className="lg:col-span-4"
           title="Indices"
-          aside={`Close ${formatDate(session, { year: false })}`}
-          source="NSE index closes, end of day. SENSEX is not shown: no BSE data source is connected."
+          aside={<LiveBoardAside session={session} closeLabel={`Close ${formatDate(session, { year: false })}`} />}
+          source="NSE index closes, end of day. During the session the level and the day's change are NSE's live values, delayed 1–3 minutes; the 3-month change stays on closes. SENSEX is not shown: no BSE data source is connected."
         >
-          {indices?.length ? <IndexBoard series={indices} /> : <Empty>No index closes stored yet.</Empty>}
+          {indices?.length ? <IndexBoard series={indices} session={session} /> : <Empty>No index closes stored yet.</Empty>}
         </Panel>
 
         <Panel
@@ -99,7 +101,7 @@ export default async function Today() {
               All {int(buys("SWING") + buys("POSITIONAL"))} buys
             </Link>
           }
-          source={`From the end-of-day analysis of ${formatDate(session)}, ordered by confidence. Confidence is how much of the evidence agrees, not a probability of profit. Long only, paper trading.`}
+          source={`From the end-of-day analysis of ${formatDate(session)}, ordered by confidence. Confidence is how much of the evidence agrees, not a probability of profit. During the session each plan also shows NSE's live price, delayed 1–3 minutes. Long only, paper trading.`}
         >
           <div className="grid md:grid-cols-2 md:divide-x md:divide-line">
             {(

@@ -4,6 +4,7 @@ import { istDate } from "@fd/core";
 import { EquityCharts } from "@/components/backtest";
 import { AddTradeForm, PlanForm } from "@/components/forms";
 import { CautionIcon } from "@/components/icons";
+import { LiveHoldingsToday } from "@/components/live";
 import { Empty, PageHeader, Panel } from "@/components/Panel";
 import { AllocationBars, BreachList, HoldingsTable, LedgerTable, SummaryTiles, rupees, signedRupees } from "@/components/portfolio";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
@@ -53,7 +54,7 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
     <div className="space-y-4 lg:space-y-5">
       <PageHeader
         title="Portfolio"
-        lede={<>Your holdings from the trades you enter, valued at NSE <Term k="endOfDay">end-of-day</Term> {asOf}. Not live prices.</>}
+        lede={<>Your holdings from the trades you enter, valued at NSE <Term k="endOfDay">end-of-day</Term> {asOf}. During the session a line below shows today&apos;s move at live prices.</>}
         aside={
           <p className="rounded-panel border border-line bg-panel px-4 py-2.5 text-xs text-ink-3">
             Capital <span className="num font-semibold text-ink">{rupees(v.settings.capital)}</span>
@@ -78,6 +79,13 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
       ) : (
         <>
           <SummaryTiles v={v} />
+
+          {v.holdings.length ? (
+            <LiveHoldingsToday
+              session={v.session}
+              holdings={v.holdings.map((h) => ({ symbol: h.symbol, shares: h.shares, close: h.close, stop: h.stop, target: h.target }))}
+            />
+          ) : null}
 
           {v.issues.length ? (
             <section role="note" className="rounded-panel border border-warn/35 bg-warn-soft px-4 py-3 text-sm text-warn sm:px-5">

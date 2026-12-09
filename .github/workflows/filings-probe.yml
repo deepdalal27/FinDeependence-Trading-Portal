@@ -1,6 +1,5 @@
-# Temporary probe (not for main): sample NSE result filings (XBRL), integrated filings and shareholding patterns
-# for a few companies, to design the free source of fundamentals. Prints the listings and each file's facts in a
-# compact form (contexts, then element|context|unit|decimals|value). Public company disclosures only.
+# Temporary probe (not for main): reads public NSE company filings (XBRL) to check how they are filed, here the
+# scale of banks' lender ratios (percent or fraction) in standalone results. Public company disclosures only.
 name: Filings probe
 
 on:
@@ -18,45 +17,46 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Paging of integrated filings, and the StockScans terms text
+      - name: Scale of the lender ratios in banks' standalone filings
         shell: python
         run: |
-          import http.cookiejar, json, re, sys, time, html, urllib.request, urllib.error
+          import http.cookiejar, json, re, time, urllib.request, urllib.error
+          import xml.etree.ElementTree as ET
           UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
           jar = http.cookiejar.CookieJar()
           op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-          def get(url, accept="application/json, text/plain, */*", ref="https://www.nseindia.com/companies-listing/corporate-filings-financial-results"):
-              req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept, "Referer": ref, "Accept-Language": "en-US,en;q=0.9"})
+          def get(url, accept="application/json, text/plain, */*"):
+              req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept, "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-financial-results", "Accept-Language": "en-US,en;q=0.9"})
               try:
                   with op.open(req, timeout=60) as r: return r.status, r.read()
               except urllib.error.HTTPError as e: return e.code, e.read()
               except Exception as e: return None, str(e).encode()
           get("https://www.nseindia.com/companies-listing/corporate-filings-financial-results", accept="text/html")
-          base = "https://www.nseindia.com/api/integrated-filing-results?index=equities&type=Integrated%20Filing-%20Financials"
-          for q in ["&from_date=01-11-2026&to_date=15-11-2026", "&from_date=01-11-2026&to_date=15-11-2026&page=2",
-                    "&from_date=01-11-2026&to_date=15-11-2026&page=2&size=100", "&from_date=01-11-2026&to_date=15-11-2026&size=500",
-                    "&from_date=01-10-2026&to_date=31-10-2026&size=500"]:
-              st, b = get(base + q)
-              try: j = json.loads(b)
-              except Exception: print(q, st, b[:200]); continue
-              d = j.get("data", [])
-              print(f"{q}: status {st} size={j.get('size')} page={j.get('page')} totalCount={j.get('totalCount')} rows={len(d)} first={d[0].get('symbol') if d else None} {d[0].get('creation_Date') if d else ''} last={d[-1].get('symbol') if d else None} {d[-1].get('creation_Date') if d else ''}")
+          WANT = re.compile(r"Npa|NPA|Ratio|ReturnOnAssets|Provision|Advances$|^Capital$", re.I)
+          def facts(url):
+              st, b = get(url, accept="application/xml,text/xml,*/*")
+              if st != 200: print("   file", st); return
+              root = ET.fromstring(b)
+              for el in root:
+                  name = el.tag.split("}")[-1]
+                  ctx = el.get("contextRef")
+                  if ctx in ("OneD", "OneI") and WANT.search(name):
+                      print(f"   {name}|{ctx}|{el.get('unitRef')}|{el.get('decimals')}|{(el.text or '').strip()[:40]}")
+          for sym in ["HDFCBANK", "SBIN", "YESBANK", "IDFCFIRSTB", "BANDHANBNK"]:
+              st, b = get(f"https://www.nseindia.com/api/integrated-filing-results?index=equities&symbol={sym}")
+              try: rows = json.loads(b).get("data", [])
+              except Exception: print(sym, st, b[:120]); continue
+              std = [r for r in rows if re.match("standalone", r.get("consolidated") or "", re.I) and re.search("financ", r.get("type") or "", re.I) and r.get("xbrl")]
+              print(f"{sym}: {len(rows)} integrated rows, {len(std)} standalone financial")
+              for r in std[:1]:
+                  print(f"  {r.get('qe_Date')} {r.get('type_Sub')} {r.get('xbrl')}")
+                  facts(r["xbrl"])
               time.sleep(1)
-          st, b = get("https://www.stockscans.in/terms", accept="text/html", ref="https://www.stockscans.in/")
-          raw = b.decode("utf-8", "replace")
-          chunks = re.findall(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)', raw, flags=re.S)
-          payload = "".join(chunks)
-          try: payload = json.loads('"' + payload + '"')
-          except Exception as e: print("unescape failed", e)
-          text = html.unescape(re.sub(r"<[^>]+>", " ", raw + " " + payload))
-          text = re.sub(r"\\n|\s+", " ", text)
-          print(f"\nterms page: status {st}, {len(raw)} bytes, {len(chunks)} RSC chunks, {len(text)} chars")
-          sents = re.split(r"(?<=[.;])\s+", text)
-          keys = re.compile(r"automat|scrap|robot|\bbots?\b|crawl|spider|\bAPI\b|programmatic|redistribut|resell|commercial|personal|third.party|\bMCP\b|artificial intelligence|\bAI\b|systematic|last updated|effective", re.I)
-          seen = set(); n = 0
-          for x in sents:
-              x = x.strip()
-              if keys.search(x) and len(x) < 900 and x not in seen and not x.startswith("{") and '":' not in x:
-                  seen.add(x); n += 1
-                  if n <= 45: print("   -", x[:500])
-          print(f"   {n} matching sentences")
+              st, b = get(f"https://www.nseindia.com/api/corporates-financial-results?index=equities&symbol={sym}&period=Quarterly")
+              try: old = json.loads(b)
+              except Exception: print(sym, "old", st); continue
+              olds = [r for r in old if re.match("non", r.get("consolidated") or "", re.I) and r.get("xbrl") and (r.get("toDate") or "").upper().startswith("31-MAR-2024")]
+              for r in olds[:1]:
+                  print(f"  old {r.get('toDate')} {r.get('xbrl')}")
+                  facts(r["xbrl"])
+              time.sleep(1)

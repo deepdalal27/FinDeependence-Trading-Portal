@@ -1,11 +1,9 @@
 # Backtests the signal rules on GitHub's servers (Phase 6), with the app's database (secret DATABASE_URL) for the
-# indices, corporate actions and classification. Started by hand from the Actions tab ("Run workflow").
-# - universe "archive" (default): every stock that traded on NSE each session, from NSE's daily bhavcopy archive
-#   (point in time, no survivorship bias). The files are kept in GitHub's Actions cache between runs, so each is
-#   downloaded once; the first run downloads about 1,500 files (some 20 minutes) and fetches the corporate actions
-#   the database lacks. It reads little from the database (a few MB).
-# - universe "stored": the stocks in the database (today's listed stocks). Reads the stored bars once (about
-#   100–250 MB of network transfer, which Neon Free limits to 5 GB a month: run it sparingly).
+# bars, indices, corporate actions and classification. Started by hand from the Actions tab ("Run workflow").
+# The universe is the database's stocks (today's listed stocks: survivorship bias, see docs/BACKTEST.md). The
+# point-in-time universe from NSE's daily bhavcopy archive is no longer used: NSE's website terms forbid automated
+# data collection. A run reads the stored bars once (about 100–250 MB of network transfer, which Neon Free limits to
+# 5 GB a month: run it sparingly).
 # The summary is stored in the backtest_runs table and shown on the run's page; every trade is in the artifact.
 name: Backtest
 
@@ -24,9 +22,6 @@ on:
       every:
         description: "Compute signals every N sessions"
         default: "1"
-      universe:
-        description: "archive (every stock that traded each session) or stored (the database's stocks)"
-        default: "archive"
 
 permissions:
   contents: read
@@ -55,13 +50,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Restore the NSE archive files kept by earlier runs
-        if: inputs.universe == 'archive'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/nse-archive
-          key: nse-archive-v1-${{ github.run_id }}
-          restore-keys: nse-archive-v1-
       - name: Backtest
         # inputs go through the environment, never straight into the script
         env:
@@ -69,19 +57,12 @@ jobs:
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
           EVERY: ${{ inputs.every }}
-          UNIVERSE: ${{ inputs.universe }}
           NODE_OPTIONS: --max-old-space-size=10240
         run: |
-          args=(--horizon "$HORIZON" --every "$EVERY" --universe "$UNIVERSE" --archive-cache "$RUNNER_TEMP/nse-archive" --out "$RUNNER_TEMP/backtest.json")
+          args=(--horizon "$HORIZON" --every "$EVERY" --out "$RUNNER_TEMP/backtest.json")
           [ -n "$FROM" ] && args+=(--from "$FROM")
           [ -n "$TO" ] && args+=(--to "$TO")
           pnpm ingest backtest "${args[@]}"
-      - name: Keep the NSE archive files for later runs
-        if: always() && inputs.universe == 'archive'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/nse-archive
-          key: nse-archive-v1-${{ github.run_id }}
       - name: Summary
         # also after a failed database write: the file is written before the summary is stored
         if: always()

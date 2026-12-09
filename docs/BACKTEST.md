@@ -5,9 +5,11 @@ time, and plays every new buy forward with explicit fill rules and Indian tradin
 would have done, with the uncertainty of each figure. It is decision support for judging the model, not a promise
 about future returns.
 
-By default it runs on a **point-in-time universe**: every stock that traded on NSE each session, including the
-stocks since delisted or merged away (see [Universe](#universe-point-in-time)). Run on today's listed stocks only, a
-backtest never meets a stock that collapsed and left the exchange, and looks better than the rules deserve.
+It runs on the stocks in the database: today's listed stocks. A backtest on those never meets a stock that collapsed
+and left the exchange, so it looks better than the rules deserve. Until 9 December 2026 it could also run on a
+**point-in-time universe**, every stock that traded on NSE each session, including the stocks since delisted or
+merged away (see [Universe](#universe-point-in-time)). That universe came from NSE's website, whose terms forbid
+automated data collection, so it is no longer built; the point-in-time results below were made before that date.
 
 **Status: the rules are unvalidated.** The weights and thresholds are the project brief's starting hypotheses, set
 by hand. A backtest over the stored history (about four years for the most traded stocks; see the limits below)
@@ -18,8 +20,8 @@ scored later without any hindsight.
 ## Running it
 
 ```bash
-pnpm ingest backtest --horizon SWING --universe archive --archive-cache ~/.cache/nse-archive   # or POSITIONAL
-pnpm ingest backtest --horizon SWING --universe stored --from 2026-01-01 --to 2026-06-30 --every 5 --out backtest.json
+pnpm ingest backtest --horizon SWING   # or POSITIONAL
+pnpm ingest backtest --horizon SWING --from 2026-01-01 --to 2026-06-30 --every 5 --out backtest.json
 ```
 
 | Option | Meaning |
@@ -27,26 +29,23 @@ pnpm ingest backtest --horizon SWING --universe stored --from 2026-01-01 --to 20
 | `--horizon` | `SWING` (2–15 sessions) or `POSITIONAL` (2–12 weeks). Investment is not backtested: it needs fundamentals, which the automated pipeline does not have yet; intraday is not supported (no intraday data). |
 | `--from`, `--to` | First and last signal sessions. Default: the first session with a market regime and 200 sessions of stored stock history before it, and the latest session. |
 | `--every N` | Compute signals every N sessions (faster; fewer events). Default 1. |
-| `--universe` | `archive`: every stock that traded each session, from NSE's daily archive (the workflow's default). `stored`: the stocks in the database, today's listed stocks (the command's default, which needs no downloads). |
-| `--archive-cache` | Directory where the archive's daily files are kept between runs, so each is downloaded once. |
 | `--out` | Writes the summary and every trade as JSON. |
 
-On GitHub: Actions → **Backtest** → Run workflow (horizon, from, to, every, universe). It runs on GitHub's servers, so
-nothing has to stay on at home; the archive's files are kept in GitHub's Actions cache between runs. The run's page shows the summary; the trades file is kept as an artifact for 30 days. Every
+On GitHub: Actions → **Backtest** → Run workflow (horizon, from, to, every). It runs on GitHub's servers, so
+nothing has to stay on at home. The run's page shows the summary; the trades file is kept as an artifact for 30 days. Every
 run's summary is also stored in the `backtest_runs` table, with the code version (commit), the parameters and the
 period, so runs can be compared and none is silently forgotten.
 
-**Network transfer.** With the archive universe the stock bars come from NSE's files, not from the database: a run
-reads a few MB from it (indices, corporate actions, classification, a sample of stored bars to compare). The first
-run downloads about 1,500 daily files from NSE (some 20 minutes, one request every 0.3 seconds) and fetches the
-corporate actions the database lacks from the bhavcopy MCP, once. With the stored universe a run reads the stored
-bars once: from about 400 days before `--from` to the latest session, roughly 150–250 MB against Neon Free's 5 GB a
-month (going over suspends the database until the next month), so run those a few times a month at most. `--every`
-saves time, not transfer.
+**Network transfer.** A run reads the stored bars once: from about 400 days before `--from` to the latest session,
+roughly 150–250 MB against Neon Free's 5 GB a month (going over suspends the database until the next month), so run
+it a few times a month at most. `--every` saves time, not transfer.
 
 ## Universe: point in time
 
-The archive universe is built from NSE's **daily bhavcopy archive**, one file per session listing every security
+*Not built since 9 December 2026: its files came from NSE's website, whose terms forbid automated data collection.
+This section records how the point-in-time results below were made.*
+
+The archive universe was built from NSE's **daily bhavcopy archive**, one file per session listing every security
 traded that day (see [DATA_PIPELINE.md](DATA_PIPELINE.md#nse-bhavcopy-archive-point-in-time-universe)):
 
 - **Who is in it.** Every equity share in the regular (EQ) and trade-for-trade (BE, BZ) series on each session it
@@ -83,8 +82,8 @@ For each session in the range:
   session**, with the same code as the daily job. Stocks without a close that session are not scored.
 - The benchmark series (Nifty 50) is cut at that session.
 - The market regime is computed for each date only from data up to it (see [REGIME_SECTORS.md](REGIME_SECTORS.md)):
-  with the archive universe, from the breadth of every stock that traded; with the stored universe, the stored
-  regime of the daily job.
+  the stored regime of the daily job (the archive universe recomputed it from the breadth of every stock that
+  traded).
 - Sector strength comes from equal-weight sector composites built from the universe's stocks, read up to that
   session, as in the daily job. So the sector rules and the cap on buys in a lagging sector apply as they do live.
 - Signals are computed after the close. Orders start the next session.
@@ -194,22 +193,22 @@ of many variants looks better than it is.
 
 Each run lists them with its results (`biases`):
 
-1. **Survivorship.** Removed from the stock list by the archive universe: stocks later delisted or merged away are
-   in it for the sessions they traded. What remains: a stock that stopped trading while held is valued at its last
-   close (see above), which flatters suspensions. With the stored universe (today's listed stocks), delisted stocks
-   are missing altogether, which flatters the results more.
-2. **Today's labels.** Sector and size labels are today's NSE index lists, applied to the whole period. Stocks no
+1. **Survivorship.** The stored universe is today's listed stocks: delisted stocks are missing altogether, which
+   flatters the results. The archive universe (runs before 9 December 2026) removed it: stocks later delisted or
+   merged away were in it for the sessions they traded, and a stock that stopped trading while held was valued at
+   its last close (see above), which flatters suspensions.
+2. **Today's labels.** Sector and size labels are NSE's index lists as stored in December 2026 (no longer
+   refreshed), applied to the whole period. Stocks no
    longer listed have none: the sector rules (relative strength against the sector, the cap on buys in a lagging
    sector) do not apply to them, and they are not in the sector composites. Point-in-time lists are not available
    for free; NSE's market-cap file exists only from July 2024.
-3. **History depth.** The archive universe gives every stock all the history it has from December 2020. With the
-   stored universe, the 1,000 stocks most traded today have five years and the others two, so its earlier years hold
-   only stocks that are liquid today (a selection bias on top of survivorship). Index history before December 2024
-   comes from NSE's daily index files (see [DATA_PIPELINE.md](DATA_PIPELINE.md)). Results by fold show whether
-   they hold in each period.
-4. **No fundamentals.** The backtest's positional calls rest on technical evidence only, while the daily calls also
-   weigh fundamentals where a company's filings have been read; the investment horizon cannot be tested yet (a
-   point-in-time backtest with the filings is planned).
+3. **History depth.** In the stored universe the 1,000 stocks most traded today have five years and the others
+   two, so its earlier years hold only stocks that are liquid today (a selection bias on top of survivorship); the
+   archive universe gave every stock all the history it had from December 2020. Index history before December 2024
+   was loaded once from NSE's daily index files (see [DATA_PIPELINE.md](DATA_PIPELINE.md)). Results by fold show
+   whether they hold in each period.
+4. **No fundamentals.** The backtest's calls rest on technical evidence only, as the daily calls do until company
+   fundamentals are connected (from StockScans); the investment horizon cannot be tested yet.
 5. **Missing sessions.** A session without a file (archive) or without a regular bar (stored, see
    [DATA_PIPELINE.md](DATA_PIPELINE.md)) is stepped over by the simulator, so a stop on such a day is applied late.
 6. **Daily bars.** Fills assume the worse case inside a session; circuit limits, partial fills and market impact

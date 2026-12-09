@@ -1,9 +1,11 @@
 # Fundamental research engine (Phase 3c)
 
 Two readers fill the same typed records. `packages/data/src/nse/filings` reads the companies' own results filings
-with NSE (XBRL), their shareholding patterns and promoter pledges: this is what the daily pipeline uses (below,
-"Exchange filings"). `packages/data/src/stockscans` reads StockScans' financial statements, ratios, shareholding and
-peers, for research with the owner's sign-in and as the planned cross-check. `packages/quant/src/fundamentals` turns
+with NSE (XBRL), their shareholding patterns and promoter pledges (below, "Exchange filings"); it is no longer run
+automatically, because NSE's website terms forbid automated data collection (9 December 2026, see
+[DATA_PIPELINE.md](DATA_PIPELINE.md#sources-and-nses-terms)). `packages/data/src/stockscans` reads StockScans'
+financial statements, ratios, shareholding and peers with the owner's sign-in: the source the daily calls are to use
+next. `packages/quant/src/fundamentals` turns
 either into growth, profitability, financial health, quality, lender, ownership and valuation metrics, a DCF where
 the history supports one, and red flags. The engine is pure functions with no I/O, so every number can be
 recomputed from the inputs.
@@ -56,10 +58,14 @@ metrics that mean something for it (below).
   depreciation = PBT (lenders: financing profit + other income − depreciation = PBT), PBT − tax = PAT, and the
   balance sheet balances. Mismatches beyond rounding are flagged. All five recorded companies pass.
 
-StockScans is reached with the owner's own sign-in, which the unattended daily job cannot use, so the daily calls
-read the exchange filings instead.
+StockScans is reached with the owner's own sign-in, which the unattended daily job cannot use yet: a connect page in
+the portal (the owner signs in once) is the next step. Until then the daily calls have no fundamentals.
 
 ## Exchange filings (the daily pipeline's source)
+
+*Not run since 9 December 2026: NSE's website terms forbid systematic or automated data collection, and the owner
+chose NSE's official feeds and StockScans only. This section describes the reader, which is kept and tested on
+synthetic files; the filings of the first 26 companies stored before then stay in the database.*
 
 Listed companies file their quarterly results with NSE as XBRL: the old results format up to the quarter to
 December 2024, and SEBI's integrated filing from the quarter to March 2025. Both use the same element names, so one
@@ -320,8 +326,8 @@ not carry. The engine does not pretend to have checked them.
 
 ## Known limits
 
-- Two statement readers, not yet cross-checked against each other: the daily calls use exchange filings; StockScans
-  (research, with the owner's sign-in) is the planned cross-check.
+- No fundamentals in the daily calls at present: the exchange filings are no longer collected automatically
+  (NSE's website terms), and StockScans needs the owner's sign-in in the pipeline, which is being built.
 - From filings: no foreign or domestic institutional holding yet, no dividend per share, no NIM or CASA for banks,
   and the balance sheet only every half year.
 - Point-in-time in timing only; restated history is used as restated.

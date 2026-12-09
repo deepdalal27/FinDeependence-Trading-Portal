@@ -7,31 +7,28 @@
  *   pnpm ingest history --top 500 --years 5      # the 500 most traded active instruments
  *   pnpm ingest breadth --years 1
  *   pnpm ingest live                              # delayed snapshot + universe registration
- *   pnpm ingest classify                          # NSE sector and size category of every stock (public files)
  *   pnpm ingest analytics [--full]                # breadth, market regime and sector strength from stored data
  *   pnpm ingest daily [--full]                    # scheduled update and resumable backfill (see below); --full: analytics for every session
  *   pnpm ingest quality                           # recent runs and data-quality issues found so far
  *   pnpm ingest backtest --horizon SWING [--from D] [--to D] [--every N] [--symbols A,B] [--out trades.json]
- *                        [--universe archive|stored] [--archive-cache DIR]
- *                                                 # signal rules over history (Phase 6): archive = every stock that
- *                                                 # traded each session (point in time); stored = the database's stocks
+ *                                                 # signal rules over history (Phase 6), on the database's stocks
  *   pnpm ingest forward [--out outcomes.json]     # paper record: what every new buy signal went on to do (Phase 6)
  *   pnpm ingest alerts                            # check holdings, plans, watchlists and the market at the latest session (Phase 8b)
  *   pnpm ingest notify [--test]                   # send new alerts by Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID); --test: a test message
- *   pnpm ingest filings [--backfill N] [--skip-feed]
- *                                                 # company filings (NSE XBRL results, shareholding, pledges) into the
- *                                                 # fundamentals of each company; --backfill: N more companies' history
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
  *
  * `daily` runs, in order: index history (--years), the delayed live snapshot (which registers the universe and
- * its turnover), classification, stock history for the --top most traded (--years), market breadth (--years),
- * stock history for every other active stock (--rest-years), company filings (recent ones, and the history of
- * --filings-backfill more companies, default 100), older index history from NSE's daily files, then
- * analytics, the forward (paper) record, alerts and their Telegram message. Source steps stop starting once the time
- * budget is reached; the steps from analytics on make no source calls and always run. A step that fails does not stop the steps after it;
- * the command exits with an error at the end.
+ * its turnover), stock history for the --top most traded (--years), market breadth (--years), stock history for
+ * every other active stock (--rest-years), then analytics, the forward (paper) record, alerts and their Telegram
+ * message. Source steps stop starting once the time budget is reached; the steps from analytics on make no source
+ * calls and always run. A step that fails does not stop the steps after it; the command exits with an error at the end.
+ *
+ * Sources: NSE's official MCP feeds only (nse-bhavcopy and cm-market). NSE's website terms forbid systematic or
+ * automated data collection, so since 9 December 2026 nothing here downloads from nseindia.com, its archives or
+ * niftyindices.com. The code that read those files (filings, index archive, classification) stays in the
+ * repository, unused.
  */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,11 +41,9 @@ import { writeFileSync } from "node:fs";
 import { runAlerts, runNotify, sendTelegram, TEST_MESSAGE, telegramFromEnv } from "./alerts.js";
 import { runAnalytics, summarizeSignals } from "./analytics.js";
 import { runBacktest } from "./backtest.js";
-import { ingestFilings } from "./filings.js";
 import { runForward } from "./forward.js";
-import { ingestIndexArchive } from "./index-archive.js";
 import { DEFAULT_INDICES } from "./indices.js";
-import { ingestBreadth, ingestClassification, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
+import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -67,14 +62,7 @@ const { positionals, values } = parseArgs({
     to: { type: "string" },
     every: { type: "string" },
     out: { type: "string" },
-    "archive-years": { type: "string" },
-    universe: { type: "string", default: "stored" },
-    "archive-cache": { type: "string" },
-    force: { type: "boolean", default: false },
     test: { type: "boolean", default: false },
-    backfill: { type: "string" },
-    "skip-feed": { type: "boolean", default: false },
-    "filings-backfill": { type: "string" },
   },
 });
 
@@ -145,9 +133,6 @@ async function main() {
       case "live":
         console.log(await ingestLiveSnapshot(deps));
         break;
-      case "classify":
-        console.log(await ingestClassification(deps));
-        break;
       case "analytics": {
         const { result, ...stats } = await runAnalytics(deps, { full: values.full });
         console.log(stats);
@@ -160,17 +145,12 @@ async function main() {
         const steps: Array<[string, () => Promise<unknown>, boolean]> = [
           ["index history", () => ingestIndices(deps, [...DEFAULT_INDICES], years), true],
           ["live snapshot", () => ingestLiveSnapshot(deps), true],
-          ["classification", () => ingestClassification(deps), true],
           [`stock history, ${top ?? 1000} most traded, ${years}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db, top ?? 1000), years), true],
           ["market breadth", async () => {
             const status = await new NseHistoricalProvider(bhavcopy).getCacheStatus();
             return ingestBreadth(deps, addMonths(status.to, -12 * years), status.to);
           }, true],
           [`stock history, all active, ${restYears}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db), restYears), true],
-          // company filings: the recent ones of every company, and the history of a batch more (resumes where it stopped)
-          ["company filings", () => ingestFilings(deps, { backfill: positiveArg(values["filings-backfill"]) ?? 100 }), true],
-          // older index history from NSE's daily index files: resumes where it stopped, nothing to do once complete
-          ["index archive", () => ingestIndexArchive(deps, { years: positiveArg(values["archive-years"]) }), true],
           ["analytics", async () => {
             // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
             const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { full: values.full, skipUnchangedFor: process.env.GITHUB_SHA ?? null });
@@ -205,28 +185,14 @@ async function main() {
         if (failed.length) throw new Error(`daily: ${failed.length} step(s) failed: ${failed.join(", ")}`);
         break;
       }
-      case "filings":
-        console.log(await ingestFilings(deps, { backfill: positiveArg(values.backfill) ?? 0, skipFeed: values["skip-feed"] }));
-        break;
-      case "index-archive": {
-        // Index history before the MCP's two-year window, from NSE's daily index files (one a second).
-        const stats = await ingestIndexArchive(deps, {
-          years: positiveArg(values["archive-years"]), force: values.force,
-          ...(values.from ? { from: values.from } : {}), ...(values.to ? { to: values.to } : {}),
-        });
-        console.log(JSON.stringify(stats, null, 2));
-        break;
-      }
       case "backtest": {
         const horizon = (values.horizon ?? "SWING").toUpperCase();
         if (horizon !== "SWING" && horizon !== "POSITIONAL") throw new Error("backtest --horizon is SWING or POSITIONAL (investment needs fundamentals)");
         const isDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
-        const universe = (values.universe ?? "stored").toLowerCase();
-        if (universe !== "stored" && universe !== "archive") throw new Error("backtest --universe is archive (every stock that traded each session) or stored");
         const { summary, trades: _trades, ...stats } = await runBacktest(deps, {
           horizon, from: isDate(values.from), to: isDate(values.to), every: positiveArg(values.every),
           symbols: values.symbols?.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean), code: process.env.GITHUB_SHA ?? null,
-          universe, archiveCacheDir: values["archive-cache"] ?? null,
+          universe: "stored", archiveCacheDir: null,
           // the file is written before the summary is stored, so a failed database write loses no result
           beforeStore: values.out ? (s, t) => writeFileSync(values.out!, JSON.stringify({ summary: s, trades: t })) : undefined,
         });

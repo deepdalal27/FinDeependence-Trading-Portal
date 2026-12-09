@@ -1,7 +1,7 @@
-# Checks, from GitHub's own servers, that the app can reach NSE's public MCP feeds, classification files and
-# company filings by itself, then runs a scaled-down daily load (with classification and analytics) and a sample of
-# the filings job into a throwaway database, and prints what the data-quality checks found.
-# Nothing is stored: the database lives on the runner and is discarded when the job ends.
+# Checks, from GitHub's own servers, that the app can reach NSE's official MCP feeds by itself, then runs a
+# scaled-down daily load (with analytics) into a throwaway database, and prints what the data-quality checks found.
+# Nothing is stored: the database lives on the runner and is discarded when the job ends. NSE's website (its
+# files, archives and company filings) is not called: its terms forbid automated data collection.
 name: NSE live check
 
 on:
@@ -15,7 +15,6 @@ on:
       - "packages/data/src/config.ts"
       - "packages/db/src/**"
       - "packages/db/drizzle/**"
-      - "packages/quant/src/fundamentals/**"
       - "packages/quant/src/regime/**"
       - "packages/quant/src/scoring/**"
       - "packages/quant/src/signals/**"
@@ -65,13 +64,6 @@ jobs:
       # purpose so the clean stop is exercised too.
       - name: Sample run of the daily load (1 year, 20 most traded stocks, 6-minute budget)
         run: pnpm ingest daily --top 20 --years 1 --rest-years 1 --max-minutes 6
-
-      # Company filings into fundamentals, on real data: the recent filings of every company and the whole filing
-      # history of the 3 most traded, then the analytics again, now scoring those with their fundamentals.
-      - name: Sample run of the filings job (3 companies' history, 5-minute budget), then analytics
-        run: |
-          pnpm ingest filings --backfill 3 --max-minutes 5
-          pnpm ingest analytics
 
       - name: Data-quality report
         if: always()

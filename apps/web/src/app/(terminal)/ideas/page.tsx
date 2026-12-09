@@ -34,8 +34,8 @@ export default async function IdeasPage() {
         lede={
           <>
             Every buy, sell and reduce call from the close of {formatDate(status.session)}: {int(buys?.length ?? 0)} buys across both holding periods, each
-            with its plan. <Term k="confidence" /> is how much of the evidence agrees, not a probability of profit. Investment calls, made where a
-            company&apos;s results filings have been read, are on each stock&apos;s page. Paper trading only.
+            with its plan. <Term k="confidence" /> is how much of the evidence agrees, not a probability of profit. Investment calls wait for company
+            fundamentals. Paper trading only.
           </>
         }
       />

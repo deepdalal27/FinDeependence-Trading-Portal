@@ -519,7 +519,7 @@ export function scoreStocks(features: readonly StockFeatures[], ctx: ScoringCont
     ], 0.5);
 
     const fund = ctx.fundamentals?.get(f.symbol) ?? null;
-    const missing = "not assessed: the company's results filings have not been read for this stock yet";
+    const missing = "not assessed: no company fundamentals for this stock yet";
     const components: Record<ComponentKey, Component> = {
       ...f.components,
       relativeStrength,

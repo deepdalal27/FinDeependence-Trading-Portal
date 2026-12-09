@@ -13,7 +13,7 @@ import { CONNECT_OUTCOMES, type ConnectStart, type CorporateEvents, type LatestR
  */
 export function ConnectStockScans({ label, primary }: { label: string; primary: boolean }) {
   const [going, setGoing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; detail?: string; address?: string } | null>(null);
 
   async function go() {
     setGoing(true);
@@ -29,9 +29,14 @@ export function ConnectStockScans({ label, primary }: { label: string; primary: 
         window.location.assign("/login?next=%2Fsettings");
         return;
       }
-      setError(CONNECT_OUTCOMES[body?.outcome ?? "unavailable"]);
+      const outcome = body?.outcome ?? "unavailable";
+      setError({
+        text: CONNECT_OUTCOMES[outcome],
+        detail: body?.detail,
+        address: outcome === "refused" ? new URL("/api/stockscans/callback", window.location.origin).href : undefined,
+      });
     } catch {
-      setError("The portal could not be reached. Check the connection and try again.");
+      setError({ text: "The portal could not be reached. Check the connection and try again." });
     }
     setGoing(false);
   }
@@ -42,9 +47,15 @@ export function ConnectStockScans({ label, primary }: { label: string; primary: 
         {going ? "Opening StockScans…" : label}
       </button>
       {error ? (
-        <p role="alert" className="text-sm text-ink-2">
-          {error}
-        </p>
+        <div role="alert" className="max-w-[68ch] space-y-1.5 text-sm leading-6 text-ink-2">
+          <p>{error.text}</p>
+          {error.detail ? <p>StockScans says: “{error.detail}”</p> : null}
+          {error.address ? (
+            <p>
+              The portal&apos;s address to allow: <code className="break-all text-ink">{error.address}</code>
+            </p>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

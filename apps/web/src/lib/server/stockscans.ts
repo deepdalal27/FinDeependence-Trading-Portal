@@ -8,6 +8,7 @@ import {
   McpToolError,
   ProviderResponseError,
   RateLimiter,
+  RegistrationRefusedError,
   StockScansProvider,
   authorizationRequest,
   discoverOAuthServer,
@@ -215,7 +216,8 @@ export async function beginConnect(d: StockScansDeps, redirectUri: string): Prom
       client = await registerWebClient(server, redirectUri, CLIENT_NAME, d.fetchFn);
     } catch (err) {
       console.warn("[stockscans] client registration failed:", (err as Error).message.slice(0, 200));
-      throw new StockScansError("unavailable", "StockScans did not accept the portal's registration.");
+      if (err instanceof RegistrationRefusedError) throw new StockScansError("refused", err.message.slice(0, 300));
+      throw new StockScansError("unavailable", "StockScans' sign-in could not be reached just now.");
     }
     // a new client: tokens issued to an earlier one are dropped
     const sealedClient = seal(keys(d.secret).client, JSON.stringify(client), AAD_CLIENT);

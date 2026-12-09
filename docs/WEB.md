@@ -238,6 +238,10 @@ How the connection works (`apps/web/src/lib/server/stockscans.ts`, `packages/dat
 - **Disconnect** asks StockScans to withdraw both tokens (RFC 7009, best effort) and forgets them; the registration
   stays for the next connect.
 - Until migration 0009 reaches the database (with the next data load), Settings shows "Not available yet".
+- StockScans decides which apps may register. On 9 December 2026 it refused the portal ("connect from Claude,
+  ChatGPT, Gemini, Grok, Perplexity or an MCP app on your computer"). Settings then shows StockScans' own words and
+  the portal's address to allow (`<site>/api/stockscans/callback`); nothing is stored. Until StockScans allows the
+  address, the panel cannot connect.
 
 Local check: run a stand-in StockScans (sign-in and MCP server answering with made-up data such as the "Demo Cables
 Ltd" fixture in `packages/data/src/__fixtures__/stockscans-demo.ts`) and start the app with `STOCKSCANS_MCP_URL`

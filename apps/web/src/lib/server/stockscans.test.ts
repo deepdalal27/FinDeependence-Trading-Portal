@@ -237,6 +237,19 @@ describe("StockScans through the person's own login", () => {
     expect(await ss.readStockScansCompany(deps, "DEMOCAB")).toMatchObject({ ok: false, problem: "not_connected" });
   });
 
+  it("says when StockScans will not register the portal, and keeps nothing", async () => {
+    const other = await openDb({ url: null, dataDir: "memory" });
+    try {
+      const strict = fakeOAuthServer(BASE);
+      strict.refuseRegistrations("This app can't connect here. Connect from a listed app.");
+      const d = { ...deps, db: other.db as unknown as Db, fetchFn: strict.fetchFn };
+      await expect(ss.beginConnect(d, REDIRECT)).rejects.toMatchObject({ problem: "refused", message: "This app can't connect here. Connect from a listed app." });
+      expect(await ss.stockScansStatus(d.db)).toEqual({ state: "not_connected" });
+    } finally {
+      await other.close();
+    }
+  });
+
   it("a database without the connections table says so instead of failing", async () => {
     const other = await openDb({ url: null, dataDir: "memory" });
     try {

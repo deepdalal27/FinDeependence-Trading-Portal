@@ -221,8 +221,9 @@ export default function GuidePage() {
         <Block id="limits" title="What the portal cannot do">
           <ul className="list-disc space-y-2 pl-5 marker:text-ink-3">
             <li>
-              <strong className="font-semibold text-ink">It is not live.</strong> Prices are the official closes, loaded in the evening. During market hours
-              you are looking at yesterday.
+              <strong className="font-semibold text-ink">Its calls are not live.</strong> They are worked out from the official closes, loaded in the
+              evening. During market hours the pages also show NSE&apos;s live price, delayed 1–3 minutes, so you can see where a stock is against its
+              plan; the calls themselves change only after the evening load.
             </li>
             <li>
               <strong className="font-semibold text-ink">Its rules are not validated.</strong> The backtests have not yet shown that they beat simply holding

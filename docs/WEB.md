@@ -71,6 +71,19 @@ insufficient data rather than a guess.
   what they show: closes of each stock in the ledger over the sessions it was held (at most three years), 200 days
   of the stocks held now for correlations, the last 23 closes of watched stocks, Nifty 50 over the same span, and
   the latest session's calls for those stocks.
+- **Live prices (delayed).** During the session the pages add NSE's live prices to the closes: the stock page shows
+  today's price, the day's range and where the price sits in each plan; the Command Center's index board shows live
+  levels and the day's change, and each top idea where its price sits in the plan; the portfolio shows what the
+  holdings are worth now and any stop or target the price has reached; watchlists and the first page of ideas show
+  live prices. They come from NSE's official cm-market feed (an MCP server, public, no key), which is delayed 1–3
+  minutes and refreshed once a minute, through `GET /api/live?symbols=A,B&indices=Nifty 50` (signed-in sessions
+  only, at most 40 stocks). The server reads each stock and the index list at most about once a minute per instance
+  (`lib/server/live.ts`), and when the feed is down it waits 20 seconds before asking again; nothing is stored. An
+  open page asks every minute while it is visible during the session (weekdays 09:15–15:30 IST), then waits for the
+  next open; on a day whose values stay on an earlier date half an hour after the open (a holiday) it waits for the
+  next day. A live value shows only when it is from a later date than the stored closes, with its time and "delayed";
+  in the evening, once the day's closes are loaded, the pages show the closes alone. Calls, scores, charts and
+  alerts use closing prices only.
 - Development data: `apps/ingest/scripts/seed-dev.ts` fills a local database with 120 made-up stocks ("Dev data …")
   through the real jobs. It refuses any database that is not on the same machine, and every page shows a banner
   while the database holds it.

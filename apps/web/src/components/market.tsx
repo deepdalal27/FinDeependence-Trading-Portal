@@ -22,6 +22,7 @@ import { Meter } from "./Panel";
 import { Sparkline } from "./Sparkline";
 import { Term } from "./Term";
 import { MoodGlyph } from "./icons";
+import { LiveIndexDay, LiveIndexLevel } from "./live";
 
 const VOL_LABEL: Record<string, string> = { CALM: "Calm", NORMAL: "Normal", ELEVATED: "Elevated", EXTREME: "Extreme" };
 const LEAD_LABEL: Record<string, string> = { BROAD: "Broad", LARGE_CAP_LED: "Large caps lead", MIXED: "Mixed" };
@@ -248,7 +249,8 @@ function RuleList({ title, rules }: { title: string; rules: Array<{ key: string;
 }
 
 /** Index levels at the close, the day's change and the last three months. */
-export function IndexBoard({ series }: { series: IndexSeries[] }) {
+/** Index closes with their 3-month line; inside a LiveProvider, the level and the day's change are live during the session. */
+export function IndexBoard({ series, session = null }: { series: IndexSeries[]; session?: string | null }) {
   return (
     <ul>
       {series.map((s) => {
@@ -262,12 +264,14 @@ export function IndexBoard({ series }: { series: IndexSeries[] }) {
           <li key={s.name} className="flex items-center gap-3 border-t border-line px-4 py-2.5 first:border-t-0 sm:px-5">
             <div className="min-w-0 flex-1">
               <div className="text-xs leading-4 text-ink-3">{isVix ? <Term k="vix" /> : s.name}</div>
-              <div className="figure text-[17px] leading-6 font-medium text-ink">{level(last?.close)}</div>
+              <div className="figure text-[17px] leading-6 font-medium text-ink">
+                <LiveIndexLevel name={s.name} session={session} close={last?.close ?? null} />
+              </div>
             </div>
             <Sparkline width={64} values={s.points.map((p) => p.close)} label={`${s.name}, last ${s.points.length} sessions: ${level(first?.close)} to ${level(last?.close)}`} />
             <div className="w-[88px] shrink-0 text-right whitespace-nowrap">
-              <div className={`num text-sm font-medium ${isVix ? "text-ink-2" : TONE_TEXT[toneOf(day)]}`}>
-                {day == null ? "—" : `${day > 0 ? "▲" : day < 0 ? "▼" : ""} ${pct(day)}`}
+              <div>
+                <LiveIndexDay name={s.name} session={session} day={day} plain={isVix} />
               </div>
               <div className="num text-2xs text-ink-3" title={`Change over the last ${s.points.length} sessions`}>
                 {pct(span, 1)} in 3m

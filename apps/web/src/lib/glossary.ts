@@ -325,7 +325,7 @@ export const GLOSSARY = {
   endOfDay: {
     group: "data",
     term: "End of day",
-    text: "Prices are NSE's official closing prices, loaded every weekday evening after NSE publishes them. Nothing here is live: during market hours you are looking at the previous close.",
+    text: "Calls, scores and charts use NSE's official closing prices, loaded every weekday evening after NSE publishes them. During market hours some pages also show NSE's live price next to them, delayed 1–3 minutes and marked with its time; it is not used for the calls.",
   },
   session: {
     group: "data",

@@ -89,6 +89,31 @@ describe.skipIf(!base)("web app smoke test", () => {
     }
   });
 
+  it("serves live prices only to a signed-in session, in the shape the pages read", async () => {
+    const path = "/api/live?symbols=RELIANCE&indices=Nifty%2050";
+    expect((await get(path)).status).toBe(307);
+    expect((await get("/api/live?symbols=NOT%3BA%3BSYMBOL", cookie)).status).toBe(400);
+    const res = await get(path, cookie);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const snap = (await res.json()) as {
+      retrievedAt: string;
+      quotes: Record<string, { symbol: string; last: number; at: string | null }>;
+      unpriced: string[];
+      indices: Array<{ name: string; last: number }>;
+      error: string | null;
+    };
+    expect(Number.isNaN(Date.parse(snap.retrievedAt))).toBe(false);
+    // NSE's feed is not under the test's control: it answered (CI's runners reach it), or the reply says it could not
+    if (snap.error) expect(snap.error).toMatch(/could not be reached/);
+    else {
+      expect(snap.quotes.RELIANCE ? snap.quotes.RELIANCE.last : snap.unpriced).toBeTruthy();
+      if (snap.quotes.RELIANCE) expect(snap.quotes.RELIANCE.last).toBeGreaterThan(0);
+      expect(snap.indices.map((i) => i.name)).toEqual(["Nifty 50"]);
+      expect(snap.indices[0]!.last).toBeGreaterThan(0);
+    }
+  });
+
   it("serves the sign-in page with the security headers", async () => {
     const res = await get("/login");
     expect(res.status).toBe(200);

@@ -113,6 +113,10 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
       rightPriceScale: { borderColor: C.line },
       timeScale: { borderColor: C.line, rightOffset: 4, minBarSpacing: 2 },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: C.ink3, labelBackgroundColor: C.lineStrong }, horzLine: { color: C.ink3, labelBackgroundColor: C.lineStrong } },
+      // The mouse wheel and vertical swipes scroll the page, not the chart (it sits in a long page). Dragging pans,
+      // pinching or dragging an axis zooms, and the period buttons set the range.
+      handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
     });
     chartRef.current = chart;
     const candles = chart.addSeries(CandlestickSeries, {

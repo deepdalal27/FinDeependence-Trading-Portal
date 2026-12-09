@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { adjustPriceBars } from "@fd/data/corporate-actions";
+import Link from "next/link";
 import { CandleChart, type ChartEvent, type ChartPlan } from "@/components/CandleChart";
+import { CautionIcon } from "@/components/icons";
+import { OpenOnHash } from "@/components/OpenOnHash";
 import { Empty, Panel } from "@/components/Panel";
-import { ComponentTable, HistoryTable, HorizonDetail, HorizonSummary, LevelsBlock, OutcomesTable, RiskBlock, RuleBreakdown } from "@/components/stock";
+import { ComponentTable, HistoryTable, HorizonDetail, HorizonSummary, LevelsBlock, OutcomesTable, RiskBlock, RuleBreakdown, ScoreSummary } from "@/components/stock";
 import { NoDatabase } from "@/components/states";
+import { Info, Term } from "@/components/Term";
 import { CAP_LABEL, HORIZON_LABEL, TONE_TEXT, formatDate, formatIstTime, pct, price, toneOf } from "@/lib/format";
 import {
   loadBacktestVerdicts,
@@ -96,112 +100,165 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
   const openKey = (signals ?? []).find((s) => s.recommendation !== "INSUFFICIENT_DATA")?.horizon;
 
   return (
-    <div className="space-y-3 lg:space-y-4">
-      <header className="panel flex flex-wrap items-end justify-between gap-4 p-4 lg:p-5">
-        <div className="min-w-0">
-          <h1 className="text-[34px] leading-9 text-ink">{symbol}</h1>
-          <p className="mt-1 text-ink-2">{profile?.name ?? "Name not in the classification lists"}</p>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-3">
-            <span>{profile?.sector ?? sc?.sector ?? "Sector not known"}</span>
-            <span>{CAP_LABEL[profile?.marketCapCategory ?? sc?.capCategory ?? "UNKNOWN"] ?? "Size unknown"}</span>
-            {profile?.isin ? <span className="num">ISIN {profile.isin}</span> : null}
-            {profile?.listingDate ? <span>Listed {formatDate(profile.listingDate)}</span> : null}
-            {profile && !profile.listed ? <span className="text-warn">No longer in NSE&apos;s equity list</span> : null}
-          </div>
-          {profile?.indices.length ? (
-            <ul className="mt-2 flex flex-wrap gap-1.5">
-              {profile.indices.map((i) => (
-                <li key={i} className="rounded border border-line px-1.5 py-0.5 text-2xs text-ink-3">
+    <div className="space-y-4 lg:space-y-5">
+      <header>
+        <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-5">
+          <div className="min-w-0">
+            <h1 className="text-[36px] leading-[42px] text-ink sm:text-[44px] sm:leading-[50px]">{symbol}</h1>
+            <p className="mt-0.5 text-[15px] text-ink-2">{profile?.name ?? "Name not in NSE's classification lists"}</p>
+            <ul className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+              <li className="rounded-full border border-line-strong bg-raised/60 px-2.5 py-0.5 text-ink-2">{profile?.sector ?? sc?.sector ?? "Sector not known"}</li>
+              <li className="rounded-full border border-line-strong bg-raised/60 px-2.5 py-0.5 text-ink-2">
+                <Term k="marketCap" bare>
+                  {CAP_LABEL[profile?.marketCapCategory ?? sc?.capCategory ?? "UNKNOWN"] ?? "Size unknown"}
+                </Term>
+              </li>
+              {profile?.indices.map((i) => (
+                <li key={i} className="rounded-full border border-line px-2.5 py-0.5 text-ink-3">
                   {i}
                 </li>
               ))}
+              {profile && !profile.listed ? <li className="rounded-full border border-warn/40 bg-warn-soft px-2.5 py-0.5 text-warn">No longer in NSE&apos;s equity list</li> : null}
             </ul>
-          ) : null}
-        </div>
-        <div className="text-right">
-          <div className="num text-[30px] leading-9 text-ink">{price(last?.close)}</div>
-          <div className={`num text-sm ${TONE_TEXT[toneOf(change)]}`}>
-            {change == null ? "—" : `${change > 0 ? "▲" : change < 0 ? "▼" : ""} ${pct(change)}`}
-            <span className="ml-2 text-ink-3">close {formatDate(last?.date)}</span>
+            {profile?.isin || profile?.listingDate ? (
+              <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-0.5 text-2xs text-ink-3">
+                {profile?.isin ? <span className="num">ISIN {profile.isin}</span> : null}
+                {profile?.listingDate ? <span>Listed {formatDate(profile.listingDate)}</span> : null}
+              </p>
+            ) : null}
           </div>
-          {pos != null ? (
-            <div className="mt-2 w-56 max-w-full">
-              <div className="relative h-1.5 rounded-sm bg-raised" role="img" aria-label={`52-week range ${price(lo)} to ${price(hi)}; the close is ${Math.round(pos)}% of the way up`}>
-                <span className="absolute -top-1 h-3.5 w-0.5 bg-ink" style={{ left: `calc(${Math.max(0, Math.min(100, pos))}% - 1px)` }} />
-              </div>
-              <div className="num mt-1 flex justify-between text-2xs text-ink-3">
-                <span>{price(lo)}</span>
-                <span>52 weeks</span>
-                <span>{price(hi)}</span>
-              </div>
-            </div>
-          ) : null}
+          <div className="w-full sm:w-[300px] sm:text-right">
+            <div className="figure text-[36px] leading-[42px] font-semibold text-ink sm:text-[44px] sm:leading-[50px]">{price(last?.close)}</div>
+            <p className="mt-1 flex items-baseline gap-2 text-sm sm:justify-end">
+              <span className={`num font-semibold ${TONE_TEXT[toneOf(change)]}`}>{change == null ? "—" : `${change > 0 ? "▲" : change < 0 ? "▼" : ""} ${pct(change)}`}</span>
+              <span className="text-ink-3">on the day</span>
+            </p>
+            <p className="mt-0.5 text-xs text-ink-3">
+              <Term k="endOfDay">Close of {formatDate(last?.date, { weekday: true, year: false })}</Term>, not live
+            </p>
+            {pos != null && lo != null && hi != null && last ? <RangeBar lo={lo} hi={hi} close={last.close} pos={pos} /> : null}
+          </div>
         </div>
       </header>
 
       {stale ? (
-        <p role="note" className="rounded border border-down/40 bg-down-soft px-4 py-2 text-sm text-down">
-          This stock has no close on the latest session ({formatDate(scoreRow!.date)}); its last close is {formatDate(scoreRow!.barDate)}. Calls are insufficient data until it trades.
+        <p role="note" className="flex gap-2.5 rounded-panel border border-down/35 bg-down-soft px-4 py-3 text-sm text-down">
+          <CautionIcon className="mt-[3px]" />
+          <span>
+            This stock has no close on the latest session ({formatDate(scoreRow!.date)}); its last close is {formatDate(scoreRow!.barDate)}. Its calls are insufficient data
+            until it trades again.
+          </span>
         </p>
       ) : null}
 
-      <div className="grid gap-3 lg:grid-cols-12 lg:gap-4">
+      <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
         <Panel
-          className="lg:col-span-8"
-          title="Price"
-          aside="Daily, adjusted for splits and bonuses"
-          source={`NSE end-of-day bhavcopy (EQ series), last ${bars.length} sessions; stored unadjusted and adjusted on read. Not live: the last bar is the close of ${formatDate(last?.date)}.`}
+          className="order-2 lg:order-1 lg:col-span-8"
+          title="Price chart"
+          info={<Info k="adjusted" />}
+          lede="Daily candles with volume underneath and the 20-, 50- and 200-day averages. Hollow candles closed up, filled ones down."
+          source={`NSE end-of-day bhavcopy (EQ series), last ${bars.length} sessions; stored unadjusted and adjusted on read. Not live: the last candle is the close of ${formatDate(last?.date)}.`}
         >
           <CandleChart bars={bars} plans={plans} events={events} />
         </Panel>
         <Panel
-          className="lg:col-span-4"
+          className="order-1 lg:order-2 lg:col-span-4"
           title="Calls"
+          info={<Info k="call" />}
+          lede="One call for each holding period. Pick one for its plan and the reasons."
           source={
             scoreRow
               ? `End-of-day analysis of ${formatDate(scoreRow.date)}, computed ${formatIstTime(scoreRow.computedAt, true)}. Confidence is how much of the evidence agrees, not a probability of profit.`
               : undefined
           }
         >
-          {signals?.length ? signals.map((s) => <HorizonSummary key={s.horizon} row={s} verdict={verdict(s.horizon)} />) : <Empty>No signals for this stock yet.</Empty>}
+          {signals?.length ? signals.map((s) => <HorizonSummary key={s.horizon} row={s} verdict={verdict(s.horizon)} />) : <Empty>No calls for this stock yet.</Empty>}
+          <p className="border-t border-line px-4 py-3 text-xs sm:px-5">
+            <Link href="/guide#calls" className="link text-ink-2">
+              What each call means
+            </Link>
+          </p>
         </Panel>
       </div>
 
+      <OpenOnHash />
       {signals?.map((s) => <HorizonDetail key={s.horizon} row={s} verdict={verdict(s.horizon)} open={s.horizon === openKey} />)}
 
       {sc ? (
-        <div className="grid gap-3 lg:grid-cols-12 lg:gap-4">
-          <Panel className="lg:col-span-7" title="What the score is made of" source="Each component is 0 to 100 from its rules; the composite weighs the components available for the horizon.">
+        <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
+          <Panel
+            className="lg:col-span-7"
+            title="What the score is made of"
+            info={<Info k="score" />}
+            lede="Eight readings, each scored 0 to 100. Each holding period weighs them differently to make its score."
+            source="Each reading comes from its rules, listed below; a reading without enough data is left out and the rest are reweighted."
+          >
+            <ScoreSummary score={sc} />
             <ComponentTable score={sc} />
-            <details className="border-t border-line">
-              <summary className="cursor-pointer px-4 py-2.5 text-sm text-ink-2">Every rule and its reading</summary>
+            <details className="group/rules border-t border-line">
+              <summary className="flex list-none items-center justify-between gap-3 px-4 py-3 text-sm text-ink-2 transition-colors hover:text-ink sm:px-5">
+                Every rule and its reading
+                <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true" className="shrink-0 transition-transform group-open/rules:rotate-180">
+                  <path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </summary>
               <RuleBreakdown score={sc} />
             </details>
           </Panel>
-          <Panel className="lg:col-span-5" title="Risk" source="From the last year of adjusted daily bars. Liquidity from traded value.">
+          <Panel className="lg:col-span-5" title="Risk" lede="How much this stock moves, and the checks that can block any call." source="From the last year of adjusted daily prices; liquidity from the value traded.">
             <RiskBlock score={sc} />
           </Panel>
-          <Panel className="lg:col-span-7" title="Levels and returns" source="Supports and resistances are clustered swing points with at least two touches in a year.">
+          <Panel className="lg:col-span-7" title="Levels and returns" lede="Where the price sits among its supports, resistances and averages, and how it has done against the market.">
             <LevelsBlock score={sc} />
           </Panel>
-          <Panel className="lg:col-span-5" title="Fundamentals">
-            <p className="px-4 pb-4 text-sm text-ink-2">
+          <Panel className="lg:col-span-5" title="Fundamentals" lede="Company results, debt, cash flow and valuation.">
+            <p className="px-4 pb-5 text-sm leading-6 text-ink-2 sm:px-5">
               Not in the automated pipeline yet: company financials come from StockScans, which needs a sign-in the daily job does not have. Until then the
-              fundamental quality and valuation components are left out, investment calls are insufficient data, and no call here rests on fundamentals.
+              fundamental quality and valuation readings are left out, investment calls are insufficient data, and no call here rests on fundamentals.
             </p>
           </Panel>
         </div>
       ) : null}
 
-      <Panel title="Signal history" aside={history?.length ? `${history.length} changes` : undefined} source="The signal log keeps every change of call; first calls included.">
+      <Panel
+        title="Signal history"
+        info={<Info k="call" />}
+        aside={history?.length ? `${history.length} change${history.length === 1 ? "" : "s"}` : undefined}
+        lede="Every change of call for this stock, newest first, with what changed."
+        source="The signal log keeps every change of call, first calls included."
+      >
         {history?.length ? <HistoryTable rows={history} /> : <Empty>No calls logged for this stock yet.</Empty>}
       </Panel>
 
       {outcomes?.length ? (
-        <Panel title="Paper record" source="What this stock's new buys went on to do, with the backtest's fill rules and costs.">
+        <Panel title="Paper record" info={<Info k="paperRecord" />} lede="What this stock's buy calls went on to do, followed on paper." source="With the backtest's fill rules and costs.">
           <OutcomesTable rows={outcomes} />
         </Panel>
       ) : null}
+    </div>
+  );
+}
+
+/** Where the last close sits in the past year's range, and how far it is from the high. */
+function RangeBar({ lo, hi, close, pos }: { lo: number; hi: number; close: number; pos: number }) {
+  const p = Math.max(0, Math.min(100, pos));
+  const fromHigh = (1 - close / hi) * 100;
+  return (
+    <div className="mt-4 text-left">
+      <div className="flex items-baseline justify-between gap-3 text-xs">
+        <Term k="high52" className="text-ink-3">
+          52-week range
+        </Term>
+        <span className="num text-ink-2">{fromHigh < 0.05 ? "At its 52-week high" : `${fromHigh.toFixed(1)}% below the high`}</span>
+      </div>
+      <div className="relative mt-2.5 h-1.5 rounded-full bg-raised" role="img" aria-label={`52-week range ${price(lo)} to ${price(hi)}; the close is ${Math.round(p)}% of the way up`}>
+        <span className="absolute inset-y-0 left-0 rounded-full bg-teal/30" style={{ width: `${p}%` }} />
+        <span className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg bg-teal" style={{ left: `${p}%` }} />
+      </div>
+      <div className="num mt-1.5 flex justify-between text-2xs text-ink-3">
+        <span>Low {price(lo)}</span>
+        <span>High {price(hi)}</span>
+      </div>
     </div>
   );
 }

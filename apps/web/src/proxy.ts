@@ -3,8 +3,8 @@ import { SESSION_COOKIE, authConfig, verifySessionToken } from "@/lib/auth";
 
 /**
  * Every page needs a signed-in session, checked here before anything is served (cached pages included). The
- * sign-in page, the sign-in endpoint, the revalidation hook (which checks its own secret) and static assets are
- * the only exceptions.
+ * sign-in page, the sign-in endpoint, the revalidation hook (which checks its own secret), the logo files under
+ * /brand (the sign-in page shows them) and static assets are the only exceptions.
  */
 export function proxy(req: NextRequest) {
   const cfg = authConfig();
@@ -18,5 +18,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|api/session|api/revalidate|_next/static|_next/image|favicon.ico|icon.svg|robots.txt).*)"],
+  matcher: ["/((?!login|api/session|api/revalidate|_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|brand/|robots.txt).*)"],
 };

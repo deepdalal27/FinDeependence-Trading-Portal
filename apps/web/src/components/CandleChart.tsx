@@ -43,26 +43,32 @@ export interface ChartEvent {
   unadjusted: boolean;
 }
 
+/** The app's colour tokens (globals.css), repeated here because the chart draws on a canvas. */
 const C = {
   up: "#12b382",
-  down: "#ec5542",
-  gold: "#c8a55a",
-  ink: "#e7ebf3",
-  ink2: "#a3aec2",
-  ink3: "#8793ab",
-  line: "#233049",
-  panel: "#131b2b",
+  down: "#f26652",
+  gold: "#d2b06a",
+  ink: "#edf2f8",
+  ink2: "#aebacb",
+  ink3: "#8592a8",
+  line: "#1c2940",
+  lineStrong: "#2b3b58",
+  panel: "#0f1828",
   ma20: "#5f9ddc",
   ma50: "#b59348",
   ma200: "#a781e2",
 };
 
 const RANGES = [
-  { key: "3M", sessions: 63 },
-  { key: "6M", sessions: 126 },
-  { key: "1Y", sessions: 250 },
-  { key: "2Y", sessions: 500 },
+  { key: "3M", sessions: 63, label: "3 months" },
+  { key: "6M", sessions: 126, label: "6 months" },
+  { key: "1Y", sessions: 250, label: "1 year" },
+  { key: "2Y", sessions: 500, label: "2 years" },
 ] as const;
+
+const SEG_BUTTON = "rounded-[7px] px-2.5 py-1 text-xs transition-colors";
+const SEG_ON = "bg-raised font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]";
+const SEG_OFF = "text-ink-3 hover:text-ink";
 
 function sma(values: number[], n: number): Array<number | null> {
   const out: Array<number | null> = [];
@@ -102,11 +108,11 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
     if (!el || !bars.length) return;
     const chart = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: C.panel }, textColor: C.ink3, fontFamily: "Barlow Semi Condensed, Barlow, sans-serif", fontSize: 11, panes: { separatorColor: C.line } },
+      layout: { background: { type: ColorType.Solid, color: C.panel }, textColor: C.ink3, fontFamily: getComputedStyle(el).fontFamily, fontSize: 11, panes: { separatorColor: C.line } },
       grid: { vertLines: { visible: false }, horzLines: { color: C.line } },
       rightPriceScale: { borderColor: C.line },
       timeScale: { borderColor: C.line, rightOffset: 4, minBarSpacing: 2 },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: C.ink3, labelBackgroundColor: "#33425f" }, horzLine: { color: C.ink3, labelBackgroundColor: "#33425f" } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: C.ink3, labelBackgroundColor: C.lineStrong }, horzLine: { color: C.ink3, labelBackgroundColor: C.lineStrong } },
     });
     chartRef.current = chart;
     const candles = chart.addSeries(CandlestickSeries, {
@@ -134,7 +140,7 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
       { priceFormat: { type: "custom", formatter: (v: number) => fmtVol(Math.round(v)) }, priceLineVisible: false, lastValueVisible: false },
       1,
     );
-    vol.setData(bars.map((b, i) => ({ time: b.time as Time, value: b.volume, color: i && b.close < bars[i - 1]!.close ? "rgba(236,85,66,0.55)" : "rgba(18,179,130,0.5)" })));
+    vol.setData(bars.map((b, i) => ({ time: b.time as Time, value: b.volume, color: i && b.close < bars[i - 1]!.close ? "rgba(242,102,82,0.5)" : "rgba(18,179,130,0.45)" })));
     const panes = chart.panes();
     panes[0]?.setStretchFactor(3);
     panes[1]?.setStretchFactor(1);
@@ -179,8 +185,8 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
       add(plan.entryLow, C.gold, "Entry", LineStyle.Dotted);
       add(plan.entryHigh, C.gold, "", LineStyle.Dotted);
     } else add(plan.entryLow, C.gold, "Entry", LineStyle.Dotted);
-    add(plan.target1, C.up, "T1", LineStyle.Dashed);
-    add(plan.target2, C.up, "T2", LineStyle.Dashed);
+    add(plan.target1, C.up, "Target 1", LineStyle.Dashed);
+    add(plan.target2, C.up, "Target 2", LineStyle.Dashed);
   }, [planKey, plans, bars]);
 
   const i = hoverIdx ?? bars.length - 1;
@@ -192,64 +198,56 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
 
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-2">
-        <div className="flex gap-1" role="group" aria-label="Period">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-2.5 sm:px-5">
+        <div className="seg" role="group" aria-label="Period shown">
           {RANGES.filter((r) => r.sessions <= bars.length + 40).map((r) => (
-            <button
-              key={r.key}
-              type="button"
-              onClick={() => setRange(r.key)}
-              aria-pressed={range === r.key}
-              className={`num rounded px-2 py-1 text-xs ${range === r.key ? "bg-raised text-ink" : "text-ink-3 hover:text-ink"}`}
-            >
+            <button key={r.key} type="button" onClick={() => setRange(r.key)} aria-pressed={range === r.key} aria-label={r.label} className={`num ${SEG_BUTTON} ${range === r.key ? SEG_ON : SEG_OFF}`}>
               {r.key}
             </button>
           ))}
         </div>
         {plans.length ? (
-          <div className="flex items-center gap-1 text-xs" role="group" aria-label="Plan shown">
-            <span className="text-ink-3">Plan</span>
-            {plans.map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                onClick={() => setPlanKey(planKey === p.key ? null : p.key)}
-                aria-pressed={planKey === p.key}
-                className={`rounded px-2 py-1 ${planKey === p.key ? "bg-raised text-ink" : "text-ink-3 hover:text-ink"}`}
-              >
-                {p.label}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-ink-3" id="plan-shown">
+              Plan on the chart
+            </span>
+            <div className="seg" role="group" aria-labelledby="plan-shown">
+              {plans.map((p) => (
+                <button key={p.key} type="button" onClick={() => setPlanKey(planKey === p.key ? null : p.key)} aria-pressed={planKey === p.key} className={`${SEG_BUTTON} ${planKey === p.key ? SEG_ON : SEG_OFF}`}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
       </div>
       <div>
-        <div className="space-y-0.5 px-4 pb-1.5 text-[11px] leading-4" aria-live="off">
+        <div className="space-y-0.5 px-4 pb-2 text-2xs sm:px-5" aria-live="off">
           {b ? (
-            <div className="num flex flex-wrap gap-x-2.5 text-ink-3">
+            <div className="num flex flex-wrap gap-x-3 text-ink-3">
               <span className="text-ink-2">{b.time}</span>
-              <span>O <span className="text-ink">{fmt(b.open)}</span></span>
-              <span>H <span className="text-ink">{fmt(b.high)}</span></span>
-              <span>L <span className="text-ink">{fmt(b.low)}</span></span>
-              <span>C <span className="text-ink">{fmt(b.close)}</span></span>
+              <span>Open <span className="text-ink">{fmt(b.open)}</span></span>
+              <span>High <span className="text-ink">{fmt(b.high)}</span></span>
+              <span>Low <span className="text-ink">{fmt(b.low)}</span></span>
+              <span>Close <span className="text-ink">{fmt(b.close)}</span></span>
               {chg != null ? <span className={chg > 0 ? "text-up" : chg < 0 ? "text-down" : ""}>{chg > 0 ? "+" : ""}{chg.toFixed(2)}%</span> : null}
-              <span>Vol <span className="text-ink">{fmtVol(b.volume)}</span></span>
+              <span>Volume <span className="text-ink">{fmtVol(b.volume)}</span></span>
             </div>
           ) : null}
-          <div className="num flex flex-wrap gap-x-2.5 text-ink-3">
+          <div className="num flex flex-wrap gap-x-3 text-ink-3">
             {([
-              ["ma20", "SMA 20", C.ma20],
-              ["ma50", "SMA 50", C.ma50],
-              ["ma200", "SMA 200", C.ma200],
+              ["ma20", "20-day average", C.ma20],
+              ["ma50", "50-day", C.ma50],
+              ["ma200", "200-day", C.ma200],
             ] as const).map(([k, label, color]) => (
-              <span key={k} className="inline-flex items-center gap-1">
-                <span className="inline-block h-0.5 w-3" style={{ background: color }} />
+              <span key={k} className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-0.5 w-3 rounded-full" style={{ background: color }} />
                 {label} <span className="text-ink-2">{fmt(mas[k][i])}</span>
               </span>
             ))}
           </div>
         </div>
-        <div ref={box} className="h-[340px] w-full sm:h-[440px]" role="img" aria-label="Daily candlestick chart with volume and moving averages" />
+        <div ref={box} className="h-[340px] w-full sm:h-[440px]" role="img" aria-label="Daily candlestick chart with volume and the 20-, 50- and 200-day averages" />
       </div>
     </div>
   );

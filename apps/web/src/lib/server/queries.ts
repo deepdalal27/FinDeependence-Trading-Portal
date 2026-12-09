@@ -69,13 +69,16 @@ export interface RegimePoint {
   date: string;
   label: string;
   score: number | null;
+  /** Nifty 50's close that session (null when it is not stored). */
+  close: number | null;
 }
 
-/** The regime label of every session in the last `days` calendar days, oldest first. */
+/** The regime label of every session in the last `days` calendar days, with Nifty 50's close, oldest first. */
 export async function getRegimeHistory(db: Db, days = 366): Promise<RegimePoint[]> {
   return rows<RegimePoint>(db, sql`
-    select date::text as "date", label, score from market_regime
-    where date > (select max(date) from market_regime) - ${days}::int order by date`);
+    select mr.date::text as "date", mr.label, mr.score, ib.close from market_regime mr
+    left join index_bars ib on ib.index_name = 'Nifty 50' and ib.date = mr.date
+    where mr.date > (select max(date) from market_regime) - ${days}::int order by mr.date`);
 }
 
 export interface BreadthPoint {
@@ -700,6 +703,18 @@ export async function getScannerRows(db: Db): Promise<ScanTuple[]> {
     x.symbol, x.name, x.sector, x.cap, x.close, r1(x.swing), r1(x.positional), r1(x.technical), r1(x.momentum), x.risk, x.filters,
     x.swingRec, x.posRec, r1(x.r3m), r1(x.rel3m), x.rvol == null ? null : Math.round(x.rvol * 100) / 100, x.current,
   ]);
+}
+
+/** [symbol, name, sector]: one per scored stock, for the search box. */
+export type SymbolTuple = [string, string | null, string | null];
+
+/** Every scored stock's symbol, name and sector, about 3,000 rows (the search box's list, cached for an hour). */
+export async function getSymbols(db: Db): Promise<SymbolTuple[]> {
+  const r = await rows<{ symbol: string; name: string | null; sector: string | null }>(db, sql`
+    select sc.symbol, nm.name, sc.sector from stock_scores sc
+    ${nameJoin("sc")}
+    order by sc.symbol`);
+  return r.map((x) => [x.symbol, x.name, x.sector]);
 }
 
 // ---------- markets ----------

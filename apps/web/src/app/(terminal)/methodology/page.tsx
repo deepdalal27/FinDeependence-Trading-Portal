@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { COMPONENT_LABELS, DEFAULT_REGIME_THRESHOLDS, DEFAULT_SCORING_CONFIG, DEFAULT_SIGNAL_CONFIG, type ComponentKey, type Horizon } from "@fd/quant";
-import { Panel } from "@/components/Panel";
+import { PageHeader, Panel } from "@/components/Panel";
 import { HORIZON_LABEL, HORIZON_SPAN } from "@/lib/format";
 import { loadBacktestVerdicts } from "@/lib/server/data";
 import { verdictFor } from "@/lib/verdict";
 
-export const metadata: Metadata = { title: "Methodology" };
+export const metadata: Metadata = { title: "How it works" };
 export const revalidate = 3600;
 
 const REPO = "https://github.com/deepdalal27/FinDeependence-Trading-Portal";
@@ -16,8 +16,8 @@ const COMPONENTS = Object.keys(COMPONENT_LABELS) as ComponentKey[];
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <Panel id={id} title={title} className="scroll-mt-16">
-      <div className="max-w-[80ch] space-y-2.5 px-4 pb-4 text-sm leading-relaxed text-ink-2">{children}</div>
+    <Panel id={id} title={title} className="scroll-mt-20">
+      <div className="max-w-[78ch] space-y-3 px-4 pb-5 text-[15px] leading-7 text-ink-2 sm:px-5 [&_.text-ink]:font-medium">{children}</div>
     </Panel>
   );
 }
@@ -34,14 +34,24 @@ export default async function MethodologyPage() {
   const g = DEFAULT_SIGNAL_CONFIG;
   const r = DEFAULT_REGIME_THRESHOLDS;
   return (
-    <div className="max-w-[920px] space-y-3 lg:space-y-4">
+    <div className="max-w-[920px] space-y-4 lg:space-y-5">
       <div>
-        <h1 className="text-2xl text-ink">Methodology</h1>
-        <p className="mt-1 max-w-[80ch] text-sm text-ink-2">
-          Where the numbers come from, how scores and calls are made, how they are tested, and what this portal is not. Weights and
-          thresholds below are read from the engine&apos;s own settings, so they are the ones in use.
-        </p>
-        <nav aria-label="On this page" className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <PageHeader
+          className="mb-0!"
+          title="How it works"
+          lede={
+            <>
+              The method behind every number: where the data comes from, how scores and calls are made, how they are tested, and what this
+              portal is not. Weights and thresholds below are read from the engine&apos;s own settings, so they are the ones in use. New to
+              investing words? Start with the{" "}
+              <Link href="/guide" className="link">
+                beginner&apos;s guide
+              </Link>
+              .
+            </>
+          }
+        />
+        <nav aria-label="On this page" className="mt-4 flex flex-wrap gap-2 text-sm">
           {[
             ["data", "Data"],
             ["scores", "Scores"],
@@ -50,7 +60,7 @@ export default async function MethodologyPage() {
             ["backtests", "Backtests"],
             ["limits", "Limits"],
           ].map(([id, label]) => (
-            <a key={id} href={`#${id}`} className="link">
+            <a key={id} href={`#${id}`} className="rounded-full border border-line-strong px-3 py-1 text-ink-2 transition-colors hover:border-gold hover:text-ink">
               {label}
             </a>
           ))}
@@ -88,13 +98,13 @@ export default async function MethodologyPage() {
           computable. The composite is their weighted average for each horizon, and needs {Math.round(s.minCoverage * 100)}% of the
           horizon&apos;s weight to be available. These weights are starting hypotheses, not proven ones.
         </p>
-        <div className="-mx-4 overflow-x-auto">
-          <table className="w-full min-w-[420px] text-sm">
+        <div className="-mx-4 overflow-x-auto sm:-mx-5">
+          <table className="w-full min-w-[420px] text-sm leading-5">
             <thead>
-              <tr className="text-xs text-ink-3">
-                <th scope="col" className="px-4 py-1.5 text-left font-normal">Component</th>
+              <tr className="border-b border-line text-xs text-ink-3">
+                <th scope="col" className="px-4 py-2 sm:px-5 text-left font-normal">Component</th>
                 {HORIZONS.map((h) => (
-                  <th key={h} scope="col" className="px-2 py-1.5 text-right font-normal last:pr-4">
+                  <th key={h} scope="col" className="px-2.5 py-2 text-right font-normal last:pr-4 sm:last:pr-5">
                     {HORIZON_LABEL[h]}
                   </th>
                 ))}
@@ -102,19 +112,19 @@ export default async function MethodologyPage() {
             </thead>
             <tbody>
               {COMPONENTS.map((k) => (
-                <tr key={k} className="border-t border-line">
-                  <th scope="row" className="px-4 py-1.5 text-left font-normal text-ink-2">{COMPONENT_LABELS[k]}</th>
+                <tr key={k} className="border-t border-line first:border-t-0">
+                  <th scope="row" className="px-4 py-2 sm:px-5 text-left font-normal text-ink-2">{COMPONENT_LABELS[k]}</th>
                   {HORIZONS.map((h) => (
-                    <td key={h} className="num px-2 py-1.5 text-right text-ink last:pr-4">
+                    <td key={h} className="num px-2.5 py-2 text-right text-ink last:pr-4 sm:last:pr-5">
                       {s.profiles[h].weights[k] ? `${s.profiles[h].weights[k]}%` : "—"}
                     </td>
                   ))}
                 </tr>
               ))}
-              <tr className="border-t border-line">
-                <th scope="row" className="px-4 py-1.5 text-left font-normal text-ink-3">History needed</th>
+              <tr className="border-t border-line first:border-t-0">
+                <th scope="row" className="px-4 py-2 sm:px-5 text-left font-normal text-ink-3">History needed</th>
                 {HORIZONS.map((h) => (
-                  <td key={h} className="num px-2 py-1.5 text-right text-ink-3 last:pr-4">
+                  <td key={h} className="num px-2.5 py-2 text-right text-ink-3 last:pr-4 sm:last:pr-5">
                     {s.profiles[h].minSessions} sessions
                   </td>
                 ))}
@@ -172,31 +182,31 @@ export default async function MethodologyPage() {
           within a set number of average true ranges (ATR) of the entry; without a resistance in the way, the targets are multiples of the
           risk.
         </p>
-        <div className="-mx-4 overflow-x-auto">
-          <table className="w-full min-w-[420px] text-sm">
+        <div className="-mx-4 overflow-x-auto sm:-mx-5">
+          <table className="w-full min-w-[420px] text-sm leading-5">
             <thead>
-              <tr className="text-xs text-ink-3">
-                <th scope="col" className="px-4 py-1.5 text-left font-normal">Horizon</th>
-                <th scope="col" className="px-2 py-1.5 text-right font-normal">Stop</th>
-                <th scope="col" className="px-2 py-1.5 text-right font-normal">Targets</th>
-                <th scope="col" className="px-4 py-1.5 text-right font-normal">Time stop</th>
+              <tr className="border-b border-line text-xs text-ink-3">
+                <th scope="col" className="px-4 py-2 sm:px-5 text-left font-normal">Horizon</th>
+                <th scope="col" className="px-2.5 py-2 text-right font-normal">Stop</th>
+                <th scope="col" className="px-2.5 py-2 text-right font-normal">Targets</th>
+                <th scope="col" className="px-4 py-2 sm:px-5 text-right font-normal">Time stop</th>
               </tr>
             </thead>
             <tbody>
               {(["SWING", "POSITIONAL"] as const).map((h) => {
                 const c = g.horizons[h];
                 return (
-                  <tr key={h} className="border-t border-line">
-                    <th scope="row" className="px-4 py-1.5 text-left font-normal text-ink-2">
+                  <tr key={h} className="border-t border-line first:border-t-0">
+                    <th scope="row" className="px-4 py-2 sm:px-5 text-left font-normal text-ink-2">
                       {HORIZON_LABEL[h]} <span className="text-xs text-ink-3">{HORIZON_SPAN[h]}</span>
                     </th>
-                    <td className="num px-2 py-1.5 text-right text-ink">
+                    <td className="num px-2.5 py-2 text-right text-ink">
                       {c.minStopAtr}–{c.maxStopAtr} ATR
                     </td>
-                    <td className="num px-2 py-1.5 text-right text-ink">
+                    <td className="num px-2.5 py-2 text-right text-ink">
                       {c.target1R}R and {c.target2R}R
                     </td>
-                    <td className="num px-4 py-1.5 text-right text-ink">{c.timeStopSessions} sessions</td>
+                    <td className="num px-4 py-2 sm:px-5 text-right text-ink">{c.timeStopSessions} sessions</td>
                   </tr>
                 );
               })}

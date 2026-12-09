@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LogoMark } from "@/components/Logo";
+import { LogoLockup } from "@/components/Logo";
 import { authConfig, safeNextPath } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -18,28 +18,24 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const error = !configured ? MESSAGES.config : one(sp.error) ? (MESSAGES[one(sp.error)!] ?? MESSAGES.password) : null;
 
   return (
-    <main className="grid min-h-dvh place-items-center px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center gap-3">
-          <LogoMark size={32} />
-          <div>
-            <h1 className="text-2xl leading-7 text-ink">FinDeependence</h1>
-            <p className="text-sm text-ink-3">Indian equity research terminal</p>
-          </div>
+    <main className="relative grid min-h-dvh place-items-center overflow-hidden px-5 py-10">
+      {/* The logo's rising line, drawn large and faint behind the form. */}
+      <svg className="pointer-events-none absolute inset-x-0 bottom-0 h-[62vh] w-full opacity-[0.07]" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true">
+        <polyline points="0,380 250,250 480,300 720,110 1000,90" fill="none" stroke="var(--color-teal)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="relative w-full max-w-[380px]">
+        <div className="mb-9 flex justify-center">
+          <LogoLockup height={150} />
         </div>
-        <form method="post" action="/api/session" className="panel space-y-4 p-5">
+        <form method="post" action="/api/session" className="panel space-y-4 p-5 sm:p-6">
           <input type="hidden" name="next" value={next} />
+          <div>
+            <h1 className="text-[20px] leading-7 text-ink">Sign in</h1>
+            <p className="text-sm text-ink-3">Your private Indian equity research terminal.</p>
+          </div>
           <label className="block">
             <span className="mb-1.5 block text-sm text-ink-2">Password</span>
-            <input
-              type="password"
-              name="password"
-              required
-              autoComplete="current-password"
-              autoFocus
-              disabled={!configured}
-              className="w-full rounded border border-line-strong bg-bg px-3 py-2.5 text-ink outline-none focus:border-gold disabled:opacity-50"
-            />
+            <input type="password" name="password" required autoComplete="current-password" autoFocus disabled={!configured} className="field disabled:opacity-50" />
           </label>
           {error ? (
             <p role="alert" className="text-sm text-down">
@@ -48,15 +44,11 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           ) : one(sp.signedOut) ? (
             <p className="text-sm text-ink-3">You are signed out.</p>
           ) : null}
-          <button
-            type="submit"
-            disabled={!configured}
-            className="w-full rounded bg-gold px-3 py-2.5 font-medium text-bg hover:bg-gold/90 disabled:opacity-50"
-          >
+          <button type="submit" disabled={!configured} className="btn btn-primary w-full">
             Sign in
           </button>
         </form>
-        <p className="mt-6 text-xs leading-5 text-ink-3">
+        <p className="mt-6 text-center text-xs leading-5 text-ink-3">
           Private research and paper trading only. Nothing here is investment advice, and no orders are placed.
         </p>
       </div>

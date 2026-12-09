@@ -77,7 +77,16 @@ export const HORIZON_SPAN: Record<Horizon, string> = { SWING: "2–15 sessions",
 
 export const CAP_LABEL: Record<string, string> = { LARGE: "Large cap", MID: "Mid cap", SMALL: "Small cap", MICRO: "Micro cap", UNKNOWN: "Size unknown" };
 
-export const REGIME_LABEL: Record<string, string> = { BULLISH: "Bullish", BEARISH: "Bearish", SIDEWAYS: "Sideways", INSUFFICIENT_DATA: "Not enough data" };
+/** The market regime in plain words (the technical name is REGIME_TECH: an uptrend is a bullish regime). */
+export const REGIME_LABEL: Record<string, string> = { BULLISH: "Uptrend", BEARISH: "Downtrend", SIDEWAYS: "Sideways", INSUFFICIENT_DATA: "Not enough data" };
+export const REGIME_TECH: Record<string, string> = { BULLISH: "bullish", BEARISH: "bearish", SIDEWAYS: "sideways", INSUFFICIENT_DATA: "unknown" };
+/** What the regime means for the calls, in a sentence (the caps applied in packages/quant/src/signals/signal.ts). */
+export const REGIME_MEANS: Record<string, string> = {
+  BULLISH: "Most of the evidence points up. Buy and strong buy calls are both allowed.",
+  SIDEWAYS: "No clear direction. Buy calls are allowed, but strong buys wait for an uptrend.",
+  BEARISH: "Most of the evidence points down. The rules give no buy calls until it turns: one stock's strength is not enough against the market.",
+  INSUFFICIENT_DATA: "There is not enough index history to judge the market. Buy calls are capped at buy.",
+};
 export const REGIME_TONE: Record<string, Tone> = { BULLISH: "up", BEARISH: "down", SIDEWAYS: "hold", INSUFFICIENT_DATA: "muted" };
 
 export const QUADRANT_LABEL: Record<string, string> = { LEADING: "Leading", WEAKENING: "Weakening", LAGGING: "Lagging", IMPROVING: "Improving" };

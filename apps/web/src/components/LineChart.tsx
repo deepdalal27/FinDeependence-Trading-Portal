@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatDate } from "@/lib/format";
 
 /** How the y values are written (a function cannot cross from the server to this client component). */
@@ -26,6 +26,16 @@ export interface LineSeries {
  * A small line chart drawn at the container's real width: recessive grid, one y-axis, labels at the line ends,
  * and a crosshair with every series' value on hover or touch. All series share the dates of the first one.
  */
+/** A stretch of the dates shaded behind the lines (the market regime of each session, for example). */
+export interface ChartBand {
+  /** First and last index into the dates, inclusive. */
+  from: number;
+  to: number;
+  /** A solid colour: the plot is tinted with it lightly, and a strip along the bottom shows it in full. */
+  color: string;
+  label: string;
+}
+
 export function LineChart({
   series,
   height = 180,
@@ -33,6 +43,9 @@ export function LineChart({
   domain,
   baseline,
   ariaLabel,
+  bands,
+  area = false,
+  endLabel = false,
 }: {
   series: LineSeries[];
   height?: number;
@@ -42,11 +55,17 @@ export function LineChart({
   /** A reference level drawn as a solid line (zero, 50%). */
   baseline?: number;
   ariaLabel: string;
+  bands?: ChartBand[];
+  /** Fill under the first series, fading down. */
+  area?: boolean;
+  /** For a single series: its last value at the line's end, with a dot. */
+  endLabel?: boolean;
 }) {
   const format = FORMATS[formatKind];
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
+  const gid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
 
   useEffect(() => {
     const el = ref.current;
@@ -68,10 +87,10 @@ export function LineChart({
     return [a - m, b + m];
   }, [series, domain, baseline]);
 
-  const padL = 44;
-  const padR = series.length > 1 ? 92 : 12;
+  const padL = formatKind === "number2" ? 54 : 44;
+  const padR = series.length > 1 ? 92 : endLabel ? 74 : 12;
   const padT = 10;
-  const padB = 22;
+  const padB = bands?.length ? 30 : 22;
   const w = Math.max(0, width - padL - padR);
   const h = height - padT - padB;
   const n = dates.length;
@@ -79,6 +98,13 @@ export function LineChart({
   const y = (v: number) => padT + h - ((v - lo) / (hi - lo || 1)) * h;
   const ticks = niceTicks(lo, hi, 4);
   const timeTicks = dateTicks(dates, Math.max(2, Math.floor(w / 90)));
+
+  const areaPath = (s: LineSeries) => {
+    const pts = s.points.map((p, i) => (p.value == null || !Number.isFinite(p.value) ? null : ([x(i), y(p.value)] as const))).filter((v): v is readonly [number, number] => v != null);
+    if (pts.length < 2) return "";
+    const floor = padT + h;
+    return `M${pts[0]![0].toFixed(1)},${floor}` + pts.map(([px, py]) => `L${px.toFixed(1)},${py.toFixed(1)}`).join("") + `L${pts.at(-1)![0].toFixed(1)},${floor}Z`;
+  };
 
   const path = (s: LineSeries) => {
     let d = "";
@@ -128,7 +154,7 @@ export function LineChart({
           {ticks.map((t) => (
             <g key={t}>
               <line x1={padL} x2={padL + w} y1={y(t)} y2={y(t)} stroke="var(--color-line)" strokeWidth="1" />
-              <text x={padL - 6} y={y(t) + 3.5} textAnchor="end" className="num fill-ink-3 text-[10.5px]">
+              <text x={padL - 8} y={y(t) + 3.5} textAnchor="end" className="num fill-ink-3 text-[11px]">
                 {format(t)}
               </text>
             </g>
@@ -137,10 +163,27 @@ export function LineChart({
             <line x1={padL} x2={padL + w} y1={y(baseline)} y2={y(baseline)} stroke="var(--color-line-strong)" strokeWidth="1.25" />
           ) : null}
           {timeTicks.map((t) => (
-            <text key={t.i} x={x(t.i)} y={height - 6} textAnchor="middle" className="fill-ink-3 text-[10.5px]">
+            <text key={t.i} x={x(t.i)} y={height - 4} textAnchor="middle" className="fill-ink-3 text-[11px]">
               {t.label}
             </text>
           ))}
+          {bands?.map((b) => (
+            <g key={`band-${b.from}`}>
+              <rect x={x(Math.max(0, b.from - 0.5))} y={padT} width={Math.max(1, x(Math.min(n - 1, b.to + 0.5)) - x(Math.max(0, b.from - 0.5)))} height={h} fill={b.color} opacity="0.075" />
+              <rect x={x(Math.max(0, b.from - 0.5))} y={padT + h + 4} width={Math.max(1, x(Math.min(n - 1, b.to + 0.5)) - x(Math.max(0, b.from - 0.5)) - 1.5)} height="4" rx="1" fill={b.color} />
+            </g>
+          ))}
+          {area && series[0] ? (
+            <>
+              <defs>
+                <linearGradient id={`${gid}-fill`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor={series[0].color} stopOpacity="0.22" />
+                  <stop offset="100%" stopColor={series[0].color} stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path d={areaPath(series[0])} fill={`url(#${gid}-fill)`} />
+            </>
+          ) : null}
           {series.map((s) => (
             <path
               key={s.key}
@@ -153,6 +196,15 @@ export function LineChart({
               strokeLinecap="round"
             />
           ))}
+          {endLabel && series.length === 1 && ends[0] ? (
+            <g>
+              <circle cx={padL + w} cy={y(ends[0].v)} r="7" fill={ends[0].s.color} opacity="0.18" />
+              <circle cx={padL + w} cy={y(ends[0].v)} r="3.6" fill={ends[0].s.color} stroke="var(--color-panel)" strokeWidth="1.5" />
+              <text x={padL + w + 10} y={y(ends[0].v) + 4} className="num fill-ink text-[11.5px] font-medium">
+                {format(ends[0].v)}
+              </text>
+            </g>
+          ) : null}
           {series.length > 1
             ? ends.map((e) => (
                 <text key={e.s.key} x={padL + w + 8} y={e.y + 3.5} className="fill-ink-2 text-[11px]">
@@ -173,10 +225,21 @@ export function LineChart({
       ) : null}
       {hover != null && width > 0 ? (
         <div
-          className="pointer-events-none absolute top-1 z-10 rounded border border-line-strong bg-raised px-2.5 py-1.5 text-xs shadow-lg"
+          className="pointer-events-none absolute top-1 z-10 rounded-lg border border-line-strong bg-raised px-3 py-2 text-xs shadow-[var(--shadow-pop)]"
           style={x(hover) > width / 2 ? { right: width - x(hover) + 10 } : { left: x(hover) + 10 }}
         >
           <div className="mb-0.5 text-ink-3">{formatDate(dates[hover], { weekday: true })}</div>
+          {bands?.length
+            ? (() => {
+                const b = bands.find((x) => hover >= x.from && hover <= x.to);
+                return b ? (
+                  <div className="mb-0.5 flex items-center gap-1.5 text-ink-2">
+                    <span className="inline-block h-2 w-2 rounded-[2px]" style={{ background: b.color }} />
+                    {b.label}
+                  </div>
+                ) : null;
+              })()
+            : null}
           {series.map((s) => (
             <div key={s.key} className="flex items-center justify-between gap-3">
               <span className="flex items-center gap-1.5 text-ink-2">

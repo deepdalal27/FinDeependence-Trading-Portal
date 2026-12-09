@@ -4,6 +4,7 @@ import { LogoRound } from "@/components/Logo";
 import { SettingsLink, SideNav, TabBar } from "@/components/Nav";
 import { Shortcuts, ShortcutsButton } from "@/components/Shortcuts";
 import { DevDataBanner, TopBar } from "@/components/TopBar";
+import { UpdateNotice } from "@/components/UpdateNotice";
 import { NavIcon } from "@/components/icons";
 import { loadRegime, loadStatus, loadUnreadAlerts } from "@/lib/server/data";
 
@@ -41,6 +42,7 @@ export default async function TerminalLayout({ children }: { children: ReactNode
       </div>
       <TabBar alerts={alerts} />
       <Shortcuts />
+      <UpdateNotice />
     </div>
   );
 }

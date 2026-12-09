@@ -4,6 +4,12 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV === "development";
 
 /**
+ * Which build this is, so a page left open since an earlier one can offer a reload (components/UpdateNotice.tsx).
+ * Vercel names the commit; FD_BUILD stands in for it in CI and local checks. Empty turns the check off.
+ */
+const build = process.env.VERCEL_GIT_COMMIT_SHA || process.env.FD_BUILD || "";
+
+/**
  * Static pages (rebuilt at most hourly) need a policy without nonces; scripts stay same-origin. The charts draw on
  * canvas and the fonts are bundled, so nothing loads from another origin.
  */
@@ -28,6 +34,8 @@ const config: NextConfig = {
   // The monorepo root, so the server bundle traces the workspace packages.
   outputFileTracingRoot: path.join(__dirname, "..", ".."),
   poweredByHeader: false,
+  // Inlined at build time, in the server code and the browser's alike (lib/update.ts).
+  env: { FD_BUILD: build },
   reactStrictMode: true,
   typedRoutes: true,
   async headers() {

@@ -24,7 +24,8 @@ export type IconName =
   | "keyboard"
   | "plus"
   | "check"
-  | "help";
+  | "help"
+  | "refresh";
 
 const PATHS: Record<IconName, ReactNode> = {
   today: (
@@ -145,6 +146,12 @@ const PATHS: Record<IconName, ReactNode> = {
       <circle cx="10" cy="10" r="7.2" />
       <path d="M7.9 8a2.2 2.2 0 0 1 4.3.7c0 1.5-2.2 1.8-2.2 3.3" />
       <circle cx="10" cy="14.3" r="0.95" fill="currentColor" stroke="none" />
+    </>
+  ),
+  refresh: (
+    <>
+      <path d="M16.6 10a6.6 6.6 0 1 1-1.93-4.67l1.93 1.87" />
+      <path d="M16.6 3.4v3.8h-3.8" />
     </>
   ),
 };

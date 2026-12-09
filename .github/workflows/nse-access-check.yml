@@ -1,0 +1,38 @@
+# One-off check: do NSE's filing pages and BSE's API answer a plainly named program (no browser disguise)?
+# Logs show HTTP status codes, sizes and row counts only.
+name: NSE access check (plainly named client)
+on:
+  push:
+    branches: [claude/project-thread-vki85i]
+    paths: [.github/workflows/nse-access-check.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Ask NSE and BSE as a plainly named program
+        run: |
+          UA="FinDeependence-portal/1.0 (private, non-commercial research tool)"
+          jar=$(mktemp)
+          probe() {
+            local out
+            out=$(curl -s -o /tmp/body -w '%{http_code} bytes=%{size_download} secs=%{time_total}' --max-time 25 --compressed -A "$UA" -H 'Accept: application/json, text/html, application/xml, */*' -c "$jar" -b "$jar" "$2") || out="curl failed (exit $?)"
+            echo "$1: $out"
+          }
+          probe "nse filings page" "https://www.nseindia.com/companies-listing/corporate-filings-financial-results"
+          echo "cookies held: $(grep -v '^#' "$jar" | grep -c . || true)"
+          probe "nse results api" "https://www.nseindia.com/api/corporates-financial-results?index=equities&period=Quarterly&symbol=TCS"
+          jq -e . /tmp/body >/dev/null 2>&1 && echo "  rows: $(jq '(.data // .) | length' /tmp/body)" || echo "  not JSON"
+          probe "nse integrated api" "https://www.nseindia.com/api/integrated-filing-results?index=equities&symbol=TCS"
+          if jq -e . /tmp/body >/dev/null 2>&1; then
+            echo "  rows: $(jq '(.data // .) | length' /tmp/body)"
+            x=$(jq -r '((.data // .)[0].xbrl) // empty' /tmp/body)
+            [ -n "$x" ] && probe "nse xbrl file" "$x"
+          else
+            echo "  not JSON"
+          fi
+          probe "nse home page" "https://www.nseindia.com/"
+          probe "nse archives rss" "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml"
+          probe "bse api" "https://api.bseindia.com/BseIndiaAPI/api/ComHeader/w?quotetype=EQ&scripcode=532540&seriesid="

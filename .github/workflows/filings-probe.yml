@@ -14,7 +14,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -27,40 +27,39 @@ jobs:
         working-directory: apps/ingest
         run: |
           cat > probe.mts <<'TS'
-          import { createNseFilingsClient, listCompanyFilings, parseXbrl, readResultsFiling } from "@fd/data";
+          import { createNseFilingsClient, listCompanyFilings, readResultsFiling } from "@fd/data";
           const client = createNseFilingsClient({ timeoutMs: 30_000 });
-          let shown = 0;
-          for (const sym of ["ADANIPOWER", "IDEA", "YESBANK", "SUZLON", "TATAPOWER", "RELIANCE", "HDFCBANK", "ITC"]) {
+          const watch = new Set(["INDAS_83975_651252_05052022050151_WEB.xml", "BANKING_97616_956099_17102023052102.xml", "INDAS_69711_446162_06052021050617_WEB.xml"]);
+          const syms = ["ADANIPOWER", "IDEA", "YESBANK", "SUZLON", "TATAPOWER", "RELIANCE", "HDFCBANK", "ITC", "SBIN", "BAJFINANCE", "INFY", "SUNPHARMA", "IRCTC", "LT"];
+          const totals = { tried: 0, read: 0, bad: 0, withErrors: 0 };
+          const issueCounts = new Map<string, number>();
+          for (const sym of syms) {
             const ls = await listCompanyFilings(client, sym);
             const want = ls.filter((l) => l.periodEnd.slice(5) === "03-31" || l.periodEnd >= "2023-09-30");
             let ok = 0;
             const bad: string[] = [];
             for (const l of want) {
               const xml = await client.file(l.xbrl);
+              const file = l.xbrl.split("/").pop()!;
               try {
-                readResultsFiling(xml, l.xbrl);
+                const r = readResultsFiling(xml, l.xbrl);
                 ok++;
-              } catch (e) {
-                bad.push(`${l.basis} ${l.periodEnd} ${l.format} ${l.xbrl.split("/").pop()}: ${(e as Error).message}`);
-                if (shown++ < 4) {
-                  const inst = parseXbrl(xml);
-                  const counts = new Map<string, number>();
-                  for (const f of inst.facts) counts.set(f.contextRef, (counts.get(f.contextRef) ?? 0) + 1);
-                  console.log(`--- ${sym} ${l.basis} ${l.periodEnd} ${l.xbrl}`);
-                  console.log(`    ${inst.contexts.size} contexts, ${inst.facts.length} facts, ${xml.length} bytes`);
-                  for (const [id, c] of [...inst.contexts].slice(0, 16)) {
-                    console.log(`    ctx ${id}: ${c.start ?? "-"}..${c.end ?? "-"} instant ${c.instant ?? "-"} dims ${JSON.stringify(c.dims)} facts ${counts.get(id) ?? 0}`);
-                  }
-                  const withFacts = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5);
-                  console.log(`    busiest contexts: ${withFacts.map(([id, n]) => `${id}=${n}`).join(", ")}`);
-                  console.log(`    facts: ${inst.facts.slice(0, 14).map((f) => `${f.prefix}:${f.name}@${f.contextRef}=${f.value.slice(0, 24)}`).join(" | ")}`);
-                  console.log(`    root: ${xml.slice(0, 900).replace(/\s+/g, " ")}`);
+                for (const i of r.issues) issueCounts.set(`${i.severity} ${i.code}`, (issueCounts.get(`${i.severity} ${i.code}`) ?? 0) + 1);
+                if (r.issues.some((i) => i.severity === "ERROR")) totals.withErrors++;
+                const c = r.current!, y = r.yearToDate!;
+                if (watch.has(file) || (l.periodEnd.slice(5) === "03-31" && l.periodEnd <= "2022-03-31" && sym === "RELIANCE")) {
+                  console.log(`${sym} ${l.basis} ${l.periodEnd} ${file}: ${r.layout} ${r.basis}; quarter ${c.start}..${c.end} (${c.months}m) revenue ${c.values.revenue} pat ${c.values.pat} eps ${c.values.eps}; ytd ${y.start}..${y.end} (${y.months}m) revenue ${y.values.revenue} pat ${y.values.pat} eps ${y.values.eps} cfo ${y.values.cfo}; shares ${r.shares}; balance sheet ${r.balanceSheet ? r.balanceSheet.date + " assets " + r.balanceSheet.values.totalAssets : "none"}; lender ${JSON.stringify(r.lender)}; issues ${r.issues.map((i) => i.code).join(",") || "none"}`);
                 }
+              } catch (e) {
+                bad.push(`${l.basis} ${l.periodEnd} ${l.format} ${file}: ${(e as Error).message}`);
               }
             }
+            totals.tried += want.length; totals.read += ok; totals.bad += bad.length;
             console.log(`${sym}: ${ls.length} listed, ${want.length} tried, ${ok} read, ${bad.length} unreadable`);
             for (const b of bad) console.log(`    ${b}`);
           }
+          console.log(`TOTAL: ${totals.tried} tried, ${totals.read} read, ${totals.bad} unreadable, ${totals.withErrors} read with an ERROR issue`);
+          console.log(`issues: ${[...issueCounts].map(([k, n]) => `${k}=${n}`).join(", ")}`);
           console.log(`calls: ${client.stats.apiCalls} api, ${client.stats.fileCalls} files, ${Math.round(client.stats.bytes / 1e6)} MB`);
           TS
           npx tsx probe.mts

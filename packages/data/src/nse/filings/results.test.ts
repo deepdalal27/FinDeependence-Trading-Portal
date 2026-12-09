@@ -80,6 +80,29 @@ describe("results filings", () => {
     expect([r.current!.start, r.current!.months]).toEqual(["2026-01-01", 3]);
   });
 
+  it("reads main contexts that the file names but does not write (NSE's results files of 2018 to 2023)", () => {
+    const written = readResultsFiling(q4(), URL_INDAS);
+    const unwritten = readResultsFiling(q4({ unwrittenMainContexts: true }), URL_INDAS);
+    expect(unwritten).toEqual(written);
+    // without their own start dates: the quarter ends on the reporting date, the year to date starts with the year
+    const undated = readResultsFiling(q4({ unwrittenMainContexts: true, noPeriodStartFacts: true }), URL_INDAS);
+    expect([undated.current!.start, undated.current!.months, undated.yearToDate!.start, undated.yearToDate!.months]).toEqual(["2026-01-01", 3, "2025-04-01", 12]);
+    expect(undated.yearToDate!.values.revenue).toBe(4000);
+    expect(undated.balanceSheet?.date).toBe("2026-03-31");
+    // a bank's half-year filing, as filed in 2023
+    const bank = readResultsFiling(resultsFiling({
+      symbol: "TESTBANK", basis: "Standalone", fyStart: "2023-04-01", fyEnd: "2024-03-31", quarter: ["2023-07-01", "2023-09-30"], ytd: ["2023-04-01", "2023-09-30"],
+      pnl: { InterestEarned: 5000, ProfitLossForThePeriod: 900 }, ytdPnl: { InterestEarned: 9800, ProfitLossForThePeriod: 1750 },
+      eps: 6, faceValue: 1, shares: 1_500_000_000, ratios: { CET1Ratio: 0.1612, PercentageOfGrossNpa: 0.0185, PercentageOfNpa: 0.0042 },
+      unwrittenMainContexts: true, noPeriodStartFacts: true,
+    }), URL_BANK);
+    expect([bank.symbol, bank.basis, bank.current!.start, bank.current!.values.pat, bank.yearToDate!.start, bank.yearToDate!.months, bank.yearToDate!.values.pat]).toEqual(["TESTBANK", "STANDALONE", "2023-07-01", 900, "2023-04-01", 6, 1750]);
+    expect(bank.lender).toMatchObject({ gnpaPct: 1.85, nnpaPct: 0.42, cet1Pct: 16.12 });
+    // a context named otherwise is still not read when the file does not write it
+    const other = xbrlInstance([], [{ name: "DateOfEndOfReportingPeriod", ctx: "SevenD", value: "2026-03-31" }, { name: "RevenueFromOperations", ctx: "SevenD", value: 1e9, unit: "INR" }]);
+    expect(() => readResultsFiling(other, URL_INDAS)).toThrow(UnsupportedFilingError);
+  });
+
   it("reads the integrated filing's taxonomy the same way", () => {
     const old = readResultsFiling(q4(), URL_INDAS);
     const integrated = readResultsFiling(q4({ prefix: "in-capmkt" }), URL_INDAS.replace("INDAS_", "INTEGRATED_FILING_INDAS_"));

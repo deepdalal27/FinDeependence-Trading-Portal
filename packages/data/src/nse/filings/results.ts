@@ -112,6 +112,12 @@ const monthsBetween = (start: IsoDate, end: IsoDate) => {
   return e - s + 1;
 };
 
+/** The first day of the three months that end with `end`'s month. */
+const quarterStart = (end: IsoDate): IsoDate => {
+  const m = Number(end.slice(0, 4)) * 12 + Number(end.slice(5, 7)) - 3;
+  return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, "0")}-01`;
+};
+
 const isoOf = (s: string | undefined | null): IsoDate | null => {
   const t = (s ?? "").trim().slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : null;
@@ -119,17 +125,31 @@ const isoOf = (s: string | undefined | null): IsoDate | null => {
 
 interface Ctx {
   ctx: XbrlContext;
+  /** False for a main context that the file names in its facts but does not write (see MAIN_CONTEXT). */
+  written: boolean;
   nums: Map<string, number>;
   texts: Map<string, string>;
 }
 
+/**
+ * The main contexts, as the exchange's filing utility names them: "One" is the reporting period (the quarter),
+ * "Four" the year to date; "D" a duration, "I" the balance date. NSE's results files of 2018 to 2023 often use
+ * these in their facts without writing the contexts themselves (only the dimension contexts are written): most
+ * fourth-quarter files, and banks' files. Such a context is read as one without dimensions, dated from the filing
+ * (readResults).
+ */
+const MAIN_CONTEXT = /^(One|Four)[DI]$/;
+
 function byContext(inst: XbrlInstance): Map<string, Ctx> {
   const out = new Map<string, Ctx>();
   for (const f of inst.facts) {
-    const ctx = inst.contexts.get(f.contextRef);
-    if (!ctx || Object.keys(ctx.dims).length) continue;
     let c = out.get(f.contextRef);
-    if (!c) out.set(f.contextRef, (c = { ctx, nums: new Map(), texts: new Map() }));
+    if (!c) {
+      const written = inst.contexts.get(f.contextRef);
+      const ctx: XbrlContext | null = written ?? (MAIN_CONTEXT.test(f.contextRef) ? { id: f.contextRef, start: null, end: null, instant: null, dims: {} } : null);
+      if (!ctx || Object.keys(ctx.dims).length) continue;
+      out.set(f.contextRef, (c = { ctx, written: written != null, nums: new Map(), texts: new Map() }));
+    }
     // Some filers leave unitRef off numeric facts (a bank's total assets): numbers are read by their text.
     const x = factNumber(f);
     if (x != null && !c.nums.has(f.name)) c.nums.set(f.name, x);
@@ -382,13 +402,23 @@ export function readResults(inst: XbrlInstance, url: string): ParsedResult {
     return a.startsWith("audited") ? true : a.startsWith("unaudited") || a.startsWith("un-audited") ? false : null;
   })();
 
+  // Main contexts the file does not write take the filing's dates: they end on its reporting date, the year to
+  // date starts with the fiscal year and the reporting period with its quarter. A context's own date facts still
+  // come first (periodOf).
+  const filingEnd = isoOf(text("DateOfEndOfReportingPeriod"));
+  for (const [id, c] of contexts) {
+    if (c.written || !filingEnd) continue;
+    if (id.endsWith("I")) c.ctx.instant = filingEnd;
+    else Object.assign(c.ctx, { start: id.startsWith("Four") ? fyStart : quarterStart(filingEnd), end: filingEnd });
+  }
+
   // Duration contexts with figures: the reporting period is the one ending last with the shortest span (the
   // quarter); the year to date ends there too and starts at the fiscal year's start.
   const durations = [...contexts.entries()]
     .map(([id, c]) => ({ id, c, p: c.ctx.instant ? null : periodOf(c) }))
     .filter((x): x is { id: string; c: Ctx; p: { start: IsoDate; end: IsoDate } } => x.p != null && x.c.nums.size > 0);
   if (!durations.length) throw new UnsupportedFilingError("no reporting-period context with figures");
-  const reportEnd = isoOf(text("DateOfEndOfReportingPeriod")) ?? durations.map((d) => d.p.end).sort().at(-1)!;
+  const reportEnd = filingEnd ?? durations.map((d) => d.p.end).sort().at(-1)!;
   const atEnd = durations.filter((d) => d.p.end === reportEnd);
   if (!atEnd.length) throw new UnsupportedFilingError(`no context ends on the reporting date ${reportEnd}`);
   const span = (d: (typeof atEnd)[number]) => monthsBetween(d.p.start, d.p.end);

@@ -86,6 +86,11 @@ parser reads them (`readResultsFiling`). The listings and files are public and f
   operating expenses, provisions, deposits, advances) and NBFCs (`NBFC_INDAS_`). Insurers' filings are not mapped.
 - **Contexts:** the quarter, the year to date and the balance date. A context's own dates are sometimes wrong (a
   year-to-date context dated as the quarter); the reporting-period facts inside each context are trusted instead.
+  Many files of 2018 to 2023 (most fourth-quarter results, and banks' results) name these contexts in their figures
+  without writing them. They are read by the names NSE's filing utility gives them ("One": the quarter, "Four": the
+  year to date; "D": a period, "I": the balance date), dated from the filing: the reporting date, the fiscal year's
+  start, and the quarter's three months when the filing does not give the quarter's start. Other unwritten
+  contexts are not read.
 - A filing gives its **quarter**, and its **year to date** when that is longer (half year, nine months, the year).
   The balance sheet and the cash flow go with the year to date: second- and fourth-quarter filings carry them, so
   the balance sheet is half-yearly. A fourth quarter filed only as part of the year is **derived** as the year less

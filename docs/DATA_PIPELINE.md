@@ -141,7 +141,8 @@ is in [FUNDAMENTALS.md](FUNDAMENTALS.md#exchange-filings-the-daily-pipelines-sou
 - **Reaching NSE.** `www.nseindia.com/api/...` answers scripts only with the cookies its corporate-filings page sets
   (the home page refuses them); the client opens that page first and renews the cookies when they expire (HTTP 401
   or 403). The XBRL files come from `nsearchives.nseindia.in` without cookies. Calls are spaced out: three a second
-  to the site, five to the archive. If Node's HTTP client is refused, the client switches to curl. BSE refuses
+  to the site, five to the archive. Requests go through curl: NSE's site stalls Node's own HTTP client (no answer,
+  no error), so Node's client is used only on a machine without curl. BSE refuses
   GitHub's runners, so only NSE is used. All of this was probed from GitHub's runners in December 2026.
 - **Each run:** (1) the filings of every company since the last run (two days of overlap; the first run looks back a
   week), both formats, plus new shareholding patterns and NSE's promoter-pledge list; (2) the history of up to

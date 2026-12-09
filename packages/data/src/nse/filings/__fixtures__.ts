@@ -82,6 +82,13 @@ export interface FilingSpec {
   wrongYtdContextDates?: boolean;
   /** Amounts are multiplied by this instead of 10^7 (a filer typing lakhs as rupees: 10^5). */
   rupeesPerCrore?: number;
+  /**
+   * The facts name the main contexts (OneD, FourD, OneI) but the file does not write them; only dimension contexts
+   * are written, the year to date's with the quarter's dates (as in NSE's results files of 2018 to 2023).
+   */
+  unwrittenMainContexts?: boolean;
+  /** No DateOfStartOfReportingPeriod facts (banks' files of 2023). */
+  noPeriodStartFacts?: boolean;
   extraFacts?: FixtureFact[];
 }
 
@@ -93,6 +100,14 @@ export function resultsFiling(o: FilingSpec): string {
   const contexts: FixtureContext[] = [{ id: "OneD", start: o.quarter[0], end: o.quarter[1] }, { id: "OneI", instant: o.quarter[1] }];
   if (o.ytd) contexts.push(o.wrongYtdContextDates ? { id: "FourD", start: o.quarter[0], end: o.quarter[1] } : { id: "FourD", start: o.ytd[0], end: o.ytd[1] });
   const facts: FixtureFact[] = [];
+  if (o.unwrittenMainContexts) {
+    contexts.length = 0;
+    for (const p of o.ytd ? ["One", "Four"] : ["One"]) {
+      const id = `${p}OperatingExpenses01D`;
+      contexts.push({ id, start: o.quarter[0], end: o.quarter[1], dims: { DetailsOfOtherExpensesAxis: `${p}OperatingExpenses01Member` } });
+      facts.push({ name: "DescriptionOfOtherExpenses", ctx: id, value: "Freight" }, { name: "OtherExpenses", ctx: id, value: 123_400_000, unit: "INR", decimals: "-5" });
+    }
+  }
   const text = (name: string, value: string, ctx = "OneD") => facts.push({ name, ctx, value });
   text("Symbol", o.symbol);
   text("NameOfTheCompany", o.name ?? `${o.symbol} Limited`);
@@ -100,7 +115,7 @@ export function resultsFiling(o: FilingSpec): string {
   text("WhetherResultsAreAuditedOrUnaudited", o.audited ? "Audited" : "Unaudited");
   text("DateOfStartOfFinancialYear", o.fyStart);
   text("DateOfEndOfFinancialYear", o.fyEnd);
-  text("DateOfStartOfReportingPeriod", o.quarter[0]);
+  if (!o.noPeriodStartFacts) text("DateOfStartOfReportingPeriod", o.quarter[0]);
   text("DateOfEndOfReportingPeriod", o.quarter[1]);
   const amounts = (lines: Lines, ctx: string) => {
     for (const [name, v] of Object.entries(lines)) {
@@ -112,7 +127,7 @@ export function resultsFiling(o: FilingSpec): string {
   facts.push({ name: "FaceValueOfEquityShareCapital", ctx: "OneD", value: o.faceValue, unit: "INRPerShare", decimals: "INF" });
   facts.push({ name: "PaidUpValueOfEquityShareCapital", ctx: "OneD", value: o.shares * o.faceValue, unit: "INR", decimals: "-5" });
   if (o.ytd) {
-    text("DateOfStartOfReportingPeriod", o.ytd[0], "FourD");
+    if (!o.noPeriodStartFacts) text("DateOfStartOfReportingPeriod", o.ytd[0], "FourD");
     text("DateOfEndOfReportingPeriod", o.ytd[1], "FourD");
     amounts(o.ytdPnl ?? {}, "FourD");
     if (o.ytdEps != null) facts.push({ name: "BasicEarningsLossPerShareFromContinuingAndDiscontinuedOperations", ctx: "FourD", value: o.ytdEps, unit: "INRPerShare", decimals: "2" });

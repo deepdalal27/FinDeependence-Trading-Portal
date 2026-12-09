@@ -121,8 +121,11 @@ describe("StockScans through the person's own login", () => {
     expect(await ss.finishConnect(deps, { ...ok, state: "someone-else" }, cookie)).toBe("expired");
     expect(await ss.finishConnect(deps, { ...ok, code: null, error: "access_denied" }, cookie)).toBe("denied");
     expect(await ss.finishConnect(deps, { ...ok, iss: "https://evil.test" }, cookie)).toBe("failed");
-    // a cookie sealed for another place does not open here
-    expect(await ss.finishConnect(deps, ok, cookie.replace(/.$/, (c) => (c === "A" ? "B" : "A")))).toBe("expired");
+    // a changed cookie does not open. The change is inside the ciphertext: the last base64url
+    // character can carry unused bits, so changing it alone can leave the bytes as they were.
+    const i = cookie.length - 10;
+    const changed = cookie.slice(0, i) + (cookie[i] === "A" ? "B" : "A") + cookie.slice(i + 1);
+    expect(await ss.finishConnect(deps, ok, changed)).toBe("expired");
     const later = clock;
     clock = new Date(clock.getTime() + 16 * 60_000);
     expect(await ss.finishConnect(deps, ok, cookie)).toBe("expired");

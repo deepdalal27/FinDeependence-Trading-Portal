@@ -200,6 +200,50 @@ or a message, and an error never shows the token.
 Not covered: company announcements, new results and other changes in fundamentals (company fundamentals are not
 connected yet). During the session only stops, targets, watchlist levels and entry zones are checked.
 
+## StockScans
+
+The owner's own StockScans account, connected once in **Settings → StockScans**, gives every stock page a
+**Results and fundamentals** panel with a **Read from StockScans** button.
+
+- **What a read shows.** The latest quarterly result (with the change on the last quarter and on a year ago, and
+  links to the filings StockScans lists), corporate actions and results dates (an announced record date still ahead
+  is marked "Upcoming"), and the portal's own fundamental analysis of StockScans' statements (growth, returns, debt
+  and cash flow, working capital, quality of earnings, shareholding, valuation and red flags), valued at NSE's stored
+  close. Parts StockScans could not give are named above the figures, never filled in.
+- **Nothing is stored.** A read happens when the button is pressed, goes straight to the page and lives only in that
+  page's memory (`Cache-Control: private, no-store`). The calls, scores and alerts do not use these figures yet.
+- **Cost.** One read is 7 to 8 StockScans calls (statements, quarterly statements, ratios, shareholding, peers, latest
+  result, events, and asset quality for a lender). StockScans allows 60 calls a minute across all of the owner's
+  apps, so the portal allows 5 reads a minute per server instance. The daily allowance depends on the StockScans plan
+  and resets at midnight IST; the panel says so when StockScans reports it used up.
+
+How the connection works (`apps/web/src/lib/server/stockscans.ts`, `packages/data/src/stockscans/oauth.ts`):
+
+- The portal connects the way MCP clients do (OAuth 2.1). It finds StockScans' sign-in from the MCP server's
+  protected-resource metadata (`/.well-known/oauth-protected-resource/mcp`), registers itself once per redirect
+  address (dynamic client registration, `client_secret_post`), and sends the owner to StockScans' own page with PKCE
+  (S256), a `state` value and the MCP server as `resource`. The portal never sees the StockScans password.
+- **Connect** is a button that asks `/api/stockscans/connect` for the sign-in address and opens it: the portal's
+  `form-action 'self'` policy stops a form whose answer redirects to another site. The sign-in in progress (state and
+  PKCE verifier) rides in a sealed, HTTP-only cookie limited to `/api/stockscans` for 15 minutes.
+- `/api/stockscans/callback` checks the cookie's age, the `state` (in constant time) and the issuer StockScans names
+  (`iss`, RFC 9207), then exchanges the code.
+- The registration and tokens are kept in `oauth_connections` (migration 0009; `fd_web` may read and change it),
+  sealed with AES-256-GCM under keys derived from `SESSION_SECRET` (HKDF-SHA256, one key per purpose, each value bound
+  to its column). A copy of the database alone reveals nothing. Changing `SESSION_SECRET` means connecting again.
+- Tokens are renewed 90 seconds before they run out, inside a transaction holding the row's lock, so two pages never
+  spend one refresh token twice. When StockScans refuses an access token early, the portal renews it and tries once
+  more. When StockScans refuses the renewal (`invalid_grant`), the tokens are forgotten and Settings says
+  "Needs connecting again".
+- **Disconnect** asks StockScans to withdraw both tokens (RFC 7009, best effort) and forgets them; the registration
+  stays for the next connect.
+- Until migration 0009 reaches the database (with the next data load), Settings shows "Not available yet".
+
+Local check: run a stand-in StockScans (sign-in and MCP server answering with made-up data such as the "Demo Cables
+Ltd" fixture in `packages/data/src/__fixtures__/stockscans-demo.ts`) and start the app with `STOCKSCANS_MCP_URL`
+pointing at it and `NO_PROXY=127.0.0.1,localhost`. Tests: `apps/web/src/lib/server/stockscans.test.ts` runs the whole
+flow against `packages/data/src/__fixtures__/fake-oauth.ts` on an in-memory database.
+
 ## Sign-in and security
 
 - One password for the whole portal (`PORTAL_PASSWORD`, at least 12 characters) and a signing secret
@@ -285,7 +329,7 @@ database, which keeps the database reads fast.
 - Position sizes on the trade plans from the risk per trade and the traded value (the signals compute them; the
   pages do not show them yet).
 - Pages the brief lists that are not built: a fundamental research page and investment calls on the trade-ideas
-  page (company fundamentals are not connected yet: they will come from StockScans), a
+  page (the calls do not use company fundamentals yet; stock pages read them from StockScans on request), a
   multi-timeframe technical page, per-index and
   per-sector pages with constituents, the research desk, and a backtest builder (backtests run on GitHub from the
   command line; the app shows their results).

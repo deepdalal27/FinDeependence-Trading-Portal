@@ -8,7 +8,10 @@
     "./fixtures/stockscans": "./src/__fixtures__/stockscans/index.ts",
     "./corporate-actions": "./src/quality/corporate-actions.ts",
     "./fixtures/filings": "./src/nse/filings/__fixtures__.ts",
-    "./live": "./src/live-entry.ts"
+    "./live": "./src/live-entry.ts",
+    "./stockscans": "./src/stockscans-entry.ts",
+    "./fixtures/stockscans-demo": "./src/__fixtures__/stockscans-demo.ts",
+    "./fixtures/fake-oauth": "./src/__fixtures__/fake-oauth.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

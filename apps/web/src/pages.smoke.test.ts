@@ -264,6 +264,33 @@ describe.skipIf(!base)("web app smoke test", () => {
     }
   });
 
+  it("offers StockScans through the owner's login without calling StockScans until asked", async () => {
+    const settings = await (await get("/settings", cookie)).text();
+    expect(settings).toContain('id="stockscans"');
+    expect(settings).toContain("Connect StockScans");
+    const stock = bodies.get("/stock/DEVIT03") ?? (await (await get("/stock/DEVIT03", cookie)).text());
+    expect(stock).toContain("Read from StockScans");
+    const json = (path: string, body: unknown, headers: Record<string, string>) =>
+      fetch(new URL(path, base), { method: "POST", redirect: "manual", body: JSON.stringify(body), headers: { origin, "content-type": "application/json", ...headers } });
+    // no session: sent to sign in before the route runs; another site: refused
+    for (const path of ["/api/stockscans/company", "/api/stockscans/connect", "/api/stockscans/disconnect"]) {
+      const res = await json(path, { symbol: "DEVIT03" }, {});
+      expect(res.status, path).toBe(307);
+      expect(location(res), path).toMatch(/^\/login\?next=/);
+      expect((await json(path, { symbol: "DEVIT03" }, { cookie, origin: "https://elsewhere.example" })).status, path).toBe(403);
+    }
+    // signed in but not connected: the answer says so, and no StockScans address is involved
+    const read = await json("/api/stockscans/company", { symbol: "DEVIT03" }, { cookie });
+    expect(read.status).toBe(200);
+    expect(read.headers.get("cache-control")).toContain("no-store");
+    expect(await read.json()).toMatchObject({ ok: false, problem: "not_connected" });
+    expect((await json("/api/stockscans/company", { symbol: "../etc" }, { cookie })).status).toBe(400);
+    // a callback that this browser did not start is refused
+    const cb = await get("/api/stockscans/callback?code=x&state=y", cookie);
+    expect(cb.status).toBe(303);
+    expect(location(cb)).toBe("/settings?stockscans=expired");
+  });
+
   it("names the live build without a session, and pages carry the same build for the reload notice", async () => {
     const res = await get("/api/version");
     expect(res.status).toBe(200);

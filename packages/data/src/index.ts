@@ -11,6 +11,7 @@ export * from "./stockscans/provider.js";
 export * from "./config.js";
 export * from "./stockscans/statements.js";
 export * from "./stockscans/company.js";
+export * from "./stockscans/events.js";
 export * from "./nse/classification.js";
 export * from "./nse/index-archive.js";
 export * from "./nse/bhavcopy-archive.js";

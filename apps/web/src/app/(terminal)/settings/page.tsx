@@ -3,12 +3,15 @@ import Link from "next/link";
 import { DEFAULT_ALERT_SETTINGS, DEFAULT_RISK_SETTINGS, VOLUME_MULTIPLE_RANGE, type AlertSettings, type RiskSettings } from "@fd/quant";
 import { AlertSettingsForm, ResetRiskButton, RiskSettingsForm, type AlertSwitch, type RiskField } from "@/components/forms";
 import { PageHeader, Panel } from "@/components/Panel";
+import { ConnectStockScans } from "@/components/stockscans";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
 import { ThemeChoices } from "@/components/ThemeMenu";
 import { formatIstTime } from "@/lib/format";
 import { getAlertRuns, getAlertSettings, type AlertRuns } from "@/lib/server/alerts";
 import { getDb } from "@/lib/server/db";
+import { stockScansStatus, type ConnectionStatus } from "@/lib/server/stockscans";
 import { getRiskSettings, userTablesReady } from "@/lib/server/userdata";
+import { CONNECT_OUTCOMES, isConnectOutcome } from "@/lib/stockscans";
 
 export const metadata: Metadata = { title: "Settings" };
 // The user's own data: read on every visit, never cached.
@@ -56,18 +59,40 @@ function telegramHint(r: AlertRuns): string {
   }
 }
 
-export default async function SettingsPage() {
+function stockScansText(st: ConnectionStatus): string {
+  switch (st.state) {
+    case "connected":
+      return `Connected${st.connectedAt ? ` on ${formatIstTime(st.connectedAt, true)}` : ""}. Every stock page has a “Read from StockScans” button: it reads the latest result, corporate actions and the company's statements through your login, when you press it.`;
+    case "problem":
+      return st.problem;
+    case "not_ready":
+      return CONNECT_OUTCOMES.not_ready;
+    default:
+      return "Connect your StockScans account to see the latest results, corporate actions and fundamentals on stock pages. You sign in on StockScans' own page and choose to allow access: the portal never sees your StockScans password.";
+  }
+}
+
+const STOCKSCANS_ASIDE: Record<ConnectionStatus["state"], string> = {
+  connected: "Connected",
+  not_connected: "Not connected",
+  problem: "Needs connecting again",
+  not_ready: "Not available yet",
+};
+
+export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const db = getDb();
   if (!db) return <NoDatabase />;
   if (!(await userTablesReady(db))) return <UserTablesMissing page="settings" />;
-  const [{ settings, saved }, alerts, runs] = await Promise.all([getRiskSettings(db), getAlertSettings(db), getAlertRuns(db)]);
+  const sp = await searchParams;
+  const outcome = isConnectOutcome(sp.stockscans) ? sp.stockscans : null;
+  const [{ settings, saved }, alerts, runs, stockscans] = await Promise.all([getRiskSettings(db), getAlertSettings(db), getAlertRuns(db), stockScansStatus(db)]);
   const fields: RiskField[] = FIELDS.map((f) => ({ ...f, value: settings[f.name], fallback: DEFAULT_RISK_SETTINGS[f.name] }));
   const on = (name: Switch) => alerts.settings[name];
   const switches: AlertSwitch[] = SWITCHES.map((sw) => ({ ...sw, on: on(sw.name) }));
 
   return (
     <div className="max-w-5xl space-y-4 lg:space-y-5">
-      <PageHeader title="Settings" lede="How the portal looks, your capital, the limits your portfolio is checked against, and which alerts you get." />
+      <PageHeader title="Settings" lede="How the portal looks, your capital, the limits your portfolio is checked against, which alerts you get, and your StockScans connection." />
       <Panel
         id="appearance"
         className="scroll-mt-20"
@@ -122,6 +147,35 @@ export default async function SettingsPage() {
             live={{ name: "duringSession", label: "Check during market hours too", hint: liveHint(runs), on: on("duringSession") }}
             telegram={{ name: "telegram", label: "Send them to Telegram too", hint: telegramHint(runs), on: on("telegram") }}
           />
+        </div>
+      </Panel>
+      <Panel
+        id="stockscans"
+        className="scroll-mt-20"
+        title="StockScans"
+        lede="Your own StockScans login, for results and fundamentals on stock pages."
+        aside={STOCKSCANS_ASIDE[stockscans.state]}
+        source="Stock pages read StockScans when you ask and save nothing they read. The sign-in is kept sealed in the portal's database; Disconnect asks StockScans to withdraw it."
+      >
+        <div className="space-y-3 px-4 pb-5 sm:px-5">
+          {outcome ? (
+            <p role="status" className="rounded-panel border border-line px-3.5 py-2.5 text-sm text-ink">
+              {CONNECT_OUTCOMES[outcome]}
+            </p>
+          ) : null}
+          <p className="max-w-[68ch] text-sm leading-6 text-ink-2">{stockScansText(stockscans)}</p>
+          {stockscans.state === "not_ready" ? null : (
+            <div className="flex flex-wrap gap-3">
+              <ConnectStockScans label={stockscans.state === "not_connected" ? "Connect StockScans" : "Connect again"} primary={stockscans.state !== "connected"} />
+              {stockscans.state === "connected" ? (
+                <form method="post" action="/api/stockscans/disconnect">
+                  <button type="submit" className="btn btn-quiet">
+                    Disconnect
+                  </button>
+                </form>
+              ) : null}
+            </div>
+          )}
         </div>
       </Panel>
     </div>

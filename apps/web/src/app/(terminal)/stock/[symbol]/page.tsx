@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CandleChart, type ChartEvent, type ChartPlan } from "@/components/CandleChart";
 import { CautionIcon, NavIcon } from "@/components/icons";
 import { LiveQuoteStrip } from "@/components/live";
+import { StockScansReader } from "@/components/stockscans";
 import { OpenOnHash } from "@/components/OpenOnHash";
 import { Empty, Panel } from "@/components/Panel";
 import { ComponentTable, HistoryTable, HorizonDetail, HorizonSummary, LevelsBlock, OutcomesTable, RiskBlock, RuleBreakdown, ScoreSummary } from "@/components/stock";
@@ -239,11 +240,30 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
                 ? "Quality and valuation are scored from the company's reported results: each rule and its reading are under \"What the score is made of\". A critical red flag blocks every call."
                 : sc.components.fundamentalQuality.note?.startsWith("fundamentals insufficient")
                   ? `The company's reported figures are not enough for a score (${sc.components.fundamentalQuality.note.replace(/^fundamentals insufficient: /, "")}), so the investment call is insufficient data and no call here rests on fundamentals.`
-                  : "Company fundamentals are not connected yet (they will come from StockScans), so quality and valuation are left out, the investment call is insufficient data, and no call here rests on fundamentals."}
+                  : "The calls here do not use fundamentals yet: quality and valuation are left out and the investment call is insufficient data. StockScans' figures can be read below, through your login."}
             </p>
           </Panel>
         </div>
       ) : null}
+
+      <Panel
+        id="stockscans"
+        className="scroll-mt-20"
+        title="Results and fundamentals"
+        lede="The latest quarterly result, corporate actions and the company's statements, from StockScans when you ask."
+        source={
+          <>
+            StockScans, through your own login (
+            <Link href="/settings#stockscans" className="link">
+              Settings
+            </Link>
+            ): read when you press the button and not saved; the calls above do not use these figures. The analysis is the portal&apos;s own, from
+            StockScans&apos; statements. Data can be restated or wrong at source.
+          </>
+        }
+      >
+        <StockScansReader symbol={symbol} />
+      </Panel>
 
       <Panel
         title="Signal history"

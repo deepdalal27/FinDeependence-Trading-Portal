@@ -95,9 +95,9 @@ export default async function MethodologyPage() {
         <p>
           <span className="text-ink">Missing data stays missing.</span> A value that is not available is shown as a dash and never counted as
           zero; a stock with no close on the latest session gets no call. <span className="text-ink">Fundamentals</span> (results, balance
-          sheets, cash flow, shareholding, pledges) are not connected yet: NSE&apos;s website terms forbid collecting company filings
-          automatically, so they will come from StockScans through the owner&apos;s login. Until then no stock gets an investment call, and
-          positional scores rest on technical evidence. Details:{" "}
+          sheets, cash flow, shareholding, pledges) do not feed the calls yet: NSE&apos;s website terms forbid collecting company filings
+          automatically, so they come from StockScans through the owner&apos;s login. For now a stock page reads them when asked and saves
+          nothing. Until the calls use them, no stock gets an investment call, and positional scores rest on technical evidence. Details:{" "}
           <Doc file="FUNDAMENTALS.md">fundamentals</Doc>, <Doc file="DATA_PIPELINE.md">data pipeline</Doc>.
         </p>
       </Section>

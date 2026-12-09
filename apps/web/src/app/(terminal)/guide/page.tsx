@@ -145,7 +145,10 @@ export default function GuidePage() {
                 "If you decide to follow one, write it down in Portfolio.",
                 "Enter the trade as you would take it. The portfolio checks it against your risk limits from Settings.",
               ],
-              ["Next evening, open Alerts.", "Stops hit, targets reached and calls that changed on your stocks are listed there, and sent to Telegram if you turned that on."],
+              [
+                "Check Alerts, or let Telegram tell you.",
+                "During market hours a stop or target reached at the live price is reported within about 15 minutes; each evening, the closes and the calls that changed on your stocks. Everything is listed on the Alerts page, and sent to Telegram if you turned that on.",
+              ],
             ].map(([head, body], i) => (
               <li key={head} className="flex gap-4">
                 <span className="figure grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line-strong text-[15px] font-semibold text-gold">{i + 1}</span>

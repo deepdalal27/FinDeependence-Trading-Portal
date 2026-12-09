@@ -20,7 +20,7 @@ watchlists, risk limits, which alerts to get, and which alerts have been read. T
 | How it works (`/methodology`) | Data sources and delays, how scores, calls and plans are made (weights and thresholds read from the code's defaults), how backtests work, and the portal's limits |
 | Portfolio (`/portfolio`) | Holdings built from the trades entered on the page, valued at the latest close: average cost (buy charges included), unrealised and realised profit, each holding's stop and target (the owner's, or the swing signal's stop for reference) with warnings when a close is below the stop or at the target; the account's value against Nifty 50; closed positions; risk against the limits in Settings (open risk to the stops, drawdown, correlation, concentration, daily loss); allocation by sector and size; the trade ledger |
 | Watchlists (`/watchlists`) | Named lists of stocks with the latest close, the day's and 21 sessions' change, the swing and positional calls, and optional price levels above and below that are marked once a close reaches them |
-| Alerts (`/alerts`) | What changed at the close for the stocks held and watched and for the market, from the checks after each daily load (see "Alerts"): the last 90 days by session, the most important first, with the unread ones marked and a button to mark them read; when the checks and the Telegram message last ran; what is checked and what is not |
+| Alerts (`/alerts`) | What changed for the stocks held and watched and for the market, from the checks after each daily load and during the session (see "Alerts"): the last 90 days by session, the most important first, with the unread ones marked and a button to mark them read; when the checks and the Telegram message last ran; what is checked and what is not |
 | Settings (`/settings`) | The theme (dark, light or match the device); trading capital (the portfolio's cash starts from it) and the limits the portfolio is checked against: largest position and sector, total risk to the stops, daily loss, drawdown and the correlation counted as high; which alerts to get, the volume multiple counted as unusual, and the Telegram switch |
 | More (`/more`) | Links to the pages above that the phone menu has no room for, and sign-out |
 
@@ -104,15 +104,15 @@ insufficient data rather than a guess.
   numbers, limits within sensible ranges) and every message says what to change. A sale of more shares than were
   held at that date is kept but reported on the page, and only the shares held count. Removing a trade, a list or a
   stock needs a second tap.
-- Alert levels and stop or target warnings are checked against the latest close each time a page is opened, and
-  after each daily load by the alert checks below; nothing watches prices during the session.
+- Alert levels and stop or target warnings are checked against the latest close each time a page is opened, after
+  each daily load by the alert checks below, and in market hours by the checks during the session (also below).
 
 ## Alerts (Phase 8b)
 
 The daily load (`pnpm ingest daily`) ends with two steps after the forward record, and both also run on their own:
 `pnpm ingest alerts` checks the latest analysed session, and `pnpm ingest notify` sends what is new by Telegram.
-They run after every load (weekdays after 20:47 IST, with the backup runs) on closing prices; nothing watches
-prices during the session, and the pages never claim otherwise. The rules are pure functions
+They run after every load (weekdays after 20:47 IST, with the backup runs) on closing prices. A second, lighter job
+checks a few of the rules during the session (below, "During the session"). The rules are pure functions
 (`packages/quant/src/alerts`):
 
 | Alert | When | Importance |
@@ -123,6 +123,7 @@ prices during the session, and the pages never claim otherwise. The rules are pu
 | Market regime | The regime label changes between the last two sessions | Act on it when it turns bearish; else worth a look |
 | Breakout, breakdown | A close beyond the 52-week high or low, or beyond the 20-session high or low on at least 1.5 times the average volume | Act on it for a holding's breakdown; else worth a look |
 | Unusual volume | Volume at least the multiple set in Settings (2 by default) times the 20-session average | Worth a look for a holding; else for information |
+| Entry zone | During the session only: a watched stock that is not held reaches the entry zone of its swing or positional buy call | Worth a look |
 
 How noise is kept down:
 
@@ -141,10 +142,33 @@ Storage: migration `0007_alerts` adds `alert_events` (one row per alert: session
 title, message, details as JSON, when it was read and when it went by Telegram) and `alert_state`. The site's
 role `fd_web` may read both and change only `read_at`: the alerts themselves are written by the daily load.
 
+### During the session
+
+`.github/workflows/intraday-alerts.yml` runs `pnpm ingest live-alerts` about every 15 minutes from 09:22 to 15:22 IST
+on weekdays (GitHub can start a scheduled run late, or drop one when it is busy). It checks, at NSE's live price from
+the official cm-market feed (delayed 1–3 minutes, not tick data): a holding's stop and target, the watchlist levels
+(each where its own switch is on), and a watched stock that is not held reaching the entry zone of its latest swing
+or positional buy call. New alerts go out by Telegram at once, marked as coming from the session. Settings has one
+switch for the whole job ("Check during market hours too", on by default). Rules: `packages/quant/src/alerts/live.ts`.
+
+- A rule alerts at most once a day (its key is `LIVE:` plus the rule and the date), and only for a level the price
+  reaches that day: when the previous close was already beyond it, the end-of-day alert covered it. The close still
+  decides the end-of-day alerts, so a stop reached during the day can alert twice: once when the price reaches it,
+  and again at the close if the close is there too.
+- A price stamped on another day is not checked (the feed shows the last session's prices on a holiday), nor a
+  stock without a previous close. When NSE's previous close is more than 15% away from the stored close, the stock
+  is skipped: a split or bonus today that the database does not know yet would put the levels and the price in
+  different share terms. Splits and bonuses that go ex after today never move today's levels.
+- It only adds alerts (`saveLiveAlerts`): the state the end-of-day rules keep is never touched.
+- Cost on the free plans: outside market hours, or when the feed shows no session today, the command stops after
+  one call to the feed, before it opens the database. A check reads a few small tables and makes one call to the
+  feed per stock checked (at most 150, holdings first), at the shared rate limit. It needs the same repository
+  secrets as the daily load (`DATABASE_URL`, and the Telegram ones to send messages).
+
 In the app: the Alerts page is rendered on every visit; the menu (desktop), the More tab (phone) and the status bar
 show the unread count. Pages that are kept for an hour show the count as of their build: they are rebuilt after
 each load (with the refresh secrets set) and at once when the alerts are marked read. The switches are saved under
-`user_settings` key `alerts` and apply from the next load.
+`user_settings` key `alerts` and apply from the next check.
 
 ### Telegram
 
@@ -159,7 +183,8 @@ Optional, and free. Without it the alerts stay in the portal and the step report
 
 Each load sends one plain-text message with up to 20 of the new alerts, the most important first (and how many
 more are on the Alerts page), with the session and a reminder that the data is end of day and the portal gives no
-investment advice. It sends only alerts of the last three days that no message has carried, then marks them sent,
+investment advice. A check during the session that finds new alerts sends them the same way, saying they come from
+NSE's live prices, delayed 1–3 minutes. It sends only alerts of the last three days that no message has carried, then marks them sent,
 so a failed send is retried by the next load; it also marks that load failed on GitHub and shows on the Alerts page
 and in Settings. The switch in Settings turns the message off.
 
@@ -167,7 +192,7 @@ This repository is public, and so are its Actions logs: the alert steps log coun
 or a message, and an error never shows the token.
 
 Not covered: company announcements, new results and other changes in fundamentals (company fundamentals are not
-connected yet), and moves during the session.
+connected yet). During the session only stops, targets, watchlist levels and entry zones are checked.
 
 ## Sign-in and security
 

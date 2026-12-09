@@ -6,7 +6,7 @@ import type { IsoDate } from "@fd/core";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import { excluded } from "./repo.js";
-import { alertEvents, alertState, holdingPlans, marketRegime, portfolioTrades, signalLog, stockScores, userSettings, watchlistItems, watchlists } from "./schema.js";
+import { alertEvents, alertState, holdingPlans, marketRegime, portfolioTrades, signalLog, signals, stockScores, userSettings, watchlistItems, watchlists } from "./schema.js";
 
 const BATCH = 500;
 
@@ -106,6 +106,17 @@ export interface NewAlert {
   detail: unknown;
 }
 
+/** Inserts alerts; one already stored under its key is left as it is. Returns how many were new. */
+async function insertAlertEvents(db: Db, events: readonly NewAlert[], runId: string | null): Promise<number> {
+  let inserted = 0;
+  for (let i = 0; i < events.length; i += BATCH) {
+    const rows = events.slice(i, i + BATCH).map((e) => ({ ...e, detail: e.detail ?? {}, runId }));
+    const added = await db.insert(alertEvents).values(rows).onConflictDoNothing({ target: alertEvents.key }).returning({ id: alertEvents.id });
+    inserted += added.length;
+  }
+  return inserted;
+}
+
 /**
  * Stores a run's alerts (an alert already stored under its key is left as it is), the state of the rules it
  * checked, and drops the state of rules that no longer exist (a holding sold, a level cleared).
@@ -114,12 +125,7 @@ export async function saveAlerts(
   db: Db,
   run: { session: IsoDate; runId?: string | null; events: readonly NewAlert[]; state: ReadonlyArray<{ key: string; active: boolean; level: number | null }>; ruleKeys: readonly string[] },
 ): Promise<{ inserted: number }> {
-  let inserted = 0;
-  for (let i = 0; i < run.events.length; i += BATCH) {
-    const rows = run.events.slice(i, i + BATCH).map((e) => ({ ...e, detail: e.detail ?? {}, runId: run.runId ?? null }));
-    const added = await db.insert(alertEvents).values(rows).onConflictDoNothing({ target: alertEvents.key }).returning({ id: alertEvents.id });
-    inserted += added.length;
-  }
+  const inserted = await insertAlertEvents(db, run.events, run.runId ?? null);
   for (let i = 0; i < run.state.length; i += BATCH) {
     const rows = run.state.slice(i, i + BATCH).map((s) => ({ ...s, session: run.session }));
     await db
@@ -130,6 +136,46 @@ export async function saveAlerts(
   if (run.ruleKeys.length) await db.delete(alertState).where(notInArray(alertState.key, [...run.ruleKeys]));
   else await db.delete(alertState);
   return { inserted };
+}
+
+/**
+ * Stores the alerts of a check during the session. Only adds alerts: the state of the end-of-day rules is theirs
+ * alone (saveAlerts), so a check during the session never changes what the close is compared with.
+ */
+export async function saveLiveAlerts(db: Db, run: { runId?: string | null; events: readonly NewAlert[] }): Promise<{ inserted: number }> {
+  return { inserted: await insertAlertEvents(db, run.events, run.runId ?? null) };
+}
+
+export interface EntryZoneRow {
+  symbol: string;
+  horizon: string;
+  recommendation: string;
+  date: IsoDate;
+  /** The session whose share terms the levels are in (adjusted for splits and bonuses up to it). */
+  barDate: IsoDate | null;
+  entryLow: number;
+  entryHigh: number;
+  stop: number | null;
+  target1: number | null;
+}
+
+/** The swing and positional buy calls of `session` with an entry zone, for the given stocks. */
+export async function readEntryZones(db: Db, session: IsoDate, symbols: readonly string[]): Promise<EntryZoneRow[]> {
+  if (!symbols.length) return [];
+  const rows = await db
+    .select({
+      symbol: signals.symbol, horizon: signals.horizon, recommendation: signals.recommendation, date: signals.date, barDate: signals.barDate,
+      entryLow: signals.entryLow, entryHigh: signals.entryHigh, stop: signals.stop, target1: signals.target1,
+    })
+    .from(signals)
+    .where(and(
+      inArray(signals.symbol, [...symbols]),
+      inArray(signals.horizon, ["SWING", "POSITIONAL"]),
+      inArray(signals.recommendation, ["BUY", "STRONG_BUY"]),
+      eq(signals.date, session),
+    ))
+    .orderBy(asc(signals.symbol), asc(signals.horizon));
+  return rows.filter((r): r is EntryZoneRow => r.entryLow != null && r.entryHigh != null);
 }
 
 export interface StoredAlert extends NewAlert {

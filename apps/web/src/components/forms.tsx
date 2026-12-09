@@ -364,12 +364,15 @@ export function AlertSettingsForm({
   volume,
   volumeMultiple,
   volumeRange,
+  live,
   telegram,
 }: {
   switches: AlertSwitch[];
   volume: AlertSwitch;
   volumeMultiple: number;
   volumeRange: { min: number; max: number; fallback: number };
+  /** Checks during the session as well as after the daily load. */
+  live: AlertSwitch;
   telegram: AlertSwitch;
 }) {
   const [state, action, pending] = useActionState(saveAlertSettingsAction, null);
@@ -378,7 +381,7 @@ export function AlertSettingsForm({
   return (
     <form action={action} className="space-y-5">
       <fieldset className="grid gap-x-10 gap-y-5 md:grid-cols-2">
-        <legend className="sr-only">Alerts to check after each daily load</legend>
+        <legend className="sr-only">What to check</legend>
         {switches.map((sw) => (
           <Switch key={sw.name} s={sw} checked={checked(sw)} />
         ))}
@@ -389,8 +392,9 @@ export function AlertSettingsForm({
           </Field>
         </div>
       </fieldset>
-      <fieldset className="border-t border-line pt-5">
-        <legend className="sr-only">Telegram</legend>
+      <fieldset className="grid gap-x-10 gap-y-5 border-t border-line pt-5 md:grid-cols-2">
+        <legend className="sr-only">When to check, and Telegram</legend>
+        <Switch s={live} checked={checked(live)} />
         <Switch s={telegram} checked={checked(telegram)} />
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">

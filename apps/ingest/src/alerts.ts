@@ -10,9 +10,9 @@ import { addDays, type IsoDate } from "@fd/core";
 import { adjustPriceBars } from "@fd/data";
 import {
   latestScoredSession, markAlertsSent, readAlertState, readAlertSubjects, readEquityBars, readRegimeChange, readScalingActions, readSessionCalls,
-  readUnsentAlerts, saveAlerts, schema, type StoredAlert,
+  readUnsentAlerts, saveAlerts, schema, type Db, type StoredAlert,
 } from "@fd/db";
-import { adjustLevel, alertSettingsFrom, buildLedger, evaluateAlerts, type ScalingEvent } from "@fd/quant";
+import { adjustLevel, alertSettingsFrom, buildLedger, evaluateAlerts, isLiveAlertKey, type AlertSettings, type ScalingEvent } from "@fd/quant";
 import { eq } from "drizzle-orm";
 import { inRun, type JobDeps } from "./jobs.js";
 
@@ -28,6 +28,42 @@ export interface AlertsRun {
   newAlerts: number;
 }
 
+export interface AlertSubjects {
+  settings: AlertSettings;
+  /** Open holdings, with the user's stop and target in today's share terms. */
+  holdings: Array<{ symbol: string; stop: number | null; target: number | null }>;
+  /** Watchlist entries, with their levels in today's share terms. */
+  watch: Array<{ listId: number; listName: string; symbol: string; above: number | null; below: number | null }>;
+  /** Every stock held or watched, sorted. */
+  symbols: string[];
+  /** The stock's splits and bonuses that count (see `upTo`). */
+  scaling: (symbol: string) => ScalingEvent[];
+}
+
+/**
+ * The user's alert settings, open holdings and watchlist entries, with every level in today's share terms (a stop
+ * set before a 1:2 split is halved). With `upTo`, only splits and bonuses up to that date count: a check during the
+ * session must not apply one that goes ex tomorrow.
+ */
+export async function readSubjects(db: Db, upTo?: IsoDate): Promise<AlertSubjects> {
+  const { trades, plans, watch, settings: stored } = await readAlertSubjects(db);
+  const settings = alertSettingsFrom(stored);
+  const symbols = [...new Set([...trades.map((t) => t.symbol), ...watch.map((w) => w.symbol)])].sort();
+  const actions = await readScalingActions(db, symbols);
+  const scaling = (s: string): ScalingEvent[] => (actions.get(s) ?? []).filter((e) => upTo == null || e.exDate <= upTo);
+
+  // open holdings in today's share terms, with the user's stop and target in today's prices
+  const ledger = buildLedger(trades, new Map(symbols.map((s) => [s, scaling(s)])));
+  const planOf = new Map(plans.map((p) => [p.symbol, p]));
+  const level = (v: number | null, basis: IsoDate | null, s: string) => (v == null ? null : basis ? adjustLevel(v, basis, scaling(s)) : v);
+  const holdings = ledger.open.map((p) => {
+    const plan = planOf.get(p.symbol);
+    return { symbol: p.symbol, stop: level(plan?.stop ?? null, plan?.basisDate ?? null, p.symbol), target: level(plan?.target ?? null, plan?.basisDate ?? null, p.symbol) };
+  });
+  const watching = watch.map((w) => ({ listId: w.listId, listName: w.listName, symbol: w.symbol, above: level(w.above, w.basisDate, w.symbol), below: level(w.below, w.basisDate, w.symbol) }));
+  return { settings, holdings, watch: watching, symbols: [...new Set([...holdings.map((h) => h.symbol), ...watching.map((w) => w.symbol)])].sort(), scaling };
+}
+
 /** Checks every alert rule against the latest analysed session and stores what fired. */
 export async function runAlerts(deps: JobDeps): Promise<AlertsRun> {
   let session: IsoDate | null = null;
@@ -39,23 +75,7 @@ export async function runAlerts(deps: JobDeps): Promise<AlertsRun> {
       stats.skipped = 1;
       return;
     }
-    const { trades, plans, watch, settings: stored } = await readAlertSubjects(db);
-    const settings = alertSettingsFrom(stored);
-    const symbols = [...new Set([...trades.map((t) => t.symbol), ...watch.map((w) => w.symbol)])].sort();
-    const scaling = await readScalingActions(db, symbols);
-    const events = (s: string): ScalingEvent[] => scaling.get(s) ?? [];
-
-    // open holdings in today's share terms, with the user's stop and target in today's prices
-    const ledger = buildLedger(trades, new Map(symbols.map((s) => [s, events(s)])));
-    const planOf = new Map(plans.map((p) => [p.symbol, p]));
-    const level = (v: number | null, basis: IsoDate | null, s: string) => (v == null ? null : basis ? adjustLevel(v, basis, events(s)) : v);
-    const holdings = ledger.open.map((p) => {
-      const plan = planOf.get(p.symbol);
-      return { symbol: p.symbol, stop: level(plan?.stop ?? null, plan?.basisDate ?? null, p.symbol), target: level(plan?.target ?? null, plan?.basisDate ?? null, p.symbol) };
-    });
-    const watching = watch.map((w) => ({ listId: w.listId, listName: w.listName, symbol: w.symbol, above: level(w.above, w.basisDate, w.symbol), below: level(w.below, w.basisDate, w.symbol) }));
-
-    const subjects = [...new Set([...holdings.map((h) => h.symbol), ...watching.map((w) => w.symbol)])].sort();
+    const { settings, holdings, watch: watching, symbols: subjects, scaling: events } = await readSubjects(db);
     const raw = await readEquityBars(db, subjects, addDays(session, -BAR_DAYS), session);
     const bars = new Map([...raw].map(([s, list]) => [s, adjustPriceBars(list, events(s))]));
     const result = evaluateAlerts({
@@ -117,11 +137,17 @@ const MARK: Record<number, string> = { 2: "🔴", 1: "🟡", 0: "⚪" };
 const SHORT_DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const shortDate = (d: IsoDate) => SHORT_DATE.format(new Date(`${d}T00:00:00Z`));
 
-/** The message for a batch of alerts: a heading, one line each (most important first), and where to see them all. */
+/**
+ * The message for a batch of alerts: a heading, one line each (most important first), and where to see them all. The
+ * heading and the last line say whether the alerts come from the closing prices, from NSE's live prices during the
+ * session, or from both.
+ */
 export function alertMessage(alerts: readonly StoredAlert[], webUrl?: string | null): string {
   const sessions = [...new Set(alerts.map((a) => a.session))].sort();
   const when = sessions.length === 1 ? shortDate(sessions[0]!) : `${shortDate(sessions[0]!)} to ${shortDate(sessions.at(-1)!)}`;
-  const head = `FinDeependence: ${alerts.length} new alert${alerts.length === 1 ? "" : "s"}, close of ${when}`;
+  const live = alerts.filter((a) => isLiveAlertKey(a.key)).length;
+  const allLive = live === alerts.length;
+  const head = `FinDeependence: ${alerts.length} new alert${alerts.length === 1 ? "" : "s"}, ${allLive ? `during the session of ${when}` : live === 0 ? `close of ${when}` : when}`;
   const lines: string[] = [];
   let used = head.length;
   for (const a of alerts) {
@@ -134,13 +160,13 @@ export function alertMessage(alerts: readonly StoredAlert[], webUrl?: string | n
   const tail = [
     more > 0 ? `${more} more on the Alerts page.` : null,
     webUrl ? `${webUrl.replace(/\/+$/, "")}/alerts` : null,
-    "End-of-day data; research only, not investment advice.",
+    `${allLive ? "NSE's live prices, delayed 1–3 minutes" : live === 0 ? "End-of-day data" : "End-of-day data and NSE's live prices (delayed 1–3 minutes)"}; research only, not investment advice.`,
   ].filter(Boolean);
   return [head, "", ...lines.flatMap((l) => [l, ""]), ...tail].join("\n").trim();
 }
 
 export const TEST_MESSAGE =
-  "FinDeependence: Telegram alerts are connected. After each daily load that finds new alerts (weekdays after 20:47 IST), they arrive here. End-of-day data; research only, not investment advice.";
+  "FinDeependence: Telegram alerts are connected. During market hours, a stop, target, watchlist level or entry zone reached at NSE's live prices (delayed 1–3 minutes) arrives here, checked about every 15 minutes. After each daily load (weekdays after 20:47 IST), the alerts on the closing prices arrive too. Research only, not investment advice.";
 
 export interface NotifyRun {
   /** sent, nothing new, off (switched off in Settings), not set up (no bot secrets). */

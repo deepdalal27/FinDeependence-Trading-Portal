@@ -135,7 +135,7 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
         lede={
           <>
             Stocks you follow, with the portal&apos;s <Term k="call">calls</Term> and NSE <Term k="endOfDay">end-of-day</Term>{" "}
-            {data.session ? `closes of ${formatDate(data.session)}` : "closes"}; during the session, NSE&apos;s live prices (delayed 1–3 minutes). Set a price level on any stock to be alerted when the close reaches it.
+            {data.session ? `closes of ${formatDate(data.session)}` : "closes"}; during the session, NSE&apos;s live prices (delayed 1–3 minutes). Set a price level on any stock to be alerted when the close, or the live price during the session, reaches it.
           </>
         }
       />

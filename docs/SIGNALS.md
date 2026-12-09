@@ -190,7 +190,8 @@ about 25 MB of signals and 20 MB of scores, rewritten each run; the log grows on
 - **No smoothing between sessions.** A composite sitting on a band boundary can change call on consecutive days;
   every change is logged. Phase 6 measures how often this happens, and Phase 8's alerts will not repeat a
   notification for it.
-- **End of day only.** Stops and breakouts are judged on daily closes; nothing is monitored during the session.
+- **End of day only.** Calls, stops and breakouts are judged on daily closes. The alert checks during the session
+  (docs/WEB.md, "Alerts") only report NSE's delayed live price reaching a level; they never change a call.
 - **Long only;** SELL and REDUCE are for holders.
 - **Costs** (brokerage, statutory charges, slippage) are not in the risk/reward; backtests include them.
 - **No announcement feed:** corporate events are not checked (the score's ADVERSE_EVENTS filter says so).

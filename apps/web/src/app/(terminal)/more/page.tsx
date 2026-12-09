@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LogoRound } from "@/components/Logo";
 import { NavIcon } from "@/components/icons";
 import { PageHeader } from "@/components/Panel";
 import { NAV_GROUPS, SETTINGS, TABS, badge, type NavItem } from "@/lib/nav";
@@ -27,12 +28,18 @@ function Row({ item, unread }: { item: NavItem; unread?: number | null }) {
   );
 }
 
-/** The phone menu: every page that does not fit the tab bar, by group, then settings and signing out. */
+/**
+ * The phone menu: the logo at full size (the phone header only has room for a small one), then every page that does not
+ * fit the tab bar, by group, then settings and signing out.
+ */
 export default async function MorePage() {
   const unread = await loadUnreadAlerts();
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !TABS.includes(i.href)) })).filter((g) => g.items.length);
   return (
     <div className="max-w-xl space-y-5">
+      <div className="flex justify-center pt-1 lg:hidden">
+        <LogoRound size={136} />
+      </div>
       <PageHeader title="More" lede="Every page of the portal that is not in the tab bar." />
       {groups.map((g) => (
         <section key={g.title ?? "main"} aria-label={g.title ?? "Market pages"}>

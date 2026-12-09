@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { LogoCompact } from "@/components/Logo";
+import { LogoRound } from "@/components/Logo";
 import { SettingsLink, SideNav, TabBar } from "@/components/Nav";
 import { Shortcuts, ShortcutsButton } from "@/components/Shortcuts";
 import { DevDataBanner, TopBar } from "@/components/TopBar";
@@ -15,8 +15,8 @@ export default async function TerminalLayout({ children }: { children: ReactNode
   return (
     <div className="lg:grid lg:grid-cols-[252px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-line bg-side lg:flex">
-        <Link href="/" className="mx-3 mt-5 mb-6 block rounded-lg px-3 py-1" aria-label="FinDeependence: today">
-          <LogoCompact height={66} />
+        <Link href="/" className="mx-auto mt-5 mb-5 block shrink-0 rounded-full" aria-label="FinDeependence: today">
+          <LogoRound size={116} />
         </Link>
         <div className="px-3">
           <SideNav alerts={alerts} />

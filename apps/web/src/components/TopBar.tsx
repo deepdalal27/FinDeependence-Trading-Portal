@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { RegimeNow, Status } from "@/lib/server/queries";
 import { REGIME_LABEL, REGIME_MEANS, REGIME_TONE, daysSince, formatDate, formatIstTime, score, type Tone } from "@/lib/format";
 import { STALE_DAYS } from "@/lib/risks";
-import { LogoCompact } from "./Logo";
+import { LogoRound } from "./Logo";
 import { StockSearch } from "./StockSearch";
 import { ThemeMenu } from "./ThemeMenu";
 import { Term } from "./Term";
@@ -74,8 +74,8 @@ export function TopBar({ status, regime, builtAt, alerts = null }: { status: Sta
     <>
       <header className="sticky top-0 z-20 border-b border-line bg-bg/88 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="flex h-14 items-center gap-2 px-3 sm:px-4 lg:h-16 lg:gap-3 lg:px-8">
-          <Link href="/" className="order-1 -ml-0.5 rounded-md lg:hidden" aria-label="FinDeependence: today">
-            <LogoCompact height={38} />
+          <Link href="/" className="order-1 rounded-full lg:hidden" aria-label="FinDeependence: today">
+            <LogoRound size={48} />
           </Link>
           <span className="order-2 flex-1 lg:hidden" />
           <div className="order-3 lg:order-2 lg:flex-1">

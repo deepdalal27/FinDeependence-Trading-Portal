@@ -49,7 +49,7 @@ export function buildRisks(input: {
     const v = verdictFor(input.verdicts.find((r) => r.horizon === h));
     out.push({ tone: v.kind === "POSITIVE" ? "muted" : v.kind === "LOST" ? "down" : "warn", text: `${HORIZON_LABEL[h]} calls: ${v.text}` });
   }
-  out.push({ tone: "muted", text: "Investment calls are made only for companies whose results filings have been read; the rest show insufficient data." });
+  out.push({ tone: "muted", text: "Investment calls wait for company fundamentals (not connected yet) and show insufficient data." });
 
   const blocked = input.filters.filter((f) => f.n > 0);
   if (blocked.length)

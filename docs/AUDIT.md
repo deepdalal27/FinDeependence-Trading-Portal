@@ -95,16 +95,18 @@ not public. Options:
 The provider boundary (`StockScansProvider`, `createStockScansCaller`) is built so A plugs in without other changes;
 until then fundamentals show as **unavailable**, never as zero or estimates.
 
-*Update, December 2026:* the daily pipeline now reads fundamentals from the companies' own results filings with NSE
-(public XBRL files, free), see [FUNDAMENTALS.md](FUNDAMENTALS.md). StockScans stays the research source and the
-planned cross-check.
+*Update, December 2026:* for a few days the daily pipeline read fundamentals from the companies' own results filings
+with NSE (public XBRL files), see [FUNDAMENTALS.md](FUNDAMENTALS.md). It stopped on 9 December 2026: NSE's website
+terms forbid systematic or automated data collection. Fundamentals will come through the owner's StockScans login
+instead (route A, with a one-time connect page in the portal; StockScans' own terms still need checking).
 
 ## 5. Gap analysis
 
 - Everything must be built; there is no technical debt to carry, only data gaps to respect.
 - Hard data gaps: intraday history, delivery data, F&O data, point-in-time index membership.
-- Soft gaps: fundamentals/classification depend on StockScans access; BSE coverage only via StockScans. (Since
-  resolved for the pipeline: classification from NSE's public files, fundamentals from NSE filings.)
+- Soft gaps: fundamentals/classification depend on StockScans access; BSE coverage only via StockScans. (Classification
+  came from NSE's public files and fundamentals from NSE filings until 9 December 2026, when both stopped under
+  NSE's website terms; both now wait for StockScans.)
 - Consequences for the product: the intraday horizon ships disabled; volume analysis excludes delivery %;
   regime and breadth use NSE indices with SENSEX as context only.
 

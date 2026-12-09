@@ -1,5 +1,19 @@
 # Data pipeline and methodology (Phase 2)
 
+## Sources and NSE's terms
+
+The scheduled jobs call **only NSE's official MCP feeds** (nse-bhavcopy: end-of-day history, indices, breadth,
+corporate actions; cm-market: the delayed live snapshot), which NSE offers free "for information and learning"
+(not for real-time trading, investment advice or commercial products: [nseindia.com/nse-mcp](https://www.nseindia.com/nse-mcp)).
+NSE's website terms forbid "any systematic or automated data collection" (terms of use, "Use of website",
+item 9), so since 9 December 2026 nothing here downloads from nseindia.com, its archives or niftyindices.com: the
+classification, index-archive and company-filings steps left the daily load, and the filings backfill workflow and
+the backtest's archive universe were removed. What those steps stored before stays in the database as of that day
+(the stock classification, index history from December 2020, the filings of the first 26 companies). The code that
+read them stays in the repository, unused. Company fundamentals and announcements are to come
+from StockScans through the owner's login (the owner's choice, 9 December 2026). The sections below on NSE's
+files describe how those steps worked.
+
 ## Flow
 
 1. **Fetch** — `packages/data` providers call the MCP servers from the backend (`McpHttpToolCaller`):
@@ -66,6 +80,9 @@
 
 ## Older index history: NSE's daily index files
 
+*Not run since 9 December 2026 (NSE's website terms, see [Sources](#sources-and-nses-terms)); the history it
+stored stays.*
+
 NSE publishes one file per session with the closing values of every index (about 150):
 `https://nsearchives.nseindia.com/content/indices/ind_close_all_DDMMYYYY.csv` (mirror
 `archives.nseindia.com`). Columns: index name, date (DD-MM-YYYY; the files of 6 to 11 April 2023 write it month
@@ -92,6 +109,9 @@ About 1,000 files for the first load (≈ 20 minutes), ≈ 50,000 rows (≈ 10 M
 `NSE_PUBLIC_FILES`, tool `ind_close_all`.
 
 ## NSE bhavcopy archive: point-in-time universe
+
+*Not used since 9 December 2026 (NSE's website terms, see [Sources](#sources-and-nses-terms)): backtests run on the
+stored universe.*
 
 Backtests need the stocks that traded on each past session, not only today's listed stocks (survivorship bias). NSE
 publishes one zipped file per session with every security traded on its capital-market segment that day, stocks
@@ -133,6 +153,9 @@ request every 0.3 seconds. Nothing from these files is stored in the database: o
 for stocks no longer listed, and the backtest's summary.
 
 ## Company filings: fundamentals from NSE (XBRL)
+
+*Not run since 9 December 2026 (NSE's website terms, see [Sources](#sources-and-nses-terms)): the job is no longer
+in the CLI or the daily load, and its backfill workflow is gone. The reader is kept and tested on synthetic files.*
 
 `pnpm ingest filings` (`apps/ingest/src/filings.ts`) reads the companies' own results filings, shareholding patterns
 and promoter pledges from NSE's public listings and XBRL files. How a filing becomes the fundamentals the scores use
@@ -176,12 +199,9 @@ backup run at 23:13 IST) and 07:41 IST daily, plus on demand ("Run workflow"). G
 drops them when busy, above all on the hour (on 7 Dec 2026 one started 8.5 hours late and another never started),
 hence the odd minutes and the backup; a run with nothing new to fetch takes a few minutes and skips analytics. It stores data in the Postgres database named by the repository
 secret `DATABASE_URL`; without it the run does nothing. `daily` works in priority order: index history, the
-delayed live snapshot (which registers the universe and each stock's turnover), classification from NSE's public
-files (sector and size category, see [REGIME_SECTORS.md](REGIME_SECTORS.md)), the 1,000 most traded stocks with
-5 years, market breadth with 5 years, every other active stock with 2 years, company filings (the new filings of
-every company and the history of 100 more, see above), older index history from NSE's daily index files (once; see
-above), then analytics (breadth, market regime,
-sector strength, every recently traded stock's composite score with its fundamentals where read, see
+delayed live snapshot (which registers the universe and each stock's turnover), the 1,000 most traded stocks with
+5 years, market breadth with 5 years, every other active stock with 2 years, then analytics (breadth, market regime,
+sector strength from the stored classification, every recently traded stock's composite score, see
 [SCORING.md](SCORING.md), and its signals, see
 [SIGNALS.md](SIGNALS.md), from the stored data; no source calls, so it runs even when the time budget has been
 used), the forward (paper) record of every new buy signal (see [BACKTEST.md](BACKTEST.md)), and last the alerts
@@ -210,9 +230,6 @@ pnpm ingest history --symbols RELIANCE,HDFCBANK --years 5
 pnpm ingest history --top 500 --years 5 # the 500 most traded (by the latest live snapshot)
 pnpm ingest history --all --years 2      # whole universe, most traded first (~3,150 symbols ≈ 8 calls each)
 pnpm ingest breadth --years 1
-pnpm ingest index-archive                # older index history from NSE's daily index files (resumable, once)
-pnpm ingest classify                     # NSE sector and size category of every stock (NSE's public files)
-pnpm ingest filings [--backfill N]       # company filings (results, shareholding, pledges) into fundamentals
 pnpm ingest analytics [--full]           # breadth, regime, sector strength, scores, signals (stored data only)
 pnpm ingest backtest --horizon SWING     # replays the signal rules over the stored history (see BACKTEST.md)
 pnpm ingest forward                      # paper record: what every new buy signal went on to do (see BACKTEST.md)

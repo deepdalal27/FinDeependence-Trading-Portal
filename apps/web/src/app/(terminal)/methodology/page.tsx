@@ -79,15 +79,18 @@ export default async function MethodologyPage() {
           factor in NSE&apos;s data, so a demerger shows as a fall.
         </p>
         <p>
-          <span className="text-ink">Indices</span> are NSE&apos;s, from the same service and NSE&apos;s daily index files for older years.
-          SENSEX and other BSE indices are not shown: no BSE source is connected. <span className="text-ink">Sectors and sizes</span> come
-          from NSE&apos;s current index lists and equity list, not from hand-made lists.
+          <span className="text-ink">Indices</span> are NSE&apos;s, from the same service; years before its two-year window were loaded once
+          from NSE&apos;s daily index files. SENSEX and other BSE indices are not shown: no BSE source is connected.{" "}
+          <span className="text-ink">Sectors and sizes</span> come from NSE&apos;s index lists and equity list as stored in December 2026, not
+          from hand-made lists. They are not refreshed automatically, because NSE&apos;s website terms forbid automated data collection, so a
+          stock listed since then has no sector yet.
         </p>
         <p>
           <span className="text-ink">Missing data stays missing.</span> A value that is not available is shown as a dash and never counted as
           zero; a stock with no close on the latest session gets no call. <span className="text-ink">Fundamentals</span> (results, balance
-          sheets, cash flow, shareholding, pledges) come from the companies&apos; own filings with NSE, read with each daily load. A stock
-          whose filings have not been read yet gets no investment call, and its positional score rests on technical evidence. Details:{" "}
+          sheets, cash flow, shareholding, pledges) are not connected yet: NSE&apos;s website terms forbid collecting company filings
+          automatically, so they will come from StockScans through the owner&apos;s login. Until then no stock gets an investment call, and
+          positional scores rest on technical evidence. Details:{" "}
           <Doc file="FUNDAMENTALS.md">fundamentals</Doc>, <Doc file="DATA_PIPELINE.md">data pipeline</Doc>.
         </p>
       </Section>
@@ -138,7 +141,7 @@ export default async function MethodologyPage() {
           traded value) sets no part of the composite: it can only hold a call back and size a position.{" "}
           <span className="text-ink">Hard filters</span> rule a stock out whatever its score: a median daily traded value under ₹
           {s.minMedianTradedValueCr} crore, 20-day volatility over {s.maxHv20Pct}% a year or a daily range over {s.maxAtrPct}% of the price,
-          the trade-for-trade segment, no close on the latest session, and critical red flags in the company&apos;s filings.
+          the trade-for-trade segment, no close on the latest session, and (once fundamentals are connected) critical financial red flags.
           Corporate announcements are not checked, because no announcement feed is connected, and neither are NSE&apos;s surveillance lists
           (ASM, GSM). Details: <Doc file="SCORING.md">scoring</Doc>.
         </p>

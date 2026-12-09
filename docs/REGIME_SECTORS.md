@@ -9,6 +9,10 @@ until then the regime and sector labels describe the data, they do not predict i
 
 ## Stock classification
 
+*Not refreshed since 9 December 2026: these files are on NSE's websites (nseindia.com and niftyindices.com), whose
+terms forbid systematic or automated data collection. The stored classification stays as it was on that date, so a
+stock listed since has no sector and an UNKNOWN size until another source (StockScans) is connected.*
+
 | What | Source | Rule |
 |---|---|---|
 | Size category | NSE Indices constituent lists ([Nifty 100](https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv), Midcap 150, Smallcap 250, Microcap 250) | Nifty 100 → LARGE, Midcap 150 → MID, Smallcap 250 → SMALL, Microcap 250 → MICRO; anything else UNKNOWN |
@@ -17,8 +21,8 @@ until then the regime and sector labels describe the data, they do not predict i
 | Name, ISIN, series, listing date, face value | NSE's [equity list](https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv) | As published |
 
 - The size lists rank by **free-float** market cap with eligibility rules (listing age, liquidity), so they are close
-  to, not the same as, SEBI's full-market-cap categories published by AMFI. They are the exchange's current grouping,
-  refreshed every day, never a hard-coded list.
+  to, not the same as, SEBI's full-market-cap categories published by AMFI. They are the exchange's grouping as
+  last downloaded, never a hard-coded list.
 - A stock outside the Total Market index (a recent listing, low free float or liquidity, or smaller than the top 750)
   has no sector and an UNKNOWN size: not guessed.
 - Checks on every download: each stock in at most one size list, size lists inside the Total Market list, Nifty 50

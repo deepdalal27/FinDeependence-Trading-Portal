@@ -91,7 +91,7 @@ export const GLOSSARY = {
   score: {
     group: "calls",
     term: "Score",
-    text: "The evidence for one holding period added up out of 100: trend, momentum, volume, price action, strength against the market, and the market mood, each with a set weight (positional also counts company quality and valuation where the company's filings have been read). 75 or more is in the strong buy band, 62 buy, 45 hold, 35 reduce, below 35 sell. Risk checks can then lower the call, never raise it.",
+    text: "The evidence for one holding period added up out of 100: trend, momentum, volume, price action, strength against the market, and the market mood, each with a set weight (positional also counts company quality and valuation once fundamentals are connected). 75 or more is in the strong buy band, 62 buy, 45 hold, 35 reduce, below 35 sell. Risk checks can then lower the call, never raise it.",
   },
   confidence: {
     group: "calls",
@@ -126,7 +126,7 @@ export const GLOSSARY = {
   avoid: {
     group: "calls",
     term: "Avoid",
-    text: "A hard filter failed, so no call is made whatever the score: the stock trades too thinly, swings too wildly, is in the trade-for-trade segment, has no close on the latest session, or shows a critical red flag in its filings.",
+    text: "A hard filter failed, so no call is made whatever the score: the stock trades too thinly, swings too wildly, is in the trade-for-trade segment, has no close on the latest session, or (once fundamentals are connected) shows a critical red flag.",
   },
   insufficient: {
     group: "calls",
@@ -151,7 +151,7 @@ export const GLOSSARY = {
   investment: {
     group: "calls",
     term: "Investment",
-    text: "Holdings of 6 to 24 months, scored mostly on company fundamentals (results, debt, cash flow, valuation) from the company's filings with NSE. Insufficient data where those filings have not been read yet.",
+    text: "Holdings of 6 to 24 months, scored mostly on company fundamentals (results, debt, cash flow, valuation). Insufficient data until fundamentals are connected (from StockScans).",
   },
   unvalidated: {
     group: "calls",

@@ -207,6 +207,33 @@ describe.skipIf(!base)("web app smoke test", () => {
     }
   });
 
+  it("sends every page dark with the script that applies a saved light theme before the first paint", async () => {
+    for (const path of ["/", "/settings", "/login"]) {
+      const body = await (await get(path, path === "/login" ? undefined : cookie)).text();
+      expect(body, path).toMatch(/<html[^>]* data-theme="dark"/);
+      expect(body, path).toContain("fd:theme");
+      expect(body, path).toContain('name="theme-color"');
+    }
+    const settings = await (await get("/settings", cookie)).text();
+    expect(settings).toContain(">Appearance<");
+    expect(settings).toContain("Match my device");
+  });
+
+  it("carries a stock from its page into the watchlist and trade forms", async () => {
+    const stock = bodies.get("/stock/DEVIT03") ?? (await (await get("/stock/DEVIT03", cookie)).text());
+    expect(stock).toContain('href="/watchlists?add=DEVIT03#add-to-list"');
+    expect(stock).toContain('href="/portfolio?symbol=DEVIT03#add-trade"');
+    const lists = await (await get("/watchlists?add=devit03", cookie)).text();
+    expect(lists).toContain("Add DEVIT03 to a watchlist");
+    expect(lists).not.toContain('id="__next_error__"');
+    const trade = await (await get("/portfolio?symbol=DEVIT03", cookie)).text();
+    expect(trade).toContain("Add a trade in DEVIT03");
+    expect(trade).toMatch(/name="symbol"[^>]*value="DEVIT03"|value="DEVIT03"[^>]*name="symbol"/);
+    // Anything that is not a symbol is ignored rather than shown.
+    const odd = await (await get("/watchlists?add=%3Cscript%3E", cookie)).text();
+    expect(odd).not.toContain("to a watchlist</h2>");
+  });
+
   it("serves the stock list for the search box to a signed-in session", async () => {
     const res = await get("/api/symbols", cookie);
     expect(res.status).toBe(200);

@@ -18,6 +18,11 @@ export const metadata: Metadata = { title: "Portfolio" };
 export const dynamic = "force-dynamic";
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+/** An NSE symbol from the address (a stock page's "Add a trade" link), or nothing. */
+const symbolParam = (v: string | undefined) => {
+  const s = v?.trim().toUpperCase();
+  return s && /^[A-Z0-9][A-Z0-9&_.-]{0,19}$/.test(s) ? s : "";
+};
 
 export default async function PortfolioPage({ searchParams }: PageProps<"/portfolio">) {
   const db = getDb();
@@ -29,10 +34,17 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
   const editing = v.holdings.find((h) => h.symbol === one(sp.edit)?.toUpperCase()) ?? null;
   const asOf = v.session ? `closes of ${formatDate(v.session)}` : "no analysed session yet";
 
+  const startSymbol = symbolParam(one(sp.symbol));
   const addTrade = (
-    <Panel title="Add a trade" lede="A buy or a sell from your contract note. Your holdings, profit and risk update at once." source="Trades you enter here are yours alone. The portal places no orders.">
+    <Panel
+      id="add-trade"
+      className="scroll-mt-20"
+      title={startSymbol ? `Add a trade in ${startSymbol}` : "Add a trade"}
+      lede="A buy or a sell from your contract note. Your holdings, profit and risk update at once."
+      source="Trades you enter here are yours alone. The portal places no orders."
+    >
       <div className="px-4 pb-5 sm:px-5">
-        <AddTradeForm today={today} />
+        <AddTradeForm today={today} symbol={startSymbol} />
       </div>
     </Panel>
   );

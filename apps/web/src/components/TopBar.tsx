@@ -4,6 +4,7 @@ import { REGIME_LABEL, REGIME_MEANS, REGIME_TONE, daysSince, formatDate, formatI
 import { STALE_DAYS } from "@/lib/risks";
 import { LogoCompact } from "./Logo";
 import { StockSearch } from "./StockSearch";
+import { ThemeMenu } from "./ThemeMenu";
 import { Term } from "./Term";
 import { MoodGlyph, NavIcon } from "./icons";
 import { badge } from "@/lib/nav";
@@ -64,8 +65,9 @@ function Mood({ regime }: { regime: RegimeNow }) {
 }
 
 /**
- * The bar over every page: search, how old the data is, the market mood and unread alerts. On a phone it carries the
- * logo, and the data's date and the mood move to a line under it (not on Today, whose headline already says both).
+ * The bar over every page: search, how old the data is, the market mood, the theme and unread alerts. On a phone it
+ * carries the logo, and the data's date and the mood move to a line under it (not on Today, whose headline already
+ * says both).
  */
 export function TopBar({ status, regime, builtAt, alerts = null }: { status: Status | null; regime: RegimeNow | null; builtAt: Date; alerts?: number | null }) {
   return (
@@ -83,14 +85,17 @@ export function TopBar({ status, regime, builtAt, alerts = null }: { status: Sta
             <Freshness status={status} builtAt={builtAt} />
             {regime ? <Mood regime={regime} /> : null}
           </div>
+          <div className="order-5">
+            <ThemeMenu />
+          </div>
           <Link
             href="/alerts"
-            className="relative order-5 grid h-10 w-10 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-raised hover:text-ink"
+            className="relative order-6 grid h-10 w-10 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-raised hover:text-ink"
             aria-label={alerts ? `Alerts: ${alerts} new` : "Alerts"}
           >
             <NavIcon name="alerts" size={21} />
             {alerts ? (
-              <span className="num absolute top-1 right-0.5 min-w-[18px] rounded-full bg-gold px-1 text-center text-[11px] leading-[18px] font-semibold text-[#11141a] ring-2 ring-bg" data-unread={alerts}>
+              <span className="num absolute top-1 right-0.5 min-w-[18px] rounded-full bg-gold-fill px-1 text-center text-[11px] leading-[18px] font-semibold text-on-gold ring-2 ring-bg" data-unread={alerts}>
                 {badge(alerts)}
               </span>
             ) : null}

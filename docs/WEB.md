@@ -11,22 +11,44 @@ watchlists, risk limits, which alerts to get, and which alerts have been read. T
 
 | Page | What it shows |
 |---|---|
-| Command center (`/`) | Market regime and its components, breadth, indices, leading and lagging sectors, the top swing and positional ideas, unusual volume, recent changes of call, the hard filters in force and the risks of the day (including the backtest verdict of each horizon) |
+| Today (`/`) | Market regime and its components, breadth, indices, leading and lagging sectors, the top swing and positional ideas, unusual volume, recent changes of call, the hard filters in force and the risks of the day (including the backtest verdict of each horizon) |
 | Trade ideas (`/ideas`) | Buy candidates by horizon with entry zone, stop, two targets, risk/reward, confidence and the backtest verdict beside each horizon |
 | Scanner (`/scanner`) | Every scored stock: search, filters for sector, size, swing and positional call, risk level and hard filters, sorting by any column, 50 rows at a time (the data is sent once, compactly, and filtered in the browser) |
 | Stock (`/stock/[symbol]`) | Candles adjusted for splits and bonuses (stored prices stay unadjusted) with moving averages and volume; the call and plan of each horizon on a price ladder; the score and its components; risk; supports, resistances and returns; fundamentals where stored; the signal log and the paper record |
 | Markets (`/markets`) | Broad indices over a session, a month, a quarter and a year; trend scores; a year of breadth; the session's biggest rises and falls; sector rotation against Nifty 50 for NSE sector and thematic indices and for equal-weight composites of each sector's stocks |
 | Backtests (`/backtests`, `/backtests/[id]`) | Each horizon's latest point-in-time run against Nifty 50, every stored run, and one run in full: trade statistics with intervals, the portfolio against Nifty 50 with drawdowns and calendar years, quarterly folds, calibration of confidence, splits by regime, size, entry and call, costs and known biases |
-| Methodology (`/methodology`) | Data sources and delays, how scores, calls and plans are made (weights and thresholds read from the code's defaults), how backtests work, and the portal's limits |
+| How it works (`/methodology`) | Data sources and delays, how scores, calls and plans are made (weights and thresholds read from the code's defaults), how backtests work, and the portal's limits |
 | Portfolio (`/portfolio`) | Holdings built from the trades entered on the page, valued at the latest close: average cost (buy charges included), unrealised and realised profit, each holding's stop and target (the owner's, or the swing signal's stop for reference) with warnings when a close is below the stop or at the target; the account's value against Nifty 50; closed positions; risk against the limits in Settings (open risk to the stops, drawdown, correlation, concentration, daily loss); allocation by sector and size; the trade ledger |
 | Watchlists (`/watchlists`) | Named lists of stocks with the latest close, the day's and 21 sessions' change, the swing and positional calls, and optional price levels above and below that are marked once a close reaches them |
 | Alerts (`/alerts`) | What changed at the close for the stocks held and watched and for the market, from the checks after each daily load (see "Alerts"): the last 90 days by session, the most important first, with the unread ones marked and a button to mark them read; when the checks and the Telegram message last ran; what is checked and what is not |
-| Settings (`/settings`) | Trading capital (the portfolio's cash starts from it) and the limits the portfolio is checked against: largest position and sector, total risk to the stops, daily loss, drawdown and the correlation counted as high; which alerts to get, the volume multiple counted as unusual, and the Telegram switch |
+| Settings (`/settings`) | The theme (dark, light or match the device); trading capital (the portfolio's cash starts from it) and the limits the portfolio is checked against: largest position and sector, total risk to the stops, daily loss, drawdown and the correlation counted as high; which alerts to get, the volume multiple counted as unusual, and the Telegram switch |
 | More (`/more`) | Links to the pages above that the phone menu has no room for, and sign-out |
 
 Confidence is shown as agreement of evidence, never as a probability, and both horizons carry their backtest
 verdict ("not validated") wherever a call is shown. When fundamentals are missing the investment horizon shows
 insufficient data rather than a guess.
+
+## Themes and finding things
+
+- **Two themes, chosen per device.** Dark is the default; light ("daylight") is drawn from the logo's original
+  colours (charcoal lettering, leaf green, the teal line) on cool paper greys. "Match my device" follows the phone
+  or computer and switches when it does. The choice is kept in the browser (`localStorage` key `fd:theme`), never
+  in the database, so a phone and a computer can differ. The sun or moon button in the top bar, the Appearance
+  section of Settings and the search box all switch it.
+- **How it works.** Every colour is a CSS variable in `app/globals.css`: the dark values in `@theme`, the light ones
+  under `:root[data-theme="light"]`, so components need no theme classes (the `light:` variant exists for the rare
+  exception, such as the logo's two drawings). The server always sends `data-theme="dark"`; a script in the head
+  (`lib/theme.ts`) applies the saved theme while the page is parsed, so there is no flash, and the pages stay static.
+  The candle chart draws on a canvas, so it reads the variables when drawn and is drawn again after a switch.
+- **Built for long days.** No pure black or white surface, body text a step below full brightness, colour only for
+  meaning. `lib/theme.test.ts` reads both palettes from `globals.css` and checks every text colour at 4.5:1 or more
+  on every surface, the signal colours on their soft fills, and text on the gold, up and down fills.
+- **Finding things.** The search box (`/` or Ctrl+K) finds stocks, pages and tasks: add a trade, create a
+  watchlist, switch the theme, choose alerts, set risk limits, see the shortcuts; before anything is typed it lists
+  recent stocks and the main tasks. Every stock page has "Add to a watchlist" (`/watchlists?add=SYMBOL`, one tap per
+  list) and "Add a trade" (`/portfolio?symbol=SYMBOL`, the form starts with the symbol). Keyboard shortcuts: `g` then
+  a letter changes page (`g t` Today, `g s` Scanner, `g p` Portfolio and so on), `?` lists them all; none fire while
+  typing in a field. The beginner's guide has a "Getting around" section.
 
 ## Data, freshness and database cost
 
@@ -173,8 +195,9 @@ pnpm --filter @fd/web dev
   builds the app, starts it and checks sign-in protection on every page, sign-in and sign-out, forged and expired
   cookies, every page rendering with data (the development data includes trades, plans, watchlists, settings and
   the alerts they raise), 404s, the revalidation hook, that a server function runs only with a session (adding a
-  trade, marking alerts read, after which no page shows them as new), and that no secret appears in a page or a
-  script.
+  trade, marking alerts read, after which no page shows them as new), that every page is sent dark with the theme
+  script, that a stock page's buttons carry the symbol into the watchlist and trade forms, and that no secret appears
+  in a page or a script.
 
 ## Module setup
 

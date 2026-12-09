@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { Route } from "next";
-import { AddToWatchlistForm, ConfirmButton, CreateWatchlistForm, ItemAlertsForm, RenameWatchlistForm } from "@/components/forms";
+import { AddToWatchlistForm, ConfirmButton, CreateWatchlistForm, ItemAlertsForm, QuickAddToWatchlist, RenameWatchlistForm } from "@/components/forms";
+import { NavIcon } from "@/components/icons";
 import { Empty, PageHeader, Panel } from "@/components/Panel";
 import { Rec } from "@/components/Rec";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
@@ -17,6 +18,11 @@ export const metadata: Metadata = { title: "Watchlists" };
 export const dynamic = "force-dynamic";
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+/** An NSE symbol from the address (a stock page's "Add to a watchlist" link), or nothing. */
+const symbolParam = (v: string | undefined) => {
+  const s = v?.trim().toUpperCase();
+  return s && /^[A-Z0-9][A-Z0-9&_.-]{0,19}$/.test(s) ? s : null;
+};
 const stockHref = (symbol: string) => `/stock/${encodeURIComponent(symbol)}` as Route;
 const editHref = (listId: number, symbol: string) => `/watchlists?list=${listId}&edit=${encodeURIComponent(symbol)}#edit` as Route;
 
@@ -110,6 +116,7 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
   const lists = buildWatchlists(data);
   const editList = lists.find((l) => String(l.id) === one(sp.list));
   const editing = editList?.items.find((i) => i.symbol === one(sp.edit)?.toUpperCase()) ?? null;
+  const adding = symbolParam(one(sp.add));
 
   return (
     <div className="space-y-4 lg:space-y-5">
@@ -122,6 +129,41 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
           </>
         }
       />
+
+      {adding ? (
+        <Panel
+          id="add-to-list"
+          className="scroll-mt-20 border-gold/50"
+          title={`Add ${adding} to a watchlist`}
+          aside={
+            <Link href="/watchlists" className="link">
+              Done
+            </Link>
+          }
+          lede={lists.length ? "Pick a list. You can set price alerts on it afterwards." : "You have no watchlist yet. Create one below, then add it here."}
+        >
+          {lists.length ? (
+            <ul className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 pb-5 sm:px-5">
+              {lists.map((l) =>
+                l.items.some((i) => i.symbol === adding) ? (
+                  <li key={l.id} className="flex items-center gap-1.5 text-sm text-up">
+                    <NavIcon name="check" size={17} />
+                    On {l.name}
+                  </li>
+                ) : l.items.length >= LIMITS.itemsPerList ? (
+                  <li key={l.id} className="text-sm text-ink-3">
+                    {l.name} is full
+                  </li>
+                ) : (
+                  <li key={l.id}>
+                    <QuickAddToWatchlist watchlistId={l.id} symbol={adding} name={l.name} />
+                  </li>
+                ),
+              )}
+            </ul>
+          ) : null}
+        </Panel>
+      ) : null}
 
       {editList && editing ? (
         <Panel
@@ -178,7 +220,12 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
       ))}
 
       {lists.length < LIMITS.watchlists ? (
-        <Panel title={lists.length ? "Start another list" : "Your first list"} lede="Group stocks any way you like: ideas to research, breakouts to watch, a sector.">
+        <Panel
+          id="new-list"
+          className="scroll-mt-20"
+          title={lists.length ? "Start another list" : "Your first list"}
+          lede="Group stocks any way you like: ideas to research, breakouts to watch, a sector."
+        >
           <div className="px-4 pb-5 sm:px-5">
             {lists.length ? null : <p className="mb-3 text-sm text-ink-2">Name a list, then add stocks to it by their NSE symbols.</p>}
             <CreateWatchlistForm />

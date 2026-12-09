@@ -17,7 +17,14 @@ export type IconName =
   | "search"
   | "signout"
   | "arrow"
-  | "close";
+  | "close"
+  | "sun"
+  | "moon"
+  | "device"
+  | "keyboard"
+  | "plus"
+  | "check"
+  | "help";
 
 const PATHS: Record<IconName, ReactNode> = {
   today: (
@@ -110,6 +117,36 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   arrow: <path d="M4 10h11.5M11 5.5 15.5 10 11 14.5" />,
   close: <path d="m5 5 10 10M15 5 5 15" />,
+  sun: (
+    <>
+      <circle cx="10" cy="10" r="3.3" />
+      <path d="M10 2.4v1.7M10 15.9v1.7M2.4 10h1.7M15.9 10h1.7M4.6 4.6l1.2 1.2M14.2 14.2l1.2 1.2M4.6 15.4l1.2-1.2M14.2 5.8l1.2-1.2" />
+    </>
+  ),
+  moon: <path d="M16.2 12.3A6.7 6.7 0 0 1 7.7 3.8a6.7 6.7 0 1 0 8.5 8.5z" />,
+  device: (
+    <>
+      <rect x="2.6" y="3.4" width="14.8" height="10" rx="1.5" />
+      <path d="M7.2 16.8h5.6M10 13.4v3.4" />
+      <path d="M10 6.2a2.2 2.2 0 0 0 0 4.4z" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="8.4" r="2.2" />
+    </>
+  ),
+  keyboard: (
+    <>
+      <rect x="2.4" y="5.2" width="15.2" height="9.6" rx="1.6" />
+      <path d="M5.6 8.4h.9M8.6 8.4h.9M11.6 8.4h.9M14.4 8.4h.1M6.6 11.6h6.8" />
+    </>
+  ),
+  plus: <path d="M10 4.2v11.6M4.2 10h11.6" />,
+  check: <path d="m4.6 10.4 3.4 3.4 7.4-7.6" />,
+  help: (
+    <>
+      <circle cx="10" cy="10" r="7.2" />
+      <path d="M7.9 8a2.2 2.2 0 0 1 4.3.7c0 1.5-2.2 1.8-2.2 3.3" />
+      <circle cx="10" cy="14.3" r="0.95" fill="currentColor" stroke="none" />
+    </>
+  ),
 };
 
 export function NavIcon({ name, size = 20, className = "" }: { name: IconName; size?: number; className?: string }) {

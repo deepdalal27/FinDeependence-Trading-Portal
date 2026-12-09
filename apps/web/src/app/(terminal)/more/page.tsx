@@ -17,7 +17,7 @@ function Row({ item, unread }: { item: NavItem; unread?: number | null }) {
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="font-display text-[16px] font-semibold text-ink">{item.label}</span>
-            {unread ? <span className="num rounded-full bg-gold px-1.5 text-2xs leading-5 font-semibold text-[#11141a]">{badge(unread)} new</span> : null}
+            {unread ? <span className="num rounded-full bg-gold-fill px-1.5 text-2xs leading-5 font-semibold text-on-gold">{badge(unread)} new</span> : null}
           </span>
           <span className="mt-0.5 block text-sm text-ink-2">{item.blurb}</span>
         </span>

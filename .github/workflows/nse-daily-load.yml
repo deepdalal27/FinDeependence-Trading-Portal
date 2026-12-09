@@ -87,6 +87,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           WEB_URL: ${{ secrets.WEB_URL }}
+          # company results from Upstox's fundamentals API with the owner's read-only analytics token (docs/DATA_PIPELINE.md,
+          # "Fundamentals"); the step does nothing without it. Upstox's data is for private use: the log shows counts only.
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
         run: pnpm ingest daily --top "$TOP" --years "$YEARS" --rest-years "$REST_YEARS" --max-minutes "$MAX_MINUTES" $FULL
       # Rebuilds the web app's pages now instead of within the hour (POST /api/revalidate, docs/WEB.md). Needs the
       # repository secrets WEB_URL (the site's address) and REVALIDATE_SECRET (the value set on the site); skipped

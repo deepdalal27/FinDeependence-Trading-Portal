@@ -1,6 +1,6 @@
 /**
- * Provider-independent fundamentals model. Adapters (StockScans today, exchange XBRL filings later) normalise
- * into these shapes; the fundamental engine in @fd/quant reads only these.
+ * Provider-independent fundamentals model. Adapters (Upstox's fundamentals API, StockScans, exchange XBRL filings)
+ * normalise into these shapes; the fundamental engine in @fd/quant reads only these.
  *
  * Units: ₹ crore for amounts, ₹ for EPS, percent for percentages, absolute counts for shares.
  * A value the source did not publish is `null`, never 0. Cash-flow lines keep the source's signs
@@ -31,6 +31,7 @@ export const STATEMENT_FIELDS = [
   // Balance sheet (closing balances)
   "equityCapital",
   "reserves",
+  "totalEquity", // shareholders' equity, minority interest included, when the source gives only the total
   "deposits",
   "totalBorrowings", // includes lease liabilities where the source reports them
   "shortTermBorrowings",

@@ -17,6 +17,13 @@
  *   pnpm ingest notify [--test]                   # send new alerts by Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID); --test: a test message
  *   pnpm ingest live-alerts                       # during the session: stops, targets, watchlist levels and entry zones at NSE's
  *                                                 # live prices (delayed 1–3 min), then Telegram; does nothing outside market hours
+ *   pnpm ingest fundamentals [--symbols A,B] [--max-companies N] [--force]
+ *                                                 # company results from Upstox's fundamentals API (UPSTOX_ANALYTICS_TOKEN);
+ *                                                 # does nothing without the token (also a step of `daily`)
+ *   pnpm ingest stockscans-sync --sign-in         # ON THE OWNER'S COMPUTER, once: connect StockScans (click Allow in the browser)
+ *   pnpm ingest stockscans-sync [--symbols A,B] [--max-companies N] [--force]
+ *                                                 # ON THE OWNER'S COMPUTER: company results from StockScans into the portal's
+ *                                                 # database (DATABASE_URL in .env); see docs/DATA_PIPELINE.md, "StockScans sync"
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
@@ -46,7 +53,9 @@ import { runBacktest } from "./backtest.js";
 import { runForward } from "./forward.js";
 import { DEFAULT_INDICES } from "./indices.js";
 import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
+import { runUpstoxFundamentals } from "./fundamentals-upstox.js";
 import { liveSessionToday, runLiveAlerts } from "./live-alerts.js";
+import { connectionFile, runStockScansSync, signInToStockScans } from "./stockscans-sync.js";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -66,6 +75,9 @@ const { positionals, values } = parseArgs({
     every: { type: "string" },
     out: { type: "string" },
     test: { type: "boolean", default: false },
+    "sign-in": { type: "boolean", default: false },
+    "max-companies": { type: "string" },
+    force: { type: "boolean", default: false },
   },
 });
 
@@ -89,6 +101,17 @@ async function main() {
     log("notify: test message sent");
     return;
   }
+  if (cmd === "stockscans-sync" && values["sign-in"]) {
+    // needs no database: the sign-in is kept in a file on this computer
+    await signInToStockScans({ file: connectionFile(), mcpUrl: process.env.STOCKSCANS_MCP_URL || undefined, log });
+    log("Next: pnpm ingest stockscans-sync");
+    return;
+  }
+  // The sync writes to the portal's database, never to a local stand-in by mistake.
+  if (cmd === "stockscans-sync" && !process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is not set: put the portal's database address in the .env file at the repository root first");
+  }
+  const symbolsArg = values.symbols?.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
   const years = yearsArg(values.years, 5);
   const restYears = Math.min(years, yearsArg(values["rest-years"], 2));
   const top = positiveArg(values.top);
@@ -163,6 +186,8 @@ async function main() {
             return ingestBreadth(deps, addMonths(status.to, -12 * years), status.to);
           }, true],
           [`stock history, all active, ${restYears}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db), restYears), true],
+          // Company results from Upstox before the analytics use them; does nothing without the token.
+          ["fundamentals (Upstox)", () => runUpstoxFundamentals(deps, { token: process.env.UPSTOX_ANALYTICS_TOKEN || null, maxMinutes: 25 }), true],
           ["analytics", async () => {
             // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
             const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { full: values.full, skipUnchangedFor: process.env.GITHUB_SHA ?? null });
@@ -211,6 +236,17 @@ async function main() {
         console.log(JSON.stringify({ ...stats, summary }, null, 2));
         break;
       }
+      case "fundamentals":
+        console.log(JSON.stringify(await runUpstoxFundamentals(deps, {
+          token: process.env.UPSTOX_ANALYTICS_TOKEN || null, maxMinutes: maxMinutes ?? 25, maxCompanies: positiveArg(values["max-companies"]), symbols: symbolsArg, force: values.force,
+        }), null, 2));
+        break;
+      case "stockscans-sync":
+        console.log(JSON.stringify(await runStockScansSync(deps, {
+          file: connectionFile(), mcpUrl: process.env.STOCKSCANS_MCP_URL || undefined,
+          maxMinutes: maxMinutes ?? 30, maxCompanies: positiveArg(values["max-companies"]), symbols: symbolsArg, force: values.force,
+        }), null, 2));
+        break;
       case "alerts":
         console.log(JSON.stringify(await runAlerts(deps), null, 2));
         break;

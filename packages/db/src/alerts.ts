@@ -117,6 +117,11 @@ async function insertAlertEvents(db: Db, events: readonly NewAlert[], runId: str
   return inserted;
 }
 
+/** Alerts about the portal itself (a data source's token running out): stored once per key, like the others. */
+export async function addSystemAlerts(db: Db, events: readonly NewAlert[], runId: string | null = null): Promise<number> {
+  return insertAlertEvents(db, events, runId);
+}
+
 /**
  * Stores a run's alerts (an alert already stored under its key is left as it is), the state of the rules it
  * checked, and drops the state of rules that no longer exist (a holding sold, a level cleared).

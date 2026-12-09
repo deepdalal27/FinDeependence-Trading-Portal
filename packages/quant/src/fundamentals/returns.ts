@@ -120,7 +120,7 @@ export function profitabilityMetrics(v: FundamentalView): Metric[] {
     metric({
       key: "roePct", section: "profitability", label: "Return on equity", unit: "pct", period: P,
       value: roe(last, prev),
-      formula: "PAT ÷ average shareholders' equity (equity capital + reserves)",
+      formula: "PAT ÷ average shareholders' equity (equity capital + reserves, or the total equity the source reports)",
       reason: isNum(eq.value) && eq.value <= 0 ? "equity is negative: ROE is not meaningful" : "equity or PAT not published",
       note: [averagedNote(eq.averaged), oneOff].filter(Boolean).join("; ") || null,
     }),

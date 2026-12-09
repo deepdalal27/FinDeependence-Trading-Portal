@@ -406,7 +406,8 @@ export function buildClassification(
 
 export type FetchText = (url: string) => Promise<string>;
 
-const BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+/** Plainly named, never posing as a browser. Unused since 9 December 2026 (NSE website terms). */
+const CLIENT_UA = "FinDeependence-portal/1.0";
 
 export class HttpStatusError extends Error {
   constructor(
@@ -419,7 +420,7 @@ export class HttpStatusError extends Error {
 }
 
 async function fetchWithNode(url: string, timeoutMs: number): Promise<string> {
-  const res = await fetch(url, { headers: { "User-Agent": BROWSER_UA, Accept: "text/csv,text/plain,*/*" }, signal: AbortSignal.timeout(timeoutMs) });
+  const res = await fetch(url, { headers: { "User-Agent": CLIENT_UA, Accept: "text/csv,text/plain,*/*" }, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new HttpStatusError(url, res.status);
   return res.text();
 }
@@ -433,7 +434,7 @@ const execFileAsync = promisify(execFile);
 async function fetchWithCurl(url: string, timeoutMs: number): Promise<string> {
   const { stdout } = await execFileAsync(
     "curl",
-    ["-sS", "-L", "--compressed", "--max-time", String(Math.ceil(timeoutMs / 1000)), "-A", BROWSER_UA, "-w", "\n%{http_code}", url],
+    ["-sS", "-L", "--compressed", "--max-time", String(Math.ceil(timeoutMs / 1000)), "-A", CLIENT_UA, "-w", "\n%{http_code}", url],
     { maxBuffer: 16 * 1024 * 1024 },
   );
   const cut = stdout.lastIndexOf("\n");
@@ -470,7 +471,7 @@ export function createPublicFileFetcher(opts: { timeoutMs?: number; retries?: nu
 export type FetchBytes = (url: string) => Promise<Uint8Array>;
 
 async function fetchBytesWithNode(url: string, timeoutMs: number): Promise<Uint8Array> {
-  const res = await fetch(url, { headers: { "User-Agent": BROWSER_UA, Accept: "application/zip,application/octet-stream,*/*" }, signal: AbortSignal.timeout(timeoutMs) });
+  const res = await fetch(url, { headers: { "User-Agent": CLIENT_UA, Accept: "application/zip,application/octet-stream,*/*" }, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new HttpStatusError(url, res.status);
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -480,7 +481,7 @@ async function fetchBytesWithCurl(url: string, timeoutMs: number): Promise<Uint8
   const dir = await mkdtemp(join(tmpdir(), "fd-fetch-"));
   const file = join(dir, "body");
   try {
-    const { stdout } = await execFileAsync("curl", ["-sS", "-L", "--max-time", String(Math.ceil(timeoutMs / 1000)), "-A", BROWSER_UA, "-o", file, "-w", "%{http_code}", url]);
+    const { stdout } = await execFileAsync("curl", ["-sS", "-L", "--max-time", String(Math.ceil(timeoutMs / 1000)), "-A", CLIENT_UA, "-o", file, "-w", "%{http_code}", url]);
     const status = Number(stdout.trim());
     if (!(status >= 200 && status < 300)) throw new HttpStatusError(url, status || 0);
     return new Uint8Array(await readFile(file));

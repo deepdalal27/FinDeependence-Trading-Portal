@@ -94,12 +94,12 @@ export function IntervalTable({
     <div>
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-xs text-ink-3">
-            <th scope="col" className="px-4 py-1.5 text-left font-normal">{head}</th>
-            <th scope="col" className="px-2 py-1.5 text-right font-normal">Trades</th>
-            {showWin ? <th scope="col" className="hidden px-2 py-1.5 text-right font-normal sm:table-cell">Win rate</th> : null}
-            <th scope="col" className="px-2 py-1.5 text-right font-normal">{valueHead}</th>
-            <th scope="col" className="w-[34%] py-1.5 pr-4 pl-3 font-normal">
+          <tr className="border-b border-line text-xs text-ink-3">
+            <th scope="col" className="px-4 py-2 sm:px-5 text-left font-normal">{head}</th>
+            <th scope="col" className="px-2.5 py-2 text-right font-normal">Trades</th>
+            {showWin ? <th scope="col" className="hidden px-2.5 py-2 text-right font-normal sm:table-cell">Win rate</th> : null}
+            <th scope="col" className="px-2.5 py-2 text-right font-normal">{valueHead}</th>
+            <th scope="col" className="w-[34%] py-2 pr-4 pl-3 sm:pr-5 font-normal">
               <span className="relative block h-4" aria-hidden="true">
                 <span className="num absolute top-0 left-0 text-2xs">{tick(lo)}</span>
                 <span className="num absolute top-0 right-0 text-2xs">{tick(hi)}</span>
@@ -116,13 +116,13 @@ export function IntervalTable({
           {rows.map((r) => {
             const tone = ref == null ? "muted" : intervalTone(r.low, r.high, ref);
             return (
-              <tr key={r.key} className="border-t border-line">
-                <td className="px-4 py-1.5 text-ink-2" title={r.title}>
+              <tr key={r.key} className="border-t border-line first:border-t-0">
+                <td className="px-4 py-2 sm:px-5 text-ink-2" title={r.title}>
                   {r.label}
                 </td>
-                <td className="num px-2 py-1.5 text-right text-ink-2">{int(r.trades)}</td>
-                {showWin ? <td className="num hidden px-2 py-1.5 text-right text-ink-2 sm:table-cell">{share(r.winRate)}</td> : null}
-                <td className="num px-2 py-1.5 text-right whitespace-nowrap">
+                <td className="num px-2.5 py-2 text-right text-ink-2">{int(r.trades)}</td>
+                {showWin ? <td className="num hidden px-2.5 py-2 text-right text-ink-2 sm:table-cell">{share(r.winRate)}</td> : null}
+                <td className="num px-2.5 py-2 text-right whitespace-nowrap">
                   <span className={ref == null ? "text-ink" : TONE_TEXT[tone === "muted" ? "muted" : tone]}>{r.value == null ? "—" : fmt(r.value)}</span>
                   {r.low != null && r.high != null ? (
                     <span className="block text-2xs text-ink-3">
@@ -130,7 +130,7 @@ export function IntervalTable({
                     </span>
                   ) : null}
                 </td>
-                <td className="py-1.5 pr-4 pl-3">
+                <td className="py-2 pr-4 pl-3 sm:pr-5">
                   <span className="relative block h-3" aria-hidden="true">
                     {ticks.map((t) => (
                       <span key={t} className={`absolute inset-y-0 w-px ${t === ref ? "bg-line-strong" : "bg-line"}`} style={{ left: `${((t - lo) / (hi - lo)) * 100}%` }} />
@@ -154,7 +154,7 @@ export function IntervalTable({
           })}
         </tbody>
       </table>
-      {note ? <p className="border-t border-line px-4 py-2 text-2xs text-ink-3">{note}</p> : null}
+      {note ? <p className="border-t border-line px-4 py-2.5 text-2xs text-ink-3 sm:px-5">{note}</p> : null}
     </div>
   );
 }
@@ -172,8 +172,8 @@ function Fig({ label, value, sub }: { label: string; value: ReactNode; sub?: Rea
   return (
     <div className="min-w-0">
       <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="num text-ink">{value}</dd>
-      {sub ? <dd className="text-2xs text-ink-3">{sub}</dd> : null}
+      <dd className="figure mt-0.5 text-[18px] leading-6 font-semibold text-ink">{value}</dd>
+      {sub ? <dd className="mt-0.5 text-2xs text-ink-3">{sub}</dd> : null}
     </div>
   );
 }
@@ -184,7 +184,7 @@ export function TradeFigures({ s }: { s: BacktestSummary }) {
   const q = quarterWeighted(s.byFold);
   const ex = s.excessVsBenchmark;
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 px-4 pb-3 text-sm sm:grid-cols-3 xl:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-4 px-4 pb-5 text-sm sm:grid-cols-3 sm:px-5 xl:grid-cols-4">
       <Fig label="Closed trades" value={int(o.trades)} sub={s.open ? `${int(s.open)} still open at the end` : undefined} />
       <Fig label="Expectancy a trade" value={<span className={TONE_TEXT[toneOf(o.expectancyPct)]}>{pct(o.expectancyPct)}</span>} sub={`95% interval ${pct(o.expectancyLowPct)} to ${pct(o.expectancyHighPct)}`} />
       <Fig label="Against Nifty 50, a trade" value={<span className={TONE_TEXT[toneOf(ex.meanPct)]}>{pct(ex.meanPct)}</span>} sub={`95% interval ${pct(ex.lowPct)} to ${pct(ex.highPct)}`} />
@@ -223,18 +223,18 @@ export function PortfolioTable({ p, b }: { p: CurveStats | null; b: CurveStats |
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="text-xs text-ink-3">
-          <th scope="col" className="px-4 py-1.5 text-left font-normal">Measure</th>
-          <th scope="col" className="px-2 py-1.5 text-right font-normal">Portfolio</th>
-          <th scope="col" className="px-4 py-1.5 text-right font-normal">Nifty 50</th>
+        <tr className="border-b border-line text-xs text-ink-3">
+          <th scope="col" className="px-4 py-2 sm:px-5 text-left font-normal">Measure</th>
+          <th scope="col" className="px-2.5 py-2 text-right font-normal">Portfolio</th>
+          <th scope="col" className="px-4 py-2 sm:px-5 text-right font-normal">Nifty 50</th>
         </tr>
       </thead>
       <tbody>
         {rows.map(([label, f]) => (
-          <tr key={label} className="border-t border-line align-top">
-            <th scope="row" className="px-4 py-1.5 text-left font-normal text-ink-2">{label}</th>
-            <td className="num px-2 py-1.5 text-right text-ink">{f(p)}</td>
-            <td className="num px-4 py-1.5 text-right text-ink-2">{f(b)}</td>
+          <tr key={label} className="border-t border-line align-top first:border-t-0">
+            <th scope="row" className="px-4 py-2 sm:px-5 text-left font-normal text-ink-2">{label}</th>
+            <td className="num px-2.5 py-2 text-right text-ink">{f(p)}</td>
+            <td className="num px-4 py-2 sm:px-5 text-right text-ink-2">{f(b)}</td>
           </tr>
         ))}
       </tbody>
@@ -247,7 +247,7 @@ export function PortfolioFacts({ s }: { s: BacktestSummary }) {
   const p = s.portfolio;
   const set = p.settings;
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-3 text-sm sm:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-4 px-4 pb-5 text-sm sm:grid-cols-3 sm:px-5">
       <Fig label="Starting capital" value={RUPEE_LAKH(set?.capital)} />
       <Fig label="Risk a trade" value={set ? `${set.riskPerTradePct}% of equity` : "—"} sub="from the entry-to-stop distance" />
       <Fig label="Limits" value={set ? `${set.maxPositions} positions` : "—"} sub={set ? `at most ${set.maxPositionPct}% in one stock` : undefined} />
@@ -264,7 +264,7 @@ export function EquityCharts({ points, compact = false }: { points: CurvePoint[]
   const n0 = points.find((p) => p.nifty != null)?.nifty;
   if (!v0 || points.length < 2) return null;
   const equity: LineSeries[] = [
-    { key: "p", label: "Portfolio", color: "var(--color-ma20)", points: points.map((p) => ({ date: p.date, value: (p.value / v0) * 100 })) },
+    { key: "p", label: "Portfolio", color: "var(--color-teal)", points: points.map((p) => ({ date: p.date, value: (p.value / v0) * 100 })) },
     {
       key: "n",
       label: "Nifty 50",
@@ -274,7 +274,7 @@ export function EquityCharts({ points, compact = false }: { points: CurvePoint[]
     },
   ];
   const drawdown: LineSeries[] = [
-    { key: "p", label: "Portfolio", color: "var(--color-ma20)", points: points.map((p) => ({ date: p.date, value: p.drawdownPct })) },
+    { key: "p", label: "Portfolio", color: "var(--color-teal)", points: points.map((p) => ({ date: p.date, value: p.drawdownPct })) },
     { key: "n", label: "Nifty 50", color: "var(--color-ink-2)", dashed: true, points: points.map((p) => ({ date: p.date, value: p.niftyDrawdownPct })) },
   ];
   const last = equity.map((s) => s.points.at(-1)?.value ?? null);
@@ -289,7 +289,7 @@ export function EquityCharts({ points, compact = false }: { points: CurvePoint[]
       />
       {compact ? null : (
         <>
-          <h3 className="mt-3 px-2 text-xs font-normal text-ink-3">Drawdown: fall from the highest value so far</h3>
+          <h3 className="mt-4 px-2 font-sans text-xs font-normal text-ink-3">Drawdown: fall from the highest value so far</h3>
           <LineChart
             series={drawdown}
             height={130}
@@ -321,11 +321,11 @@ export function YearTable({ ends }: { ends: YearEnd[] }) {
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="text-xs text-ink-3">
-          <th scope="col" className="px-4 py-1.5 text-left font-normal">Year</th>
-          <th scope="col" className="px-2 py-1.5 text-right font-normal">Portfolio</th>
-          <th scope="col" className="px-2 py-1.5 text-right font-normal">Nifty 50</th>
-          <th scope="col" className="px-4 py-1.5 text-right font-normal">Difference</th>
+        <tr className="border-b border-line text-xs text-ink-3">
+          <th scope="col" className="px-4 py-2 sm:px-5 text-left font-normal">Year</th>
+          <th scope="col" className="px-2.5 py-2 text-right font-normal">Portfolio</th>
+          <th scope="col" className="px-2.5 py-2 text-right font-normal">Nifty 50</th>
+          <th scope="col" className="px-4 py-2 sm:px-5 text-right font-normal">Difference</th>
         </tr>
       </thead>
       <tbody>
@@ -333,14 +333,14 @@ export function YearTable({ ends }: { ends: YearEnd[] }) {
           const partial = i === 0 || i === out.length - 1;
           const diff = r.p != null && r.n != null ? r.p - r.n : null;
           return (
-            <tr key={r.year} className="border-t border-line">
-              <th scope="row" className="px-4 py-1.5 text-left font-normal text-ink-2">
+            <tr key={r.year} className="border-t border-line first:border-t-0">
+              <th scope="row" className="px-4 py-2 sm:px-5 text-left font-normal text-ink-2">
                 {r.year}
                 {partial ? <span className="ml-1.5 text-2xs text-ink-3">{i === 0 ? `from ${formatDate(r.from, { year: false })}` : `to ${formatDate(r.to, { year: false })}`}</span> : null}
               </th>
-              <td className={`num px-2 py-1.5 text-right ${TONE_TEXT[toneOf(r.p)]}`}>{pct(r.p, 1)}</td>
-              <td className={`num px-2 py-1.5 text-right ${TONE_TEXT[toneOf(r.n)]}`}>{pct(r.n, 1)}</td>
-              <td className={`num px-4 py-1.5 text-right ${TONE_TEXT[toneOf(diff)]}`}>{diff == null ? "—" : `${pct(diff, 1).replace("%", "")} pts`}</td>
+              <td className={`num px-2.5 py-2 text-right ${TONE_TEXT[toneOf(r.p)]}`}>{pct(r.p, 1)}</td>
+              <td className={`num px-2.5 py-2 text-right ${TONE_TEXT[toneOf(r.n)]}`}>{pct(r.n, 1)}</td>
+              <td className={`num px-4 py-2 sm:px-5 text-right ${TONE_TEXT[toneOf(diff)]}`}>{diff == null ? "—" : `${pct(diff, 1).replace("%", "")} pts`}</td>
             </tr>
           );
         })}
@@ -356,18 +356,18 @@ export function CountTable({ counts, labels, head }: { counts: Record<string, nu
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="text-xs text-ink-3">
-          <th scope="col" className="px-4 py-1.5 text-left font-normal">{head}</th>
-          <th scope="col" className="px-2 py-1.5 text-right font-normal">Count</th>
-          <th scope="col" className="px-4 py-1.5 text-right font-normal">Share</th>
+        <tr className="border-b border-line text-xs text-ink-3">
+          <th scope="col" className="px-4 py-2 sm:px-5 text-left font-normal">{head}</th>
+          <th scope="col" className="px-2.5 py-2 text-right font-normal">Count</th>
+          <th scope="col" className="px-4 py-2 sm:px-5 text-right font-normal">Share</th>
         </tr>
       </thead>
       <tbody>
         {entries.map(([k, n]) => (
-          <tr key={k} className="border-t border-line">
-            <th scope="row" className="px-4 py-1.5 text-left font-normal text-ink-2">{labels[k] ?? k}</th>
-            <td className="num px-2 py-1.5 text-right text-ink">{int(n)}</td>
-            <td className="num px-4 py-1.5 text-right text-ink-2">{total ? `${((n / total) * 100).toFixed(1)}%` : "—"}</td>
+          <tr key={k} className="border-t border-line first:border-t-0">
+            <th scope="row" className="px-4 py-2 sm:px-5 text-left font-normal text-ink-2">{labels[k] ?? k}</th>
+            <td className="num px-2.5 py-2 text-right text-ink">{int(n)}</td>
+            <td className="num px-4 py-2 sm:px-5 text-right text-ink-2">{total ? `${((n / total) * 100).toFixed(1)}%` : "—"}</td>
           </tr>
         ))}
       </tbody>

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { IdeasBrowser } from "@/components/IdeasBrowser";
+import { PageHeader } from "@/components/Panel";
+import { Term } from "@/components/Term";
 import { NoDatabase, NoSession } from "@/components/states";
 import { formatDate, int } from "@/lib/format";
 import { loadBacktestVerdicts, loadCallCounts, loadIdeas, loadStatus } from "@/lib/server/data";
@@ -26,14 +28,17 @@ export default async function IdeasPage() {
   const exits = (h: string) => (counts ?? []).filter((c) => c.horizon === h && EXIT_CALLS.includes(c.recommendation)).reduce((a, c) => a + c.n, 0);
   const rows = [...(buys ?? []), ...(swingExits ?? []), ...(positionalExits ?? [])];
   return (
-    <div className="space-y-3">
-      <div>
-        <h1 className="text-2xl text-ink">Trade ideas</h1>
-        <p className="mt-1 max-w-[80ch] text-sm text-ink-2">
-          Calls from the end-of-day analysis of {formatDate(status.session)}: {int(buys?.length ?? 0)} buys across both horizons. Confidence is how much of the evidence
-          agrees, not a probability of profit. Investment-horizon calls, made where a company's results filings have been read, are on each stock's page. Paper trading only.
-        </p>
-      </div>
+    <div>
+      <PageHeader
+        title="Trade ideas"
+        lede={
+          <>
+            Every buy, sell and reduce call from the close of {formatDate(status.session)}: {int(buys?.length ?? 0)} buys across both holding periods, each
+            with its plan. <Term k="confidence" /> is how much of the evidence agrees, not a probability of profit. Investment calls, made where a
+            company&apos;s results filings have been read, are on each stock&apos;s page. Paper trading only.
+          </>
+        }
+      />
       <IdeasBrowser
         rows={rows}
         verdicts={{ SWING: verdictFor(verdicts?.find((v) => v.horizon === "SWING")), POSITIONAL: verdictFor(verdicts?.find((v) => v.horizon === "POSITIONAL")) }}

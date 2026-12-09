@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { BreadthBlock } from "@/components/market";
 import { IndexTable, MoverList, SectorTable, TrendScores } from "@/components/markets";
-import { Empty, Panel } from "@/components/Panel";
+import { Empty, PageHeader, Panel } from "@/components/Panel";
+import { Info } from "@/components/Term";
 import { NoDatabase, NoSession } from "@/components/states";
 import { formatDate } from "@/lib/format";
 import { loadBreadth, loadExchangeBreadth, loadIndexTable, loadMovers, loadRegime, loadSectors, loadStatus } from "@/lib/server/data";
@@ -50,14 +51,12 @@ export default async function MarketsPage() {
   const session = status.session;
 
   return (
-    <div className="space-y-3 lg:space-y-4">
-      <div>
-        <h1 className="text-2xl text-ink">Markets</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          End of day {formatDate(session, { weekday: true })}. NSE indices only: SENSEX and other BSE indices are not shown, as no BSE data source is connected.
-        </p>
-      </div>
-      <div className="grid items-start gap-3 lg:grid-cols-12 lg:gap-4">
+    <div className="space-y-4 lg:space-y-5">
+      <PageHeader
+        title="Markets"
+        lede={`How the indices, sectors and stocks did up to the close of ${formatDate(session, { weekday: true })}. NSE only: SENSEX and other BSE indices are not shown, as no BSE data source is connected.`}
+      />
+      <div className="grid items-start gap-4 lg:grid-cols-12 lg:gap-5">
         <Panel
           className="lg:col-span-7"
           title="Broad indices"
@@ -65,16 +64,16 @@ export default async function MarketsPage() {
         >
           {broad.length ? <IndexTable rows={broad} /> : <Empty>No index closes stored yet.</Empty>}
         </Panel>
-        <div className="space-y-3 lg:col-span-5 lg:space-y-4">
-          <Panel title="Trend scores" source="Share of six trend rules that read bullish (averages, their slope, ADX direction, 3-month return). The market regime uses Nifty 50's.">
+        <div className="space-y-4 lg:col-span-5 lg:space-y-5">
+          <Panel title="Trend scores" info={<Info k="trend" />} lede="How firmly each index is rising, out of 100: 60 or more reads as rising, 40 or less as falling." source="Share of six trend rules that read bullish (averages, their slope, ADX direction, 3-month return). The market mood uses Nifty 50's.">
             {trends.length ? <TrendScores items={trends} /> : <Empty>No regime computed yet.</Empty>}
           </Panel>
-          <Panel title="Breadth, one year" source="Computed from the stored closes, adjusted for splits and bonuses.">
-            {breadth?.length ? <BreadthBlock points={breadth} exchange={exchange ?? null} /> : <Empty>No breadth computed yet.</Empty>}
+          <Panel title="Participation, one year" info={<Info k="participation" />} source="Computed from the stored closes, adjusted for splits and bonuses.">
+            {breadth?.length ? <BreadthBlock points={breadth} exchange={exchange ?? null} /> : <Empty>No participation figures computed yet.</Empty>}
           </Panel>
         </div>
       </div>
-      <div className="grid items-start gap-3 sm:grid-cols-2 lg:gap-4">
+      <div className="grid items-start gap-4 sm:grid-cols-2 lg:gap-5">
         <Panel title="Biggest rises" aside={formatDate(session, { year: false })} source="Stocks that traded at least ₹1 crore; close to close, adjusted for splits and bonuses.">
           {movers?.up.length ? <MoverList rows={movers.up} /> : <Empty>No rises among liquid stocks.</Empty>}
         </Panel>
@@ -83,7 +82,7 @@ export default async function MarketsPage() {
         </Panel>
       </div>
 
-      <Panel title="Sector indices" source="NSE sector indices ranked against Nifty 50 with a relative-rotation model: RS ratio and RS momentum above 100 mean outperforming and gaining.">
+      <Panel title="Sector indices" info={<Info k="sectorRotation" />} lede="Each NSE sector against Nifty 50, strongest first. Leading sectors are beating the market and gaining." source="NSE sector indices ranked against Nifty 50 with a relative-rotation model: RS ratio and RS momentum above 100 mean outperforming and gaining.">
         {scheme("SECTOR_INDEX").length ? <SectorTable rows={scheme("SECTOR_INDEX")} /> : <Empty>No sector ranking computed yet.</Empty>}
       </Panel>
       <Panel title="Sectors from their stocks" source="Equal-weight composites of the stocks NSE puts in each sector, computed here from stored closes against the same composite of every classified stock. Computed, not official.">

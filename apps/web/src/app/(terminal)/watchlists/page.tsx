@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { Route } from "next";
 import { AddToWatchlistForm, ConfirmButton, CreateWatchlistForm, ItemAlertsForm, RenameWatchlistForm } from "@/components/forms";
-import { Empty, Panel } from "@/components/Panel";
+import { Empty, PageHeader, Panel } from "@/components/Panel";
 import { Rec } from "@/components/Rec";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
+import { Term } from "@/components/Term";
 import { NA, TONE_TEXT, formatDate, pct, price, toneOf } from "@/lib/format";
 import { buildWatchlists, type WatchItemView, type WatchlistView } from "@/lib/portfolio";
 import { deleteWatchlistAction, removeFromWatchlistAction } from "@/lib/server/actions";
@@ -47,7 +48,7 @@ const GRID = "grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1.6fr)_min
 
 function Head() {
   return (
-    <div className={`${GRID} hidden border-t border-line px-4 py-2 text-xs text-ink-3 md:grid`} aria-hidden="true">
+    <div className={`${GRID} hidden border-t border-line px-4 py-2.5 text-xs text-ink-3 sm:px-5 md:grid`} aria-hidden="true">
       <span>Stock</span>
       <span>Close</span>
       <span>Day</span>
@@ -61,15 +62,15 @@ function Head() {
 
 function Item({ i, list }: { i: WatchItemView; list: WatchlistView }) {
   return (
-    <li className={`${GRID} px-4 py-3`}>
+    <li className={`${GRID} px-4 py-3.5 transition-colors hover:bg-raised/30 sm:px-5`}>
       <div className="min-w-0">
-        <Link href={stockHref(i.symbol)} className="font-cond text-[17px] font-semibold text-ink hover:text-gold">
+        <Link href={stockHref(i.symbol)} className="font-display text-[16px] font-semibold text-ink transition-colors hover:text-gold">
           {i.symbol}
         </Link>
         <span className="block truncate text-xs text-ink-3">{i.name ?? i.sector ?? ""}</span>
       </div>
       <div className="text-right md:text-left">
-        <span className="num text-ink">{price(i.close)}</span>
+        <span className="num font-medium text-ink">{price(i.close)}</span>
         {i.stale ? <span className="block text-2xs text-warn">{i.closeDate ? `close of ${formatDate(i.closeDate, { year: false })}` : "no price"}</span> : null}
       </div>
       <div className="text-xs">
@@ -81,19 +82,19 @@ function Item({ i, list }: { i: WatchItemView; list: WatchlistView }) {
         <span className={`num ${TONE_TEXT[toneOf(i.monthChangePct)]}`}>{pct(i.monthChangePct, 1)}</span>
       </div>
       <div className="flex flex-col gap-0.5 text-xs">
-        <span>
+        <span className="whitespace-nowrap">
           <span className="text-ink-3">Swing </span>
-          {i.swing ? <Rec rec={i.swing} /> : <span className="text-ink-3">{NA}</span>}
+          {i.swing ? <Rec rec={i.swing} plain /> : <span className="text-ink-3">{NA}</span>}
         </span>
-        <span>
+        <span className="whitespace-nowrap">
           <span className="text-ink-3">Positional </span>
-          {i.positional ? <Rec rec={i.positional} /> : <span className="text-ink-3">{NA}</span>}
+          {i.positional ? <Rec rec={i.positional} plain /> : <span className="text-ink-3">{NA}</span>}
         </span>
       </div>
       <div className="text-right md:text-left">
         <Levels i={i} listId={list.id} />
       </div>
-      <div className="col-span-2 flex justify-end md:col-span-1">
+      <div className="col-span-2 -mt-1 -mr-1.5 flex justify-end md:col-span-1 md:mt-0">
         <ConfirmButton action={removeFromWatchlistAction} hidden={{ watchlistId: list.id, symbol: i.symbol }} label="Remove" confirm="Tap again to remove" />
       </div>
     </li>
@@ -111,14 +112,16 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
   const editing = editList?.items.find((i) => i.symbol === one(sp.edit)?.toUpperCase()) ?? null;
 
   return (
-    <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl text-ink">Watchlists</h1>
-        <p className="text-sm text-ink-3">
-          Stocks you follow, with the portal&apos;s calls and NSE end-of-day {data.session ? `closes of ${formatDate(data.session)}` : "closes"}.
-          Alert levels are compared with the latest close when you open this page.
-        </p>
-      </header>
+    <div className="space-y-4 lg:space-y-5">
+      <PageHeader
+        title="Watchlists"
+        lede={
+          <>
+            Stocks you follow, with the portal&apos;s <Term k="call">calls</Term> and NSE <Term k="endOfDay">end-of-day</Term>{" "}
+            {data.session ? `closes of ${formatDate(data.session)}` : "closes"}. Set a price level on any stock to be alerted when the close reaches it.
+          </>
+        }
+      />
 
       {editList && editing ? (
         <Panel
@@ -131,7 +134,7 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
           }
           source={`In today's prices (last close ${price(editing.close)}). Later splits and bonuses adjust them for you.`}
         >
-          <div className="px-4 pb-4">
+          <div className="px-4 pb-5 sm:px-5">
             <ItemAlertsForm watchlistId={editList.id} symbol={editing.symbol} above={editing.alertAbove} below={editing.alertBelow} />
           </div>
         </Panel>
@@ -156,10 +159,15 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
           ) : (
             <Empty>This list is empty. Add a stock by its NSE symbol.</Empty>
           )}
-          <div className="space-y-3 border-t border-line px-4 py-3">
+          <div className="space-y-4 border-t border-line px-4 py-4 sm:px-5">
             {l.items.length < LIMITS.itemsPerList ? <AddToWatchlistForm watchlistId={l.id} /> : <p className="text-sm text-ink-3">The list is full.</p>}
-            <details className="text-sm">
-              <summary className="cursor-pointer text-ink-3 hover:text-ink">Rename or delete this list</summary>
+            <details className="group/manage text-sm">
+              <summary className="inline-flex list-none items-center gap-1.5 text-ink-3 transition-colors hover:text-ink">
+                Rename or delete this list
+                <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true" className="transition-transform group-open/manage:rotate-180">
+                  <path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </summary>
               <div className="mt-3 space-y-3">
                 <RenameWatchlistForm watchlistId={l.id} name={l.name} />
                 <ConfirmButton action={deleteWatchlistAction} hidden={{ watchlistId: l.id }} label={`Delete ${l.name}`} confirm="Tap again to delete the list" />
@@ -170,8 +178,8 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
       ))}
 
       {lists.length < LIMITS.watchlists ? (
-        <Panel title={lists.length ? "Another list" : "Your first list"}>
-          <div className="px-4 pb-4">
+        <Panel title={lists.length ? "Start another list" : "Your first list"} lede="Group stocks any way you like: ideas to research, breakouts to watch, a sector.">
+          <div className="px-4 pb-5 sm:px-5">
             {lists.length ? null : <p className="mb-3 text-sm text-ink-2">Name a list, then add stocks to it by their NSE symbols.</p>}
             <CreateWatchlistForm />
           </div>

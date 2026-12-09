@@ -3,9 +3,11 @@ import Link from "next/link";
 import { istDate } from "@fd/core";
 import { EquityCharts } from "@/components/backtest";
 import { AddTradeForm, PlanForm } from "@/components/forms";
-import { Empty, Panel } from "@/components/Panel";
+import { CautionIcon } from "@/components/icons";
+import { Empty, PageHeader, Panel } from "@/components/Panel";
 import { AllocationBars, BreachList, HoldingsTable, LedgerTable, SummaryTiles, rupees, signedRupees } from "@/components/portfolio";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
+import { Info, Term } from "@/components/Term";
 import { CAP_LABEL, NA, TONE_TEXT, formatDate, pct, price, toneOf } from "@/lib/format";
 import { buildPortfolio } from "@/lib/portfolio";
 import { getDb } from "@/lib/server/db";
@@ -28,34 +30,32 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
   const asOf = v.session ? `closes of ${formatDate(v.session)}` : "no analysed session yet";
 
   const addTrade = (
-    <Panel title="Add a trade" source="Trades you enter here are yours alone. The portal places no orders.">
-      <div className="px-4 pb-4">
+    <Panel title="Add a trade" lede="A buy or a sell from your contract note. Your holdings, profit and risk update at once." source="Trades you enter here are yours alone. The portal places no orders.">
+      <div className="px-4 pb-5 sm:px-5">
         <AddTradeForm today={today} />
       </div>
     </Panel>
   );
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
-        <div>
-          <h1 className="text-2xl text-ink">Portfolio</h1>
-          <p className="text-sm text-ink-3">
-            Your holdings from the trades you enter, valued at NSE end-of-day {asOf}. Not live prices.
+    <div className="space-y-4 lg:space-y-5">
+      <PageHeader
+        title="Portfolio"
+        lede={<>Your holdings from the trades you enter, valued at NSE <Term k="endOfDay">end-of-day</Term> {asOf}. Not live prices.</>}
+        aside={
+          <p className="rounded-panel border border-line bg-panel px-4 py-2.5 text-xs text-ink-3">
+            Capital <span className="num font-semibold text-ink">{rupees(v.settings.capital)}</span>
+            {v.settingsSaved ? "" : " (the default)"}.{" "}
+            <Link href="/settings" className="link text-ink-2">
+              Change it in Settings
+            </Link>
           </p>
-        </div>
-        <p className="text-xs text-ink-3">
-          Capital {rupees(v.settings.capital)}
-          {v.settingsSaved ? "" : " (the default)"}.{" "}
-          <Link href="/settings" className="link">
-            Change it in Settings
-          </Link>
-        </p>
-      </header>
+        }
+      />
 
       {v.empty ? (
         <>
-          <Panel title="No trades yet">
+          <Panel title="No trades yet" lede="Start by adding a trade below.">
             <Empty>
               Add the trades you have made, buys and sells, with the date, quantity and price from your contract notes. The portfolio
               then shows your holdings, profit and loss, allocation and risk against the limits in Settings.
@@ -68,9 +68,12 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
           <SummaryTiles v={v} />
 
           {v.issues.length ? (
-            <section role="note" className="rounded-md border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-warn">
-              <h2 className="text-base text-warn">Check these</h2>
-              <ul className="mt-1 list-disc space-y-1 pl-5">
+            <section role="note" className="rounded-panel border border-warn/35 bg-warn-soft px-4 py-3 text-sm text-warn sm:px-5">
+              <h2 className="flex items-center gap-2 text-base text-warn">
+                <CautionIcon className="mt-0!" />
+                Check these
+              </h2>
+              <ul className="mt-1.5 list-disc space-y-1 pl-5">
                 {v.issues.map((i) => (
                   <li key={i}>{i}</li>
                 ))}
@@ -78,33 +81,34 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
             </section>
           ) : null}
 
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-            <div className="min-w-0 space-y-4">
-              {editing ? (
-                <Panel
-                  id="plan"
-                  title={`Stop and target for ${editing.symbol}`}
-                  aside={
-                    <Link href="/portfolio" className="link">
-                      Done
-                    </Link>
-                  }
-                  source={`In today's prices (last close ${price(editing.close)}). Later splits and bonuses adjust them for you.`}
-                >
-                  <div className="px-4 pb-4">
-                    <PlanForm symbol={editing.symbol} stop={editing.stop} target={editing.target} signalStop={editing.signalStop} />
-                  </div>
-                </Panel>
-              ) : null}
+          {editing ? (
+            <Panel
+              id="plan"
+              title={`Stop and target for ${editing.symbol}`}
+              aside={
+                <Link href="/portfolio" className="link">
+                  Done
+                </Link>
+              }
+              source={`In today's prices (last close ${price(editing.close)}). Later splits and bonuses adjust them for you.`}
+            >
+              <div className="px-4 pb-5 sm:px-5">
+                <PlanForm symbol={editing.symbol} stop={editing.stop} target={editing.target} signalStop={editing.signalStop} />
+              </div>
+            </Panel>
+          ) : null}
 
-              <Panel
-                title="Holdings"
-                aside={`${v.holdings.length} stock${v.holdings.length === 1 ? "" : "s"}`}
-                source={`Values at ${asOf}, adjusted for splits and bonuses. Average cost includes buy charges. Calls are the portal's swing and positional signals, which are not validated.`}
-              >
-                {v.holdings.length ? <HoldingsTable holdings={v.holdings} /> : <Empty>You hold nothing now: every stock bought has been sold.</Empty>}
-              </Panel>
+          <Panel
+            title="Holdings"
+            lede="What you own now, what it is worth at the last close, and your own stop and target for each."
+            aside={`${v.holdings.length} stock${v.holdings.length === 1 ? "" : "s"}`}
+            source={`Values at ${asOf}, adjusted for splits and bonuses. Average cost includes buy charges. Calls are the portal's swing and positional signals, which are not validated.`}
+          >
+            {v.holdings.length ? <HoldingsTable holdings={v.holdings} /> : <Empty>You hold nothing now: every stock bought has been sold.</Empty>}
+          </Panel>
 
+          <div className="grid gap-4 lg:gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+            <div className="min-w-0 space-y-4 lg:space-y-5">
               <Panel
                 title="Value against Nifty 50"
                 aside={v.curve.length ? `${formatDate(v.curve[0]!.date)} to ${formatDate(v.curve.at(-1)!.date)}` : undefined}
@@ -112,7 +116,7 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
               >
                 {v.curve.length ? (
                   <>
-                    <p className="px-4 text-sm text-ink-2">
+                    <p className="px-4 text-sm text-ink-2 sm:px-5">
                       Over this period your account{" "}
                       <span className={`num ${TONE_TEXT[toneOf(v.curveReturnPct)]}`}>{pct(v.curveReturnPct, 1)}</span>, Nifty 50{" "}
                       <span className={`num ${TONE_TEXT[toneOf(v.niftyReturnPct)]}`}>{pct(v.niftyReturnPct, 1)}</span>. Most of an account in cash moves
@@ -126,12 +130,12 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
               </Panel>
 
               {v.closed.length ? (
-                <Panel title="Closed positions" source="Realised profit and loss after charges, by average cost.">
+                <Panel title="Closed positions" lede="Stocks you have sold completely." source="Realised profit and loss after charges, by average cost.">
                   <ul className="divide-y divide-line border-t border-line">
                     {v.closed.map((c) => (
-                      <li key={c.symbol} className="flex items-baseline justify-between gap-3 px-4 py-2 text-sm">
+                      <li key={c.symbol} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-sm sm:px-5">
                         <span className="min-w-0 truncate">
-                          <Link href={`/stock/${encodeURIComponent(c.symbol)}`} className="font-cond font-semibold text-ink hover:text-gold">
+                          <Link href={`/stock/${encodeURIComponent(c.symbol)}`} className="font-display text-[15px] font-semibold text-ink transition-colors hover:text-gold">
                             {c.symbol}
                           </Link>{" "}
                           <span className="text-xs text-ink-3">{c.name ?? ""}</span>
@@ -144,9 +148,10 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
               ) : null}
             </div>
 
-            <div className="min-w-0 space-y-4">
+            <div className="min-w-0 space-y-4 lg:space-y-5">
               <Panel
                 title="Risk"
+                lede="How much you could lose, checked against your own limits."
                 aside={
                   <Link href="/settings" className="link">
                     Limits
@@ -155,25 +160,29 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
                 source="Checked against your limits in Settings at the latest close. Correlations use up to 120 shared sessions of daily returns."
               >
                 <BreachList breaches={v.breaches} />
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line px-4 py-3 text-sm">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-t border-line px-4 py-4 text-sm sm:px-5">
                   <div>
-                    <dt className="text-xs text-ink-3">At risk to the stops</dt>
-                    <dd className="num text-ink">{v.risk.openRiskPct == null ? NA : `${v.risk.openRiskPct.toFixed(2)}%`}</dd>
+                    <dt className="text-xs text-ink-3">
+                      At risk to the <Term k="stop">stops</Term>
+                    </dt>
+                    <dd className="num mt-0.5 text-[15px] font-semibold text-ink">{v.risk.openRiskPct == null ? NA : `${v.risk.openRiskPct.toFixed(2)}%`}</dd>
                     <dd className="text-2xs text-ink-3">limit {v.settings.maxOpenRiskPct}%</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-ink-3">Below the peak value</dt>
-                    <dd className="num text-ink">{v.risk.drawdownPct == null ? NA : `${v.risk.drawdownPct.toFixed(1)}%`}</dd>
+                    <dt className="text-xs text-ink-3">
+                      <Term k="drawdown">Below the peak value</Term>
+                    </dt>
+                    <dd className="num mt-0.5 text-[15px] font-semibold text-ink">{v.risk.drawdownPct == null ? NA : `${v.risk.drawdownPct.toFixed(1)}%`}</dd>
                     <dd className="text-2xs text-ink-3">limit {v.settings.maxDrawdownPct}%</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-ink-3">Average correlation</dt>
-                    <dd className="num text-ink">{v.risk.averageCorrelation == null ? NA : v.risk.averageCorrelation.toFixed(2)}</dd>
-                    <dd className="text-2xs text-ink-3">between holdings</dd>
+                    <dd className="num mt-0.5 text-[15px] font-semibold text-ink">{v.risk.averageCorrelation == null ? NA : v.risk.averageCorrelation.toFixed(2)}</dd>
+                    <dd className="text-2xs text-ink-3">between holdings, 1 moves together</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-ink-3">Largest holding</dt>
-                    <dd className="num text-ink">{v.concentration.topPct == null ? NA : `${v.concentration.topPct.toFixed(1)}%`}</dd>
+                    <dd className="num mt-0.5 text-[15px] font-semibold text-ink">{v.concentration.topPct == null ? NA : `${v.concentration.topPct.toFixed(1)}%`}</dd>
                     <dd className="text-2xs text-ink-3">
                       of holdings; like {v.concentration.effectiveHoldings == null ? NA : v.concentration.effectiveHoldings.toFixed(1)} equal ones
                     </dd>
@@ -181,17 +190,19 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
                 </dl>
               </Panel>
 
-              <Panel title="Allocation" source="Shares of the total value, cash included. Sectors and sizes are NSE's current classification.">
-                <div className="space-y-4 px-4 pb-4">
+              <Panel title="Allocation" lede="Where your money sits, cash included." source="Shares of the total value, cash included. Sectors and sizes are NSE's current classification.">
+                <div className="space-y-5 px-4 pb-5 sm:px-5">
                   {v.sectors.length ? (
                     <div>
-                      <h3 className="mb-2 text-xs font-normal text-ink-3">By sector</h3>
+                      <h3 className="mb-2.5 text-sm text-ink">By sector</h3>
                       <AllocationBars rows={v.sectors} label={(k) => k} />
                     </div>
                   ) : null}
                   {v.sizes.length ? (
                     <div>
-                      <h3 className="mb-2 text-xs font-normal text-ink-3">By size</h3>
+                      <h3 className="mb-2.5 flex items-center gap-2 text-sm text-ink">
+                        By company size <Info k="marketCap" />
+                      </h3>
                       <AllocationBars rows={v.sizes} label={(k) => CAP_LABEL[k] ?? k} />
                     </div>
                   ) : null}
@@ -205,7 +216,8 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
 
           <Panel
             title="Trades"
-            aside={`${v.trades.length}`}
+            lede="Every trade you have entered. Delete one entered by mistake."
+            aside={`${v.trades.length} trade${v.trades.length === 1 ? "" : "s"}`}
             source="As entered, newest first. Where a split or bonus came later, the line below shows the trade in today's shares."
           >
             <LedgerTable trades={v.trades} />

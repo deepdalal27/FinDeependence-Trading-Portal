@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { Route } from "next";
 import { MarkAllReadButton } from "@/components/forms";
-import { Panel } from "@/components/Panel";
+import { CautionIcon } from "@/components/icons";
+import { PageHeader, Panel } from "@/components/Panel";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
 import { formatDate, formatIstTime } from "@/lib/format";
 import { ALERT_DAYS, alertTablesReady, getAlertRuns, getAlertSettings, getAlerts, type AlertRow, type AlertRuns } from "@/lib/server/alerts";
@@ -28,9 +29,9 @@ const KIND_LABEL: Record<string, string> = {
 
 /** The edge of each alert by how much it matters; the most important also say so in words. */
 const SEVERITY = {
-  2: { edge: "border-l-down", words: "Important" },
-  1: { edge: "border-l-gold", words: "Worth a look" },
-  0: { edge: "border-l-line-strong", words: "For information" },
+  2: { edge: "bg-down", words: "Important" },
+  1: { edge: "bg-gold", words: "Worth a look" },
+  0: { edge: "bg-line-strong", words: "For information" },
 } as const;
 
 function sourceText(a: AlertRow): string {
@@ -62,26 +63,27 @@ function telegramText(r: AlertRuns): string {
 function AlertItem({ a }: { a: AlertRow }) {
   const sev = SEVERITY[a.severity] ?? SEVERITY[0];
   return (
-    <li className={`border-t border-l-2 border-t-line px-4 py-3 first:border-t-0 ${sev.edge} ${a.read ? "" : "bg-raised/40"}`}>
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+    <li className={`relative border-t border-line py-3.5 pr-4 pl-5 first:border-t-0 sm:pr-5 sm:pl-6 ${a.read ? "" : "bg-raised/35"}`}>
+      <span aria-hidden="true" className={`absolute top-3.5 bottom-3.5 left-0 w-[3px] rounded-r-full ${sev.edge}`} />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="sr-only">{sev.words}: </span>
         {a.symbol ? (
-          <Link href={stockHref(a.symbol)} className={`text-[15px] leading-5 hover:text-gold ${a.read ? "text-ink-2" : "font-medium text-ink"}`}>
+          <Link href={stockHref(a.symbol)} className={`text-[15px] leading-5 transition-colors hover:text-gold ${a.read ? "text-ink-2" : "font-semibold text-ink"}`}>
             {a.title}
           </Link>
         ) : (
-          <span className={`text-[15px] leading-5 ${a.read ? "text-ink-2" : "font-medium text-ink"}`}>{a.title}</span>
+          <span className={`text-[15px] leading-5 ${a.read ? "text-ink-2" : "font-semibold text-ink"}`}>{a.title}</span>
         )}
         {a.severity === 2 ? (
-          <span className="text-2xs font-semibold text-down" aria-hidden="true">
+          <span className="rounded-full bg-down-soft px-2 text-2xs leading-[18px] font-semibold text-down" aria-hidden="true">
             Important
           </span>
         ) : null}
-        {a.read ? null : <span className="rounded-full bg-gold-soft px-1.5 text-2xs leading-4 text-gold">New</span>}
+        {a.read ? null : <span className="rounded-full bg-gold-soft px-2 text-2xs leading-[18px] font-semibold text-gold">New</span>}
       </div>
       <p className="mt-1 text-sm leading-5 text-ink-2">{a.message}</p>
-      <p className="mt-1 flex flex-wrap gap-x-3 text-2xs text-ink-3">
-        <span>{KIND_LABEL[a.kind] ?? a.kind}</span>
+      <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-ink-3">
+        <span className="rounded-full border border-line-strong px-2 leading-[18px] text-ink-2">{KIND_LABEL[a.kind] ?? a.kind}</span>
         <span>{sourceText(a)}</span>
         {a.name ? <span>{a.name}</span> : null}
         {a.sentByTelegram ? <span>Sent by Telegram</span> : null}
@@ -92,7 +94,7 @@ function AlertItem({ a }: { a: AlertRow }) {
 
 /** Marks a rule switched off in Settings. */
 function Off({ on }: { on: boolean }) {
-  return on ? null : <span className="ml-2 rounded-full border border-warn/50 px-1.5 text-2xs leading-4 text-warn">Off</span>;
+  return on ? null : <span className="ml-2 rounded-full border border-warn/50 bg-warn-soft px-2 text-2xs leading-[18px] text-warn">Off</span>;
 }
 
 function bySession(rows: AlertRow[]): Array<[string, AlertRow[]]> {
@@ -111,33 +113,37 @@ export default async function AlertsPage() {
   const allOff = !settings.stopsAndTargets && !settings.watchLevels && !settings.callChanges && !settings.regime && !settings.breakouts && !settings.unusualVolume;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
-      <header className="space-y-1">
-        <h1 className="text-2xl text-ink">Alerts</h1>
-        <p className="text-sm text-ink-2">
-          What changed at the close for the stocks you hold and watch, and for the market. The checks run once after each daily data load
-          (weekdays after 20:47 IST) on closing prices: nothing watches prices during the session.
-        </p>
-        <p className="text-xs text-ink-3">
-          {runs.checkedAt ? `Last checked ${formatIstTime(runs.checkedAt, true)}. ` : "The checks have not run yet. "}
-          {telegramText(runs)}
-        </p>
-      </header>
+    <div className="max-w-4xl space-y-4 lg:space-y-5">
+      <PageHeader
+        className="mb-2!"
+        title="Alerts"
+        lede="What changed at the close for the stocks you hold and watch, and for the market. Checked each weekday after 20:47 IST on closing prices; nothing watches prices during the session."
+      />
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-3">
+        <span className="inline-flex items-center gap-1.5">
+          <span className={`h-1.5 w-1.5 rounded-full ${runs.checkedAt ? "bg-teal" : "bg-ink-3"}`} aria-hidden="true" />
+          {runs.checkedAt ? `Last checked ${formatIstTime(runs.checkedAt, true)}.` : "The checks have not run yet."}
+        </span>
+        <span>{telegramText(runs)}</span>
+      </p>
 
       {allOff ? (
-        <p role="note" className="panel border-warn/40 px-4 py-3 text-sm text-warn">
+        <p role="note" className="flex gap-2.5 rounded-panel border border-warn/35 bg-warn-soft px-4 py-3 text-sm text-warn sm:px-5">
+          <CautionIcon className="mt-[3px]" />
+          <span>
           Every alert is switched off in{" "}
           <Link href="/settings#alerts" className="link">
             Settings
           </Link>
           , so the daily load adds none.
+          </span>
         </p>
       ) : null}
 
       {groups.length ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-ink-2">
+            <p className="text-[15px] text-ink-2">
               {unread ? `${unread} new of ${alerts.length}` : `${alerts.length} alert${alerts.length === 1 ? "" : "s"}, all read`}, from the last {ALERT_DAYS} days.
             </p>
             <MarkAllReadButton unread={unread} />
@@ -151,14 +157,25 @@ export default async function AlertsPage() {
               </ul>
             </Panel>
           ))}
-          <p className="px-1 text-2xs leading-4 text-ink-3">
-            A red edge marks what to act on: a stop reached, a holding&apos;s breakdown or downgrade to Reduce, Sell or Avoid, or a bearish
-            market. Gold is worth a look; grey is for information. Prices are NSE end-of-day closes, adjusted for splits and bonuses.
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-2xs text-ink-3">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-3 w-[3px] rounded-full bg-down" aria-hidden="true" />
+              Red: act on it (a stop reached, a holding&apos;s breakdown or downgrade to Reduce, Sell or Avoid, or a bearish market)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-3 w-[3px] rounded-full bg-gold" aria-hidden="true" />
+              Gold: worth a look
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-3 w-[3px] rounded-full bg-line-strong" aria-hidden="true" />
+              Grey: for information
+            </span>
+            <span>Prices are NSE end-of-day closes, adjusted for splits and bonuses.</span>
           </p>
         </>
       ) : (
         <Panel title="No alerts yet">
-          <div className="space-y-2 px-4 pb-4 text-sm text-ink-2">
+          <div className="space-y-2 px-4 pb-5 text-sm text-ink-2 sm:px-5">
             <p>
               Alerts come from the stocks in your{" "}
               <Link href="/portfolio" className="link">
@@ -177,68 +194,69 @@ export default async function AlertsPage() {
 
       <Panel
         title="What is checked"
+        lede="Six kinds of alert, each with its own switch in Settings."
         aside={
           <Link href="/settings#alerts" className="link">
             Change in Settings
           </Link>
         }
-        source="Not covered: company announcements, results and other changes in fundamentals (the portal has no feed of them yet), and moves during the session."
+        source="Not covered: company announcements, new results and other changes in fundamentals (no alerts are made from them yet), and moves during the session."
       >
-        <dl className="grid gap-x-6 gap-y-3 px-4 pb-4 text-sm sm:grid-cols-2">
+        <dl className="grid gap-x-8 gap-y-4 px-4 pb-4 text-sm sm:grid-cols-2 sm:px-5">
           <div>
-            <dt className="text-ink">
+            <dt className="font-medium text-ink">
               Stops and targets
               <Off on={settings.stopsAndTargets} />
             </dt>
-            <dd className="text-ink-2">
+            <dd className="mt-0.5 text-ink-2">
               A holding closes at or below the stop, or at or above the target, you set for it. A stop touched during the day that the close
               recovers does not count.
             </dd>
           </div>
           <div>
-            <dt className="text-ink">
+            <dt className="font-medium text-ink">
               Watchlist levels
               <Off on={settings.watchLevels} />
             </dt>
-            <dd className="text-ink-2">A watched stock closes at or beyond a level you set for it on a list.</dd>
+            <dd className="mt-0.5 text-ink-2">A watched stock closes at or beyond a level you set for it on a list.</dd>
           </div>
           <div>
-            <dt className="text-ink">
+            <dt className="font-medium text-ink">
               Changes of call
               <Off on={settings.callChanges} />
             </dt>
-            <dd className="text-ink-2">
+            <dd className="mt-0.5 text-ink-2">
               The call on a stock you hold or watch changes, for example the swing call from Buy to Hold. Changes to or from Insufficient data
               are left out.
             </dd>
           </div>
           <div>
-            <dt className="text-ink">
+            <dt className="font-medium text-ink">
               Market regime
               <Off on={settings.regime} />
             </dt>
-            <dd className="text-ink-2">The market turns bullish, sideways or bearish, which changes the calls the portal can make.</dd>
+            <dd className="mt-0.5 text-ink-2">The market turns bullish, sideways or bearish, which changes the calls the portal can make.</dd>
           </div>
           <div>
-            <dt className="text-ink">
+            <dt className="font-medium text-ink">
               Breakouts and breakdowns
               <Off on={settings.breakouts} />
             </dt>
-            <dd className="text-ink-2">
+            <dd className="mt-0.5 text-ink-2">
               A close beyond the 52-week high or low, or beyond the 20-session high or low on at least 1.5 times the average volume.
             </dd>
           </div>
           <div>
-            <dt className="text-ink">
+            <dt className="font-medium text-ink">
               Unusual volume
               <Off on={settings.unusualVolume} />
             </dt>
-            <dd className="text-ink-2">
+            <dd className="mt-0.5 text-ink-2">
               A session&apos;s volume at least {settings.volumeMultiple} times its 20-session average, unless the stock broke out the same day.
             </dd>
           </div>
         </dl>
-        <p className="px-4 pb-4 text-xs leading-5 text-ink-3">
+        <p className="px-4 pb-5 text-xs leading-5 text-ink-3 sm:px-5">
           To keep the list short, a level alerts once when the close first reaches it, and again only after the close moves back or you change
           the level. A stock with no close for the session is not checked, so no alert comes from an old price.
         </p>

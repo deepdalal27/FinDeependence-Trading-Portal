@@ -29,7 +29,7 @@ jobs:
           cat > probe.mts <<'TS'
           import { createNseFilingsClient, listCompanyFilings, readResultsFiling } from "@fd/data";
           const client = createNseFilingsClient({ timeoutMs: 30_000 });
-          const watch = new Set(["INDAS_83975_651252_05052022050151_WEB.xml", "BANKING_97616_956099_17102023052102.xml", "INDAS_69711_446162_06052021050617_WEB.xml"]);
+          const watch = new Set<string>([]);
           const syms = ["ADANIPOWER", "IDEA", "YESBANK", "SUZLON", "TATAPOWER", "RELIANCE", "HDFCBANK", "ITC", "SBIN", "BAJFINANCE", "INFY", "SUNPHARMA", "IRCTC", "LT"];
           const totals = { tried: 0, read: 0, bad: 0, withErrors: 0 };
           const issueCounts = new Map<string, number>();
@@ -46,8 +46,9 @@ jobs:
                 ok++;
                 for (const i of r.issues) issueCounts.set(`${i.severity} ${i.code}`, (issueCounts.get(`${i.severity} ${i.code}`) ?? 0) + 1);
                 if (r.issues.some((i) => i.severity === "ERROR")) totals.withErrors++;
+                for (const i of r.issues) console.log(`ISSUE ${sym} ${l.basis} ${l.periodEnd} ${file}: ${i.code} ${i.message} | quarter pat ${r.current!.values.pat} patTotal ${r.current!.patTotal} eps ${r.current!.values.eps} revenue ${r.current!.values.revenue}; ytd pat ${r.yearToDate!.values.pat} eps ${r.yearToDate!.values.eps}; shares ${r.shares} face ${r.faceValue}`);
                 const c = r.current!, y = r.yearToDate!;
-                if (watch.has(file) || (l.periodEnd.slice(5) === "03-31" && l.periodEnd <= "2022-03-31" && sym === "RELIANCE")) {
+                if (watch.has(file) ) {
                   console.log(`${sym} ${l.basis} ${l.periodEnd} ${file}: ${r.layout} ${r.basis}; quarter ${c.start}..${c.end} (${c.months}m) revenue ${c.values.revenue} pat ${c.values.pat} eps ${c.values.eps}; ytd ${y.start}..${y.end} (${y.months}m) revenue ${y.values.revenue} pat ${y.values.pat} eps ${y.values.eps} cfo ${y.values.cfo}; shares ${r.shares}; balance sheet ${r.balanceSheet ? r.balanceSheet.date + " assets " + r.balanceSheet.values.totalAssets : "none"}; lender ${JSON.stringify(r.lender)}; issues ${r.issues.map((i) => i.code).join(",") || "none"}`);
                 }
               } catch (e) {

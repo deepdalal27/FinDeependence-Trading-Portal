@@ -18,8 +18,9 @@ jobs:
           jar=$(mktemp)
           probe() {
             local out
-            out=$(curl -s -o /tmp/body -w '%{http_code} bytes=%{size_download} secs=%{time_total}' --max-time 25 --compressed -A "$UA" -H 'Accept: application/json, text/html, application/xml, */*' -c "$jar" -b "$jar" "$2") || out="curl failed (exit $?)"
+            out=$(curl -s -o /tmp/body -w '%{http_code} bytes=%{size_download} secs=%{time_total} redirects=%{num_redirects} first_redirect=%{redirect_url} final=%{url_effective}' -L --max-redirs 5 --max-time 25 --compressed -A "$UA" -H 'Accept: application/json, text/html, application/xml, */*' -c "$jar" -b "$jar" "$2") || out="curl failed (exit $?)"
             echo "$1: $out"
+            head -c 300 /tmp/body | tr -cd '[:print:]\n' | head -3 | sed 's/^/    body: /'
           }
           probe "nse filings page" "https://www.nseindia.com/companies-listing/corporate-filings-financial-results"
           echo "cookies held: $(grep -v '^#' "$jar" | grep -c . || true)"

@@ -4,6 +4,7 @@ import { adjustPriceBars } from "@fd/data/corporate-actions";
 import Link from "next/link";
 import { CandleChart, type ChartEvent, type ChartPlan } from "@/components/CandleChart";
 import { CautionIcon, NavIcon } from "@/components/icons";
+import { LiveQuoteStrip } from "@/components/live";
 import { OpenOnHash } from "@/components/OpenOnHash";
 import { Empty, Panel } from "@/components/Panel";
 import { ComponentTable, HistoryTable, HorizonDetail, HorizonSummary, LevelsBlock, OutcomesTable, RiskBlock, RuleBreakdown, ScoreSummary } from "@/components/stock";
@@ -150,6 +151,12 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
           </div>
         </div>
       </header>
+
+      <LiveQuoteStrip
+        symbol={symbol}
+        session={last?.date ?? null}
+        plans={plans.map((p) => ({ label: p.label, levels: { stop: p.stop, entryLow: p.entryLow, entryHigh: p.entryHigh, target1: p.target1, target2: p.target2 } }))}
+      />
 
       {stale ? (
         <p role="note" className="flex gap-2.5 rounded-panel border border-down/35 bg-down-soft px-4 py-3 text-sm text-down">

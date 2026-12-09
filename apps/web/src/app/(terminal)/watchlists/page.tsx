@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { AddToWatchlistForm, ConfirmButton, CreateWatchlistForm, ItemAlertsForm, QuickAddToWatchlist, RenameWatchlistForm } from "@/components/forms";
 import { NavIcon } from "@/components/icons";
+import { LiveDayCell, LiveFeed, LivePriceCell } from "@/components/live";
 import { Empty, PageHeader, Panel } from "@/components/Panel";
 import { Rec } from "@/components/Rec";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
@@ -56,7 +57,7 @@ function Head() {
   return (
     <div className={`${GRID} hidden border-t border-line px-4 py-2.5 text-xs text-ink-3 sm:px-5 md:grid`} aria-hidden="true">
       <span>Stock</span>
-      <span>Close</span>
+      <span>Price</span>
       <span>Day</span>
       <span>1 month</span>
       <span>Calls</span>
@@ -76,12 +77,21 @@ function Item({ i, list }: { i: WatchItemView; list: WatchlistView }) {
         <span className="block truncate text-xs text-ink-3">{i.name ?? i.sector ?? ""}</span>
       </div>
       <div className="text-right md:text-left">
-        <span className="num font-medium text-ink">{price(i.close)}</span>
-        {i.stale ? <span className="block text-2xs text-warn">{i.closeDate ? `close of ${formatDate(i.closeDate, { year: false })}` : "no price"}</span> : null}
+        <LivePriceCell
+          symbol={i.symbol}
+          session={i.closeDate}
+          close={i.close}
+          fallback={
+            <>
+              <span className="num font-medium text-ink">{price(i.close)}</span>
+              {i.stale ? <span className="block text-2xs text-warn">{i.closeDate ? `close of ${formatDate(i.closeDate, { year: false })}` : "no price"}</span> : null}
+            </>
+          }
+        />
       </div>
       <div className="text-xs">
         <span className="text-ink-3 md:hidden">Day </span>
-        <span className={`num ${TONE_TEXT[toneOf(i.dayChangePct)]}`}>{pct(i.dayChangePct, 1)}</span>
+        <LiveDayCell symbol={i.symbol} session={i.closeDate} dayChangePct={i.dayChangePct} />
       </div>
       <div className="text-right text-xs md:text-left">
         <span className="text-ink-3 md:hidden">1 month </span>
@@ -125,7 +135,7 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
         lede={
           <>
             Stocks you follow, with the portal&apos;s <Term k="call">calls</Term> and NSE <Term k="endOfDay">end-of-day</Term>{" "}
-            {data.session ? `closes of ${formatDate(data.session)}` : "closes"}. Set a price level on any stock to be alerted when the close reaches it.
+            {data.session ? `closes of ${formatDate(data.session)}` : "closes"}; during the session, NSE&apos;s live prices (delayed 1–3 minutes). Set a price level on any stock to be alerted when the close reaches it.
           </>
         }
       />
@@ -182,6 +192,7 @@ export default async function WatchlistsPage({ searchParams }: PageProps<"/watch
         </Panel>
       ) : null}
 
+      <LiveFeed symbols={[...new Set(lists.flatMap((l) => l.items.map((i) => i.symbol)))]} />
       {lists.map((l) => (
         <Panel
           key={l.id}

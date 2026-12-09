@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./fixtures/stockscans": "./src/__fixtures__/stockscans/index.ts",
     "./corporate-actions": "./src/quality/corporate-actions.ts",
-    "./fixtures/filings": "./src/nse/filings/__fixtures__.ts"
+    "./fixtures/filings": "./src/nse/filings/__fixtures__.ts",
+    "./live": "./src/live-entry.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

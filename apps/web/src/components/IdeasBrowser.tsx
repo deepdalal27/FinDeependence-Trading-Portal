@@ -5,6 +5,7 @@ import type { Horizon } from "@fd/quant";
 import type { IdeaRow } from "@/lib/server/queries";
 import { CAP_LABEL, HORIZON_LABEL, HORIZON_SPAN, int } from "@/lib/format";
 import type { Verdict } from "@/lib/verdict";
+import { LiveFeed } from "./live";
 import { IdeaItem } from "./signals";
 import { CautionIcon } from "./icons";
 
@@ -118,6 +119,8 @@ export function IdeasBrowser({
             </p>
           ) : null}
         </div>
+        {/* live prices for the first page of ideas only: each stock is one call to NSE's feed a minute */}
+        <LiveFeed symbols={list.slice(0, PAGE).map((r) => r.symbol)} />
         {list.length ? (
           <ul className="grid xl:grid-cols-2 xl:[&>li:nth-child(2)]:border-t-0 xl:[&>li:nth-child(odd)]:border-r">
             {list.slice(0, shown).map((r) => (

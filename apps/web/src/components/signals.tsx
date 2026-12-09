@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { IdeaRow, SignalChange, UnusualVolume } from "@/lib/server/queries";
 import { HORIZON_LABEL, REC_LABEL, REC_TONE, TONE_TEXT, formatDate, pct, price, score, toneOf } from "@/lib/format";
+import { LivePlanLine } from "./live";
 import { PriceLadder } from "./PriceLadder";
 import { Rec } from "./Rec";
 import { Term } from "./Term";
@@ -59,6 +60,11 @@ export function IdeaItem({ idea, showHorizon = false }: { idea: IdeaRow; showHor
       <PriceLadder
         className="mt-3"
         levels={{ stop: idea.stop, entryLow: idea.entryLow, entryHigh: idea.entryHigh, close: idea.close, target1: idea.target1, target2: idea.target2 }}
+      />
+      <LivePlanLine
+        symbol={idea.symbol}
+        session={idea.date}
+        levels={{ stop: idea.stop, entryLow: idea.entryLow, entryHigh: idea.entryHigh, target1: idea.target1, target2: idea.target2 }}
       />
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs @lg:grid-cols-[0.85fr_1.45fr_1.1fr_1.1fr]">
         <Level kind="stop" label="Stop" value={price(idea.stop)} note={pct(away(idea.stop, from), 1)} noteTone="down" />

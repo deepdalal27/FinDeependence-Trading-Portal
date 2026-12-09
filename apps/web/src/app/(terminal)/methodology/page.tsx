@@ -74,6 +74,11 @@ export default async function MethodologyPage() {
           session it uses and when the analysis ran. Nothing on this portal is real time.
         </p>
         <p>
+          <span className="text-ink">Live prices</span> come from NSE&apos;s official live feed, delayed 1–3 minutes and refreshed once a
+          minute. During the session the stock pages, the index board, ideas, the portfolio and watchlists show them next to the closes,
+          with their time. They are for context only: calls, scores, charts and alerts are computed from closing prices.
+        </p>
+        <p>
           <span className="text-ink">Prices are stored as traded</span> and adjusted for splits and bonuses when read, so charts and
           indicators do not jump at a split. Dividends are not adjusted (returns are price returns), and demergers have no adjustment
           factor in NSE&apos;s data, so a demerger shows as a fall.

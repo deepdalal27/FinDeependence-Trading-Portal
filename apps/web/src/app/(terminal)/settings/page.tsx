@@ -34,8 +34,14 @@ const SWITCHES: Array<{ name: Switch; label: string; hint: string }> = [
   { name: "breakouts", label: "Breakouts and breakdowns", hint: "A close beyond the 52-week high or low, or the 20-session high or low on 1.5 times the average volume." },
 ];
 
+function liveHint(r: AlertRuns): string {
+  const base =
+    "About every 15 minutes from 09:22 to 15:22 IST on weekdays, at NSE's live prices (delayed 1–3 minutes): your stops and targets, your watchlist levels, and a watched stock reaching the entry zone of its buy call. GitHub can start a check a few minutes late.";
+  return r.liveCheckedAt ? `${base} Last checked ${formatIstTime(r.liveCheckedAt, true)}.` : `${base} Not checked yet.`;
+}
+
 function telegramHint(r: AlertRuns): string {
-  const base = "Each daily load's new alerts, in one message.";
+  const base = "New alerts in one message: after each daily load, and during the session as they come.";
   switch (r.telegram) {
     case "not set up":
       return `${base} Not set up yet: the bot's token and chat id go in the repository's GitHub secrets (docs/WEB.md, Alerts).`;
@@ -94,12 +100,13 @@ export default async function SettingsPage() {
         id="alerts"
         className="scroll-mt-20"
         title="Alerts"
-        lede="Choose what the daily check looks for. Each alert appears on the Alerts page, and on Telegram if you switch it on."
+        lede="Choose what is checked. Each alert appears on the Alerts page, and on Telegram if you switch it on."
         aside={alerts.saved ? "Saved" : "Using the defaults: all on"}
         source={
           <>
-            Checked once after each daily data load (weekdays after 20:47 IST), on closing prices; nothing watches prices during the session.{" "}
-            {runs.checkedAt ? `Last checked ${formatIstTime(runs.checkedAt, true)}.` : "Not checked yet."}{" "}
+            Checked after each daily data load (weekdays after 20:47 IST) on closing prices and, with the switch for market hours on, about
+            every 15 minutes in market hours on NSE&apos;s delayed live prices.{" "}
+            {runs.checkedAt ? `End of day: last checked ${formatIstTime(runs.checkedAt, true)}.` : "Not checked yet."}{" "}
             <Link href="/alerts" className="link">
               See the alerts
             </Link>
@@ -112,6 +119,7 @@ export default async function SettingsPage() {
             volume={{ name: "unusualVolume", label: "Unusual volume", hint: "A session's volume at least this many times the 20-session average.", on: on("unusualVolume") }}
             volumeMultiple={alerts.settings.volumeMultiple}
             volumeRange={{ ...VOLUME_MULTIPLE_RANGE, fallback: DEFAULT_ALERT_SETTINGS.volumeMultiple }}
+            live={{ name: "duringSession", label: "Check during market hours too", hint: liveHint(runs), on: on("duringSession") }}
             telegram={{ name: "telegram", label: "Send them to Telegram too", hint: telegramHint(runs), on: on("telegram") }}
           />
         </div>

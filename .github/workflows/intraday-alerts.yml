@@ -1,0 +1,64 @@
+# Alerts during the session (docs/WEB.md, "Alerts", "During the session"). About every 15 minutes in market hours,
+# `pnpm ingest live-alerts` checks the owner's stops and targets, watchlist levels and the entry zones of watched
+# stocks' buy calls at NSE's live prices (NSE's official cm-market feed, delayed 1–3 minutes), stores new alerts and
+# sends them by Telegram.
+#
+# - Outside market hours, or on an exchange holiday (the feed shows no session today), a run stops after one call to
+#   the feed, before it opens the database.
+# - Needs the repository secret DATABASE_URL (without it the run does nothing and says so) and, for the messages,
+#   TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID; WEB_URL adds a link to the Alerts page. The switch "Check during market
+#   hours too" in the portal's Settings turns the checks off.
+# - This repository is public, and so are its logs: the job prints counts only, never a stock, a level or a message.
+# - GitHub starts scheduled runs late, or drops them, when its servers are busy (above all at the start of an hour),
+#   so the minutes are off the hour and the half hour. Scheduled runs start only from the default branch (main).
+name: Alerts during the session
+
+on:
+  schedule:
+    - cron: "52 3 * * 1-5" # 09:22 IST, Mon–Fri
+    - cron: "7,22,37,52 4-9 * * 1-5" # 09:37 to 15:22 IST, every 15 minutes, Mon–Fri
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intraday-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      MCP_MAX_RPS: "3"
+      MCP_MAX_CONCURRENCY: "2"
+    steps:
+      - name: Check for the database secret
+        id: db
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice title=Nothing checked::Add the repository secret DATABASE_URL (Settings > Secrets and variables > Actions)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.db.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.db.outputs.ready == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.db.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.db.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Check stops, targets, levels and entry zones at live prices
+        if: steps.db.outputs.ready == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WEB_URL: ${{ secrets.WEB_URL }}
+        run: pnpm ingest live-alerts

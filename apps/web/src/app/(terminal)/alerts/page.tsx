@@ -20,6 +20,7 @@ const KIND_LABEL: Record<string, string> = {
   TARGET: "Target",
   ABOVE: "Level above",
   BELOW: "Level below",
+  ENTRY: "Entry zone",
   CALL: "Change of call",
   REGIME: "Market regime",
   BREAKOUT: "Breakout",
@@ -42,6 +43,9 @@ function sourceText(a: AlertRow): string {
   const names = lists.length ? lists : one;
   return names.length ? `On ${names.join(", ")}` : "Watched";
 }
+
+/** Made during the session at NSE's live price, not at the close. */
+const isLive = (a: AlertRow) => a.detail.live === true;
 
 function telegramText(r: AlertRuns): string {
   switch (r.telegram) {
@@ -84,6 +88,7 @@ function AlertItem({ a }: { a: AlertRow }) {
       <p className="mt-1 text-sm leading-5 text-ink-2">{a.message}</p>
       <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-ink-3">
         <span className="rounded-full border border-line-strong px-2 leading-[18px] text-ink-2">{KIND_LABEL[a.kind] ?? a.kind}</span>
+        {isLive(a) ? <span>During the session</span> : null}
         <span>{sourceText(a)}</span>
         {a.name ? <span>{a.name}</span> : null}
         {a.sentByTelegram ? <span>Sent by Telegram</span> : null}
@@ -110,20 +115,24 @@ export default async function AlertsPage() {
   const [alerts, runs, { settings }] = await Promise.all([getAlerts(db), getAlertRuns(db), getAlertSettings(db)]);
   const unread = alerts.filter((a) => !a.read).length;
   const groups = bySession(alerts);
-  const allOff = !settings.stopsAndTargets && !settings.watchLevels && !settings.callChanges && !settings.regime && !settings.breakouts && !settings.unusualVolume;
+  const allOff =
+    !settings.stopsAndTargets && !settings.watchLevels && !settings.callChanges && !settings.regime && !settings.breakouts && !settings.unusualVolume && !settings.duringSession;
 
   return (
     <div className="max-w-4xl space-y-4 lg:space-y-5">
       <PageHeader
         className="mb-2!"
         title="Alerts"
-        lede="What changed at the close for the stocks you hold and watch, and for the market. Checked each weekday after 20:47 IST on closing prices; nothing watches prices during the session."
+        lede="What changed for the stocks you hold and watch, and for the market. Checked each weekday after 20:47 IST on closing prices and, unless switched off in Settings, about every 15 minutes in market hours on NSE's live prices, delayed 1–3 minutes."
       />
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-3">
         <span className="inline-flex items-center gap-1.5">
           <span className={`h-1.5 w-1.5 rounded-full ${runs.checkedAt ? "bg-teal" : "bg-ink-3"}`} aria-hidden="true" />
-          {runs.checkedAt ? `Last checked ${formatIstTime(runs.checkedAt, true)}.` : "The checks have not run yet."}
+          {runs.checkedAt ? `End of day: last checked ${formatIstTime(runs.checkedAt, true)}.` : "The checks have not run yet."}
         </span>
+        {settings.duringSession ? (
+          <span>{runs.liveCheckedAt ? `During the session: last checked ${formatIstTime(runs.liveCheckedAt, true)}.` : "During the session: not checked yet."}</span>
+        ) : null}
         <span>{telegramText(runs)}</span>
       </p>
 
@@ -135,7 +144,7 @@ export default async function AlertsPage() {
           <Link href="/settings#alerts" className="link">
             Settings
           </Link>
-          , so the daily load adds none.
+          , so no check adds any.
           </span>
         </p>
       ) : null}
@@ -149,7 +158,11 @@ export default async function AlertsPage() {
             <MarkAllReadButton unread={unread} />
           </div>
           {groups.map(([session, rows]) => (
-            <Panel key={session} title={`Close of ${formatDate(session, { weekday: true })}`} aside={`${rows.length} alert${rows.length === 1 ? "" : "s"}`}>
+            <Panel
+              key={session}
+              title={rows.some(isLive) ? formatDate(session, { weekday: true }) : `Close of ${formatDate(session, { weekday: true })}`}
+              aside={`${rows.length} alert${rows.length === 1 ? "" : "s"}`}
+            >
               <ul>
                 {rows.map((a) => (
                   <AlertItem key={a.id} a={a} />
@@ -170,7 +183,10 @@ export default async function AlertsPage() {
               <span className="h-3 w-[3px] rounded-full bg-line-strong" aria-hidden="true" />
               Grey: for information
             </span>
-            <span>Prices are NSE end-of-day closes, adjusted for splits and bonuses.</span>
+            <span>
+              Prices are NSE end-of-day closes, adjusted for splits and bonuses; alerts during the session use NSE&apos;s live prices, delayed 1–3
+              minutes.
+            </span>
           </p>
         </>
       ) : (
@@ -185,8 +201,8 @@ export default async function AlertsPage() {
               <Link href="/watchlists" className="link">
                 watchlists
               </Link>
-              , and from the market as a whole. Set a stop and a target on a holding, or alert levels on a watched stock, and the next daily
-              load checks them.
+              , and from the market as a whole. Set a stop and a target on a holding, or alert levels on a watched stock, and the next check
+              looks at them. Add a trade idea to a watchlist to hear when its price reaches the entry zone.
             </p>
           </div>
         </Panel>
@@ -194,13 +210,13 @@ export default async function AlertsPage() {
 
       <Panel
         title="What is checked"
-        lede="Six kinds of alert, each with its own switch in Settings."
+        lede="Seven kinds of alert. Six have their own switch in Settings; entry zones come with the checks during the session."
         aside={
           <Link href="/settings#alerts" className="link">
             Change in Settings
           </Link>
         }
-        source="Not covered: company announcements, new results and other changes in fundamentals (no alerts are made from them yet), and moves during the session."
+        source="Not covered yet: company announcements, new results and other changes in fundamentals. During the session only stops, targets, watchlist levels and entry zones are checked."
       >
         <dl className="grid gap-x-8 gap-y-4 px-4 pb-4 text-sm sm:grid-cols-2 sm:px-5">
           <div>
@@ -209,8 +225,8 @@ export default async function AlertsPage() {
               <Off on={settings.stopsAndTargets} />
             </dt>
             <dd className="mt-0.5 text-ink-2">
-              A holding closes at or below the stop, or at or above the target, you set for it. A stop touched during the day that the close
-              recovers does not count.
+              A holding closes at or below the stop, or at or above the target, you set for it. During the session, the live price reaching
+              either one alerts as well.
             </dd>
           </div>
           <div>
@@ -218,7 +234,9 @@ export default async function AlertsPage() {
               Watchlist levels
               <Off on={settings.watchLevels} />
             </dt>
-            <dd className="mt-0.5 text-ink-2">A watched stock closes at or beyond a level you set for it on a list.</dd>
+            <dd className="mt-0.5 text-ink-2">
+              A watched stock closes at or beyond a level you set for it on a list, or its live price reaches one during the session.
+            </dd>
           </div>
           <div>
             <dt className="font-medium text-ink">
@@ -255,10 +273,21 @@ export default async function AlertsPage() {
               A session&apos;s volume at least {settings.volumeMultiple} times its 20-session average, unless the stock broke out the same day.
             </dd>
           </div>
+          <div>
+            <dt className="font-medium text-ink">
+              Entry zones
+              <Off on={settings.duringSession} />
+            </dt>
+            <dd className="mt-0.5 text-ink-2">
+              During the session, a stock on your watchlists that you do not hold reaches the entry zone of its swing or positional buy call.
+            </dd>
+          </div>
         </dl>
         <p className="px-4 pb-5 text-xs leading-5 text-ink-3 sm:px-5">
           To keep the list short, a level alerts once when the close first reaches it, and again only after the close moves back or you change
-          the level. A stock with no close for the session is not checked, so no alert comes from an old price.
+          the level. A stock with no close for the session is not checked, so no alert comes from an old price. During the session, checks run
+          about every 15 minutes from 09:22 to 15:22 IST on weekdays (GitHub can start one a few minutes late), each rule alerts at most once a
+          day, and only for a level the price reaches that day: one the previous close was already beyond was covered at the close.
         </p>
       </Panel>
     </div>

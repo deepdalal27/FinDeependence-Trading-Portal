@@ -76,7 +76,9 @@ export default async function MethodologyPage() {
         <p>
           <span className="text-ink">Live prices</span> come from NSE&apos;s official live feed, delayed 1–3 minutes and refreshed once a
           minute. During the session the stock pages, the index board, ideas, the portfolio and watchlists show them next to the closes,
-          with their time. They are for context only: calls, scores, charts and alerts are computed from closing prices.
+          with their time. Calls, scores and charts are computed from closing prices only. The live price is used for one more thing:
+          about every 15 minutes in market hours a scheduled check compares it with your stops, targets, watchlist levels and the entry
+          zones of watched stocks, and alerts you when one is reached (GitHub can start a check a few minutes late).
         </p>
         <p>
           <span className="text-ink">Prices are stored as traded</span> and adjusted for splits and bonuses when read, so charts and

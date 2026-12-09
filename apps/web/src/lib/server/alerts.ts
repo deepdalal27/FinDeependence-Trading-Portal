@@ -5,9 +5,9 @@ import type { Db } from "./types";
 import type { Result } from "./userdata";
 
 /**
- * Alerts (Phase 8b) for the pages: the alerts the daily load stored, the switches in Settings, and when the checks
- * and the Telegram message last ran. The alerts themselves are written by the daily load (apps/ingest), never here:
- * the site's database login may only mark them read.
+ * Alerts (Phase 8b) for the pages: the alerts the scheduled checks stored (after the daily load, and during the
+ * session), the switches in Settings, and when the checks and the Telegram message last ran. The alerts themselves are
+ * written by those jobs (apps/ingest), never here: the site's database login may only mark them read.
  */
 
 async function rows<T>(db: Db, query: SQL): Promise<T[]> {
@@ -92,7 +92,7 @@ export async function getAlertSettings(db: Db): Promise<{ settings: AlertSetting
   return { settings: alertSettingsFrom(r?.value ?? null), saved: !!r };
 }
 
-const SWITCHES = ["stopsAndTargets", "watchLevels", "callChanges", "regime", "breakouts", "unusualVolume", "telegram"] as const;
+const SWITCHES = ["stopsAndTargets", "watchLevels", "callChanges", "regime", "breakouts", "unusualVolume", "duringSession", "telegram"] as const;
 /** A checkbox sends "on" when ticked and nothing when not. */
 const tick = z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean());
 
@@ -112,7 +112,7 @@ export async function saveAlertSettings(db: Db, input: AlertSettings): Promise<R
   await rows(db, sql`
     insert into user_settings (key, value) values ('alerts', ${JSON.stringify(value)}::jsonb)
     on conflict (key) do update set value = excluded.value, updated_at = now()`);
-  return ok("Saved the alert settings. They apply from the next daily load.");
+  return ok("Saved the alert settings. They apply from the next check.");
 }
 
 export const ALERT_FIELDS = [...SWITCHES, "volumeMultiple"] as const;
@@ -124,8 +124,10 @@ export { DEFAULT_ALERT_SETTINGS };
 export type TelegramOutcome = "sent" | "nothing new" | "off" | "not set up" | "failed";
 
 export interface AlertRuns {
-  /** When the alert checks last finished (ISO UTC), and the session they checked. */
+  /** When the alert checks after the daily load last finished (ISO UTC). */
   checkedAt: string | null;
+  /** When a check during the session last finished (ISO UTC). */
+  liveCheckedAt: string | null;
   /** The last Telegram step: what happened and when (ISO UTC). */
   telegram: TelegramOutcome | null;
   telegramAt: string | null;
@@ -136,9 +138,10 @@ export interface AlertRuns {
 const OUTCOME: Record<string, TelegramOutcome> = { "1": "sent", "0": "nothing new", "-1": "off", "-2": "not set up", failed: "failed" };
 
 export async function getAlertRuns(db: Db): Promise<AlertRuns> {
-  const [r] = await rows<{ checkedAt: string | null; telegram: string | null; telegramAt: string | null; lastSentAt: string | null }>(db, sql`
+  const [r] = await rows<{ checkedAt: string | null; liveCheckedAt: string | null; telegram: string | null; telegramAt: string | null; lastSentAt: string | null }>(db, sql`
     select
       (select ${utc("max(finished_at)")} from ingestion_runs where kind = 'alerts' and status = 'SUCCEEDED') as "checkedAt",
+      (select ${utc("max(finished_at)")} from ingestion_runs where kind = 'live-alerts' and status in ('SUCCEEDED', 'PARTIAL')) as "liveCheckedAt",
       n.telegram, n."telegramAt",
       (select ${utc("max(finished_at)")} from ingestion_runs where kind = 'notify' and status = 'SUCCEEDED' and stats->>'telegram' = '1') as "lastSentAt"
     from (select 1) one
@@ -148,6 +151,7 @@ export async function getAlertRuns(db: Db): Promise<AlertRuns> {
       order by finished_at desc limit 1) n on true`);
   return {
     checkedAt: r?.checkedAt ?? null,
+    liveCheckedAt: r?.liveCheckedAt ?? null,
     telegram: r?.telegram != null ? (OUTCOME[r.telegram] ?? null) : null,
     telegramAt: r?.telegramAt ?? null,
     lastSentAt: r?.lastSentAt ?? null,

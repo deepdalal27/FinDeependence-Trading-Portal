@@ -1,6 +1,7 @@
 /**
  * Alerts (Phase 8b): what changed at the latest session for the stocks the user holds or watches, and for the
- * market. Checked once after each daily load, on end-of-day closes: nothing here watches prices during the session.
+ * market. Checked once after each daily load, on end-of-day closes. The checks during the session, on NSE's delayed
+ * live prices, are in live.ts.
  *
  * How noise is kept down:
  * - A level (a holding's stop or target, a watchlist level) alerts when a close first reaches it, then stays quiet
@@ -20,7 +21,7 @@ import { findBreakouts, type Breakout } from "../priceaction.js";
 import { RECOMMENDATION_LABELS, type Recommendation } from "../signals/signal.js";
 import { relativeVolume } from "../volume.js";
 
-export const ALERT_KINDS = ["STOP", "TARGET", "ABOVE", "BELOW", "CALL", "REGIME", "BREAKOUT", "BREAKDOWN", "VOLUME"] as const;
+export const ALERT_KINDS = ["STOP", "TARGET", "ABOVE", "BELOW", "ENTRY", "CALL", "REGIME", "BREAKOUT", "BREAKDOWN", "VOLUME"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 /** Where the rule comes from: a holding (its stop and target), a watchlist, or the market as a whole. */
 export type AlertSource = "HOLDING" | "WATCHLIST" | "MARKET";
@@ -42,6 +43,11 @@ export interface AlertSettings {
   /** A session's volume at least `volumeMultiple` times the 20-session average, on a stock held or watched. */
   unusualVolume: boolean;
   volumeMultiple: number;
+  /**
+   * Also check during the session, on NSE's delayed live prices (live.ts): the stops and targets and the watchlist
+   * levels (each where its own switch is on), and a watched stock reaching the entry zone of its buy call.
+   */
+  duringSession: boolean;
   /** Also send each load's new alerts as a Telegram message, where the bot is set up on GitHub. */
   telegram: boolean;
 }
@@ -54,12 +60,13 @@ export const DEFAULT_ALERT_SETTINGS: Readonly<AlertSettings> = Object.freeze({
   breakouts: true,
   unusualVolume: true,
   volumeMultiple: 2,
+  duringSession: true,
   telegram: true,
 });
 
 export const VOLUME_MULTIPLE_RANGE = { min: 1.5, max: 10 } as const;
 
-const SWITCHES = ["stopsAndTargets", "watchLevels", "callChanges", "regime", "breakouts", "unusualVolume", "telegram"] as const;
+const SWITCHES = ["stopsAndTargets", "watchLevels", "callChanges", "regime", "breakouts", "unusualVolume", "duringSession", "telegram"] as const;
 
 /** Stored settings (any shape, possibly from an older version) over the defaults; anything invalid keeps its default. */
 export function alertSettingsFrom(stored: unknown): AlertSettings {
@@ -316,12 +323,18 @@ export function evaluateAlerts(input: AlertInput): AlertResult {
     }
   }
 
-  events.sort(
-    (a, b) =>
-      b.severity - a.severity ||
-      (a.source === "HOLDING" ? 0 : a.source === "MARKET" ? 1 : 2) - (b.source === "HOLDING" ? 0 : b.source === "MARKET" ? 1 : 2) ||
-      KIND_ORDER.get(a.kind)! - KIND_ORDER.get(b.kind)! ||
-      (a.symbol ?? "").localeCompare(b.symbol ?? ""),
-  );
+  events.sort(compareAlerts);
   return { events, state, ruleKeys, stale };
+}
+
+const SOURCE_ORDER: Record<AlertSource, number> = { HOLDING: 0, MARKET: 1, WATCHLIST: 2 };
+
+/** Most important first: by severity, then holdings before the market before watchlists, then by kind and stock. */
+export function compareAlerts(a: AlertEvent, b: AlertEvent): number {
+  return (
+    b.severity - a.severity ||
+    SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source] ||
+    KIND_ORDER.get(a.kind)! - KIND_ORDER.get(b.kind)! ||
+    (a.symbol ?? "").localeCompare(b.symbol ?? "")
+  );
 }

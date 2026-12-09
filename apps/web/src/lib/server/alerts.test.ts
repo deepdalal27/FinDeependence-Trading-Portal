@@ -38,7 +38,7 @@ describe("alerts for the pages", () => {
     expect(await a.alertTablesReady(db)).toBe(true);
     expect(await a.countUnreadAlerts(db)).toBe(0);
     expect(await a.getAlerts(db)).toEqual([]);
-    expect(await a.getAlertRuns(db)).toEqual({ checkedAt: null, telegram: null, telegramAt: null, lastSentAt: null });
+    expect(await a.getAlertRuns(db)).toEqual({ checkedAt: null, liveCheckedAt: null, telegram: null, telegramAt: null, lastSentAt: null });
     expect(await a.getAlertSettings(db)).toEqual({ settings: { ...DEFAULT_ALERT_SETTINGS }, saved: false });
   });
 
@@ -73,9 +73,13 @@ describe("alerts for the pages", () => {
       { kind: "alerts", status: "FAILED", stats: {}, startedAt: "2026-12-08T15:30:00Z", finishedAt: "2026-12-08T15:31:00Z" },
       { kind: "notify", status: "SUCCEEDED", stats: { telegram: 1, sent: 3 }, startedAt: "2026-12-07T15:31:00Z", finishedAt: "2026-12-07T15:32:00Z" },
       { kind: "notify", status: "SUCCEEDED", stats: { telegram: 0, sent: 0 }, startedAt: "2026-12-08T02:20:00Z", finishedAt: "2026-12-08T02:21:00Z" },
+      // checks during the session: one that could not reach every stock still counts as a check, a failed one does not
+      { kind: "live-alerts", status: "PARTIAL", stats: { checked: 2 }, startedAt: "2026-12-08T07:22:00Z", finishedAt: "2026-12-08T07:23:00Z" },
+      { kind: "live-alerts", status: "FAILED", stats: {}, startedAt: "2026-12-08T07:37:00Z", finishedAt: "2026-12-08T07:38:00Z" },
     ]);
     expect(await a.getAlertRuns(db)).toEqual({
       checkedAt: "2026-12-07T15:31:00Z",
+      liveCheckedAt: "2026-12-08T07:23:00Z",
       telegram: "nothing new",
       telegramAt: "2026-12-08T02:21:00Z",
       lastSentAt: "2026-12-07T15:32:00Z",
@@ -90,8 +94,8 @@ describe("alerts for the pages", () => {
 
   it("save the switches over the defaults, and refuse a volume multiple out of range", async () => {
     const parsed = a.alertSettingsInput.parse({ regime: "on", volumeMultiple: "3" });
-    expect(parsed).toEqual({ stopsAndTargets: false, watchLevels: false, callChanges: false, regime: true, breakouts: false, unusualVolume: false, telegram: false, volumeMultiple: 3 });
-    expect(await a.saveAlertSettings(db, parsed)).toEqual({ ok: true, message: "Saved the alert settings. They apply from the next daily load." });
+    expect(parsed).toEqual({ stopsAndTargets: false, watchLevels: false, callChanges: false, regime: true, breakouts: false, unusualVolume: false, duringSession: false, telegram: false, volumeMultiple: 3 });
+    expect(await a.saveAlertSettings(db, parsed)).toEqual({ ok: true, message: "Saved the alert settings. They apply from the next check." });
     expect(await a.getAlertSettings(db)).toEqual({ settings: parsed, saved: true });
     for (const volumeMultiple of ["", "1", "11", "abc"]) {
       expect(a.alertSettingsInput.safeParse({ volumeMultiple }).success, volumeMultiple).toBe(false);

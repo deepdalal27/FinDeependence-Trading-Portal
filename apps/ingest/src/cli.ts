@@ -15,6 +15,8 @@
  *   pnpm ingest forward [--out outcomes.json]     # paper record: what every new buy signal went on to do (Phase 6)
  *   pnpm ingest alerts                            # check holdings, plans, watchlists and the market at the latest session (Phase 8b)
  *   pnpm ingest notify [--test]                   # send new alerts by Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID); --test: a test message
+ *   pnpm ingest live-alerts                       # during the session: stops, targets, watchlist levels and entry zones at NSE's
+ *                                                 # live prices (delayed 1–3 min), then Telegram; does nothing outside market hours
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
@@ -34,7 +36,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { addMonths } from "@fd/core";
-import { createNseCallers, NseHistoricalProvider, NseLiveProvider } from "@fd/data";
+import { createNseCallers, NseHistoricalProvider, NseLiveProvider, type ToolCaller } from "@fd/data";
 import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, readSignalOutcomes, schema, summarizeIssues } from "@fd/db";
 import { desc } from "drizzle-orm";
 import { writeFileSync } from "node:fs";
@@ -44,6 +46,7 @@ import { runBacktest } from "./backtest.js";
 import { runForward } from "./forward.js";
 import { DEFAULT_INDICES } from "./indices.js";
 import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
+import { liveSessionToday, runLiveAlerts } from "./live-alerts.js";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -98,6 +101,15 @@ async function main() {
   const outOfTime = () => budget.deadline != null && Date.now() >= budget.deadline;
 
   const { bhavcopy, live } = createNseCallers();
+  if (cmd === "live-alerts") {
+    try {
+      await liveAlerts(bhavcopy, live);
+    } finally {
+      await bhavcopy.close();
+      await live.close();
+    }
+    return;
+  }
   const handle = await openDb({ dataDir: process.env.PGLITE_DIR || resolve(REPO_ROOT, ".data/pglite") });
   const deps: JobDeps = { db: handle.db, bhavcopy, live, log, budget };
   const sizeMb = async () => Math.round((await databaseSizeBytes(handle.db)) / 1024 / 1024);
@@ -226,6 +238,29 @@ async function main() {
   } finally {
     await bhavcopy.close();
     await live.close();
+    await handle.close();
+  }
+}
+
+/**
+ * `live-alerts`: finds out first, with one call to NSE's feed, whether there is a session to check, and opens the
+ * database only then (each opening wakes the free database's compute). New alerts go out by Telegram at once.
+ */
+async function liveAlerts(bhavcopy: ToolCaller, live: ToolCaller) {
+  const provider = new NseLiveProvider(live);
+  const check = await liveSessionToday(provider, new Date());
+  if (!check.open) {
+    log(`live-alerts: nothing checked: ${check.reason}`);
+    return;
+  }
+  const handle = await openDb({ dataDir: process.env.PGLITE_DIR || resolve(REPO_ROOT, ".data/pglite") });
+  try {
+    const deps: JobDeps = { db: handle.db, bhavcopy, live, log };
+    const run = await runLiveAlerts(deps, { provider, date: check.date });
+    console.log(JSON.stringify(run, null, 2));
+    // only when this run found something: unsent alerts of earlier runs go with the next one, or after the daily load
+    if (run.newAlerts > 0) console.log(JSON.stringify(await runNotify(deps, { telegram: telegramFromEnv(), webUrl: process.env.WEB_URL ?? null }), null, 2));
+  } finally {
     await handle.close();
   }
 }

@@ -152,11 +152,11 @@ describe("server actions", () => {
 
   it("save the alert switches: an unticked box is off, and a bad volume multiple keeps what was typed", async () => {
     ctx.cookie = session();
-    const saved = await actions.saveAlertSettingsAction(null, form({ stopsAndTargets: "on", regime: "on", telegram: "on", volumeMultiple: "2.5×" }));
-    expect(saved).toEqual({ ok: true, message: "Saved the alert settings. They apply from the next daily load.", done: 1 });
+    const saved = await actions.saveAlertSettingsAction(null, form({ stopsAndTargets: "on", regime: "on", duringSession: "on", telegram: "on", volumeMultiple: "2.5×" }));
+    expect(saved).toEqual({ ok: true, message: "Saved the alert settings. They apply from the next check.", done: 1 });
     const r = (await h.db.execute("select value from user_settings where key = 'alerts'")) as unknown as { rows: Array<{ value: unknown }> };
     expect(r.rows[0]!.value).toEqual({
-      stopsAndTargets: true, watchLevels: false, callChanges: false, regime: true, breakouts: false, unusualVolume: false, volumeMultiple: 2.5, telegram: true,
+      stopsAndTargets: true, watchLevels: false, callChanges: false, regime: true, breakouts: false, unusualVolume: false, volumeMultiple: 2.5, duringSession: true, telegram: true,
     });
     const bad = await actions.saveAlertSettingsAction(saved, form({ unusualVolume: "on", volumeMultiple: "20" }));
     expect(bad).toMatchObject({ ok: false, message: "The volume multiple must be between 1.5 and 10.", done: 1 });

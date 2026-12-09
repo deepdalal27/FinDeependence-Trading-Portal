@@ -1,8 +1,9 @@
 import type { CorporateAction, DailyBar, IndexBar } from "@fd/core";
-import { CONSTITUENT_LISTS, EQUITY_LIST_URL, type ToolCaller } from "@fd/data";
+import { assembleBundle, CONSTITUENT_LISTS, encodeBundlePayload, EQUITY_LIST_URL, periodsFromFiling, readResultsFiling, type ToolCaller } from "@fd/data";
+import { manufacturerFilings } from "@fd/data/fixtures/filings";
 import {
   openDb, readBacktestRuns, readClassificationsAsOf, readCurrentSignals, readMarketRegime, readSectorStrength, readSignalLog, readStockScores, readUniverseBreadth, schema,
-  upsertCorporateActions, upsertDailyBars, upsertIndexBars, type DbHandle,
+  upsertBundles, upsertCorporateActions, upsertDailyBars, upsertIndexBars, type DbHandle,
 } from "@fd/db";
 import type { StockScore } from "@fd/quant";
 import { eq } from "drizzle-orm";
@@ -279,6 +280,51 @@ describe("analytics job (real database, stored bars only)", () => {
     // Without a code version (a manual run) and with --full, nothing is skipped.
     expect((await runAnalytics(deps)).skipped).toBeUndefined();
     expect((await runAnalytics(deps, { full: true, skipUnchangedFor: "commit-b" })).skipped).toBeUndefined();
+  }, 120_000);
+
+  it("scores the investment horizon from company filings, and a critical red flag blocks every horizon", async () => {
+    const latest = ds.at(-1)!;
+    const assembledAt = `${latest}T14:00:00.000Z`;
+    const X = "https://nsearchives.nseindia.in/corporate/xbrl/";
+    // Results to March 2026 (public by mid-May), read and assembled as the filings job does. IT1's promoters have
+    // pledged 40% of their shares.
+    const bundle = (symbol: string, pledgedPct: number) => {
+      const periods = manufacturerFilings({ symbol, firstFy: 2020, lastQuarterEnd: "2026-03-31", shares: 430_000_000 }).flatMap((f) =>
+        periodsFromFiling(
+          { symbol, format: f.integrated ? "INTEGRATED" : "RESULTS", basis: "CONSOLIDATED", filedAt: `${f.filedOn}T10:00:00.000Z`, xbrl: X + f.name, audited: f.audited },
+          readResultsFiling(f.xml, X + f.name),
+        ));
+      const a = assembleBundle({
+        symbol, companyName: `${symbol} Ltd.`, sector: "Information Technology", industry: null, periods, actions: [], now: new Date(assembledAt),
+        shareholding: [{ periodEnd: "2026-03-31", filedAt: "2026-04-20T10:00:00.000Z", promoterPct: 55, publicPct: 45, fiiPct: 20, diiPct: 15, governmentPct: 0, shareholders: null, totalShares: 430_000_000 }],
+        pledges: [{ asOf: "2026-06-30", promoterPledgedPct: pledgedPct, promoterPct: 55, allPledgedPct: (pledgedPct * 55) / 100, totalShares: 430_000_000, retrievedAt: assembledAt }],
+      });
+      return { symbol, assembledAt, fingerprint: "test", basis: a.basis, layout: a.layout, latestPeriod: a.latestPeriod, payload: encodeBundlePayload(a.bundle, []) };
+    };
+    await upsertBundles(h.db, [bundle("IT0", 0), bundle("IT1", 40)], null);
+
+    // New fundamentals are new input: a repeat with the same code computes again.
+    const res = await runAnalytics({ db: h.db, bhavcopy: noCalls, live: noCalls }, { skipUnchangedFor: "commit-b" });
+    expect(res.skipped).toBeUndefined();
+    expect(res.result.fundamentals).toEqual({ ok: 2, insufficient: 0, unreadable: 0 });
+    const by = new Map((await readStockScores(h.db, latest)).map((r) => [r.symbol, r]));
+    const detail = (symbol: string) => by.get(symbol)!.detail as StockScore;
+    // IT0: quality and valuation from its filings. The investment horizon is scored; the positional one weighs them too.
+    expect(by.get("IT0")).toMatchObject({ swingStatus: "SCORED", positionalStatus: "SCORED", investmentStatus: "SCORED", failedFilters: [] });
+    expect(by.get("IT0")!.investment).not.toBeNull();
+    expect(by.get("IT0")!.fundamental).not.toBeNull();
+    expect(detail("IT0").components.fundamentalQuality.score!).toBeGreaterThan(50);
+    expect(detail("IT0").components.valuation.score).not.toBeNull();
+    expect(detail("IT0").horizons.POSITIONAL.weights.fundamentalQuality!).toBeGreaterThan(0);
+    expect(detail("IT0").horizons.SWING.weights.fundamentalQuality).toBeUndefined();
+    // IT1: the pledge is a critical red flag, so every horizon is blocked however strong the chart.
+    expect(by.get("IT1")).toMatchObject({ swingStatus: "BLOCKED", positionalStatus: "BLOCKED", investmentStatus: "BLOCKED", failedFilters: ["CRITICAL_RED_FLAG"] });
+    // IT2's filings have not been read: no investment call, as before.
+    expect(by.get("IT2")).toMatchObject({ investmentStatus: "INSUFFICIENT_DATA", investment: null });
+    const sigs = await readCurrentSignals(h.db);
+    const call = (symbol: string, horizon: string) => sigs.find((x) => x.symbol === symbol && x.horizon === horizon)!;
+    expect(call("IT0", "INVESTMENT").recommendation).not.toBe("INSUFFICIENT_DATA");
+    for (const hz of ["SWING", "POSITIONAL", "INVESTMENT"]) expect(call("IT1", hz).recommendation).toBe("AVOID");
   }, 120_000);
 });
 

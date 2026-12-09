@@ -83,10 +83,11 @@ the sector's strength score ÷ 100 (its rank among NSE sectors).
 **Fundamental quality** (8 rules) and **valuation** (4 rules): from the Phase 3c fundamental report
 ([FUNDAMENTALS.md](FUNDAMENTALS.md)): ROE and ROCE (≥ 15%: 1, ≥ 10%: half), 3-year revenue and profit CAGR, debt to
 equity, interest coverage, cash conversion, red flags; P/E against its own history, PEG, free-cash-flow yield and
-earnings yield. **Not assessed in the daily pipeline today**: the fundamentals come from StockScans, which needs the
-user's own sign-in and cannot run unattended. So the investment horizon is INSUFFICIENT DATA for every stock, and the
-positional composite runs on 75% coverage (its fundamental weight spread over the rest, and labelled so). When
-fundamentals are supplied, the same code scores them (tested).
+earnings yield. **In the daily pipeline** they come from the companies' own results filings with NSE, read with
+each daily load ([DATA_PIPELINE.md](DATA_PIPELINE.md#company-filings-fundamentals-from-nse-xbrl)), most traded
+companies first. A stock whose filings have not been read yet, or are too few for a score, has neither component:
+its investment horizon is INSUFFICIENT DATA, and its positional composite runs on 75% coverage (the fundamental
+weight spread over the rest, and labelled so). Swing composites do not use fundamentals.
 
 ## Hard filters (checked separately, never outweighed)
 
@@ -96,7 +97,7 @@ fundamentals are supplied, the same code scores them (tested).
 | LIQUIDITY | median daily traded value over 20 sessions under ₹1 crore | BLOCKED |
 | EXTREME_VOLATILITY | 20-session volatility over 80% a year, or ATR over 7% of price | BLOCKED |
 | TRADE_FOR_TRADE | the stock trades in series BE or BZ (no intraday netting) | BLOCKED |
-| CRITICAL_RED_FLAG | a critical fundamental red flag (only when fundamentals are supplied) | BLOCKED |
+| CRITICAL_RED_FLAG | a critical fundamental red flag, such as negative net worth or a quarter of the promoters' shares pledged (*not assessed* until the company's filings are read) | BLOCKED, every horizon |
 | ADVERSE_EVENTS | always *not assessed*: no corporate-announcement feed is connected | shown as not checked |
 
 NSE's surveillance lists (ASM, GSM) are not available from the connected sources, so they are not checked; the
@@ -138,8 +139,8 @@ the stored bars. A dated history of scores is not kept; every change of signal i
 
 - **Unvalidated.** Weights and thresholds are hypotheses until Phase 6's out-of-sample tests; no probability or
   win rate is attached to any score.
-- **No fundamentals in the automated pipeline** (above), no delivery data, no announcement feed, no surveillance
-  lists.
+- **Fundamentals only where a company's filings have been read** (above); no delivery data, no announcement feed, no
+  surveillance lists.
 - **Benchmark history.** The MCP's index history covers two years; NSE's daily index files extend it back to
   December 2020 once loaded (see [DATA_PIPELINE.md](DATA_PIPELINE.md)), so one-year beta, Mansfield strength and
   the regime have their full warm-up.

@@ -169,8 +169,9 @@ export default function GuidePage() {
               Nifty 50 after costs. The <Link href="/backtests" className="link">Backtests</Link> page shows exactly where they stand.
             </li>
             <li>
-              <strong className="font-semibold text-ink">It does not read company accounts yet.</strong> Results, debt and valuation are not in the daily
-              pipeline, so there are no 6-to-24-month investment calls.
+              <strong className="font-semibold text-ink">Its reading of company accounts is new.</strong> Results, debt, cash flow and valuation come
+              from each company&apos;s filings with NSE, read with every daily load. A company whose filings have not been read yet gets no 6-to-24-month
+              investment call, and investment calls are not backtested yet.
             </li>
             <li>
               <strong className="font-semibold text-ink">It covers NSE only.</strong> SENSEX and BSE-only stocks are not shown.

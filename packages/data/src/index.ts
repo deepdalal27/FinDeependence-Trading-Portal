@@ -15,3 +15,7 @@ export * from "./nse/classification.js";
 export * from "./nse/index-archive.js";
 export * from "./nse/bhavcopy-archive.js";
 export * from "./zip.js";
+export * from "./nse/filings/xbrl.js";
+export * from "./nse/filings/results.js";
+export * from "./nse/filings/client.js";
+export * from "./nse/filings/assemble.js";

@@ -86,8 +86,9 @@ export default async function MethodologyPage() {
         <p>
           <span className="text-ink">Missing data stays missing.</span> A value that is not available is shown as a dash and never counted as
           zero; a stock with no close on the latest session gets no call. <span className="text-ink">Fundamentals</span> (results, balance
-          sheets, valuation) are not in the automated data yet, so the investment horizon gives no calls and positional scores rest on
-          technical evidence. Details: <Doc file="DATA_PIPELINE.md">data pipeline</Doc>.
+          sheets, cash flow, shareholding, pledges) come from the companies&apos; own filings with NSE, read with each daily load. A stock
+          whose filings have not been read yet gets no investment call, and its positional score rests on technical evidence. Details:{" "}
+          <Doc file="FUNDAMENTALS.md">fundamentals</Doc>, <Doc file="DATA_PIPELINE.md">data pipeline</Doc>.
         </p>
       </Section>
 
@@ -137,7 +138,7 @@ export default async function MethodologyPage() {
           traded value) sets no part of the composite: it can only hold a call back and size a position.{" "}
           <span className="text-ink">Hard filters</span> rule a stock out whatever its score: a median daily traded value under ₹
           {s.minMedianTradedValueCr} crore, 20-day volatility over {s.maxHv20Pct}% a year or a daily range over {s.maxAtrPct}% of the price,
-          the trade-for-trade segment, no close on the latest session, and (once fundamentals are connected) critical financial red flags.
+          the trade-for-trade segment, no close on the latest session, and critical red flags in the company&apos;s filings.
           Corporate announcements are not checked, because no announcement feed is connected, and neither are NSE&apos;s surveillance lists
           (ASM, GSM). Details: <Doc file="SCORING.md">scoring</Doc>.
         </p>

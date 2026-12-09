@@ -183,8 +183,10 @@ about 25 MB of signals and 20 MB of scores, rewritten each run; the log grows on
 
 - **Unvalidated.** Thresholds, caps and plan parameters are hypotheses; [BACKTEST.md](BACKTEST.md) measures them
   over the stored history, which is too short to validate them. Confidence is not calibrated.
-- **No fundamentals in the automated pipeline yet,** so every investment-horizon call is INSUFFICIENT DATA, and
-  positional calls rest on technical evidence (with their coverage stated).
+- **Fundamentals only where read.** Investment-horizon calls are made only for companies whose results filings have
+  been read (most traded first); the others are INSUFFICIENT DATA, and their positional calls rest on technical
+  evidence (with their coverage stated). Neither the investment horizon nor the fundamental part of the positional
+  score has been backtested.
 - **No smoothing between sessions.** A composite sitting on a band boundary can change call on consecutive days;
   every change is logged. Phase 6 measures how often this happens, and Phase 8's alerts will not repeat a
   notification for it.

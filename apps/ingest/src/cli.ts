@@ -18,13 +18,17 @@
  *   pnpm ingest forward [--out outcomes.json]     # paper record: what every new buy signal went on to do (Phase 6)
  *   pnpm ingest alerts                            # check holdings, plans, watchlists and the market at the latest session (Phase 8b)
  *   pnpm ingest notify [--test]                   # send new alerts by Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID); --test: a test message
+ *   pnpm ingest filings [--backfill N] [--skip-feed]
+ *                                                 # company filings (NSE XBRL results, shareholding, pledges) into the
+ *                                                 # fundamentals of each company; --backfill: N more companies' history
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
  *
  * `daily` runs, in order: index history (--years), the delayed live snapshot (which registers the universe and
  * its turnover), classification, stock history for the --top most traded (--years), market breadth (--years),
- * stock history for every other active stock (--rest-years), older index history from NSE's daily files, then
+ * stock history for every other active stock (--rest-years), company filings (recent ones, and the history of
+ * --filings-backfill more companies, default 100), older index history from NSE's daily files, then
  * analytics, the forward (paper) record, alerts and their Telegram message. Source steps stop starting once the time
  * budget is reached; the steps from analytics on make no source calls and always run. A step that fails does not stop the steps after it;
  * the command exits with an error at the end.
@@ -40,6 +44,7 @@ import { writeFileSync } from "node:fs";
 import { runAlerts, runNotify, sendTelegram, TEST_MESSAGE, telegramFromEnv } from "./alerts.js";
 import { runAnalytics, summarizeSignals } from "./analytics.js";
 import { runBacktest } from "./backtest.js";
+import { ingestFilings } from "./filings.js";
 import { runForward } from "./forward.js";
 import { ingestIndexArchive } from "./index-archive.js";
 import { DEFAULT_INDICES } from "./indices.js";
@@ -67,6 +72,9 @@ const { positionals, values } = parseArgs({
     "archive-cache": { type: "string" },
     force: { type: "boolean", default: false },
     test: { type: "boolean", default: false },
+    backfill: { type: "string" },
+    "skip-feed": { type: "boolean", default: false },
+    "filings-backfill": { type: "string" },
   },
 });
 
@@ -159,6 +167,8 @@ async function main() {
             return ingestBreadth(deps, addMonths(status.to, -12 * years), status.to);
           }, true],
           [`stock history, all active, ${restYears}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db), restYears), true],
+          // company filings: the recent ones of every company, and the history of a batch more (resumes where it stopped)
+          ["company filings", () => ingestFilings(deps, { backfill: positiveArg(values["filings-backfill"]) ?? 100 }), true],
           // older index history from NSE's daily index files: resumes where it stopped, nothing to do once complete
           ["index archive", () => ingestIndexArchive(deps, { years: positiveArg(values["archive-years"]) }), true],
           ["analytics", async () => {
@@ -195,6 +205,9 @@ async function main() {
         if (failed.length) throw new Error(`daily: ${failed.length} step(s) failed: ${failed.join(", ")}`);
         break;
       }
+      case "filings":
+        console.log(await ingestFilings(deps, { backfill: positiveArg(values.backfill) ?? 0, skipFeed: values["skip-feed"] }));
+        break;
       case "index-archive": {
         // Index history before the MCP's two-year window, from NSE's daily index files (one a second).
         const stats = await ingestIndexArchive(deps, {
@@ -276,6 +289,7 @@ function summarize(r: Awaited<ReturnType<typeof runAnalytics>>["result"]) {
     leadingThemes: top(r.thematicIndices),
     leadingSectorComposites: top(r.sectorComposites),
     scores: r.scoreSummary,
+    fundamentals: r.fundamentals,
     highestSwing: highest(r.scores, "SWING"),
     highestPositional: highest(r.scores, "POSITIONAL"),
     // Signals: decision support from rule-based scores, not investment advice.

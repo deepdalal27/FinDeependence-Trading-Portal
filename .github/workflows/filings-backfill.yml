@@ -1,0 +1,59 @@
+# Loads the filing history of every listed company (NSE's results filings in XBRL, shareholding patterns) into the
+# database, for the fundamentals in the daily calls; the daily load then keeps it current and also backfills 100
+# companies per run. Start it from the Actions tab ("Run workflow"). Resumable: a run that stops (time budget, NSE
+# refusing) leaves the rest to the next one. Public company disclosures only; the log shows counts only.
+name: Company filings backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      companies:
+        description: "Companies whose filing history is read (most traded first)"
+        default: "2500"
+      max_minutes:
+        description: "Stop starting new work after this many minutes"
+        default: "300"
+
+permissions:
+  contents: read
+
+# The same group as the daily load: the two never write at the same time (a daily run waits for this one).
+concurrency:
+  group: nse-daily-load
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      MAX_DB_MB: ${{ vars.MAX_DB_MB || '900' }}
+    steps:
+      - name: Check for the database secret
+        id: db
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice title=Nothing loaded::Add the repository secret DATABASE_URL to store the filings."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.db.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.db.outputs.ready == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.db.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.db.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Backfill (resumable)
+        if: steps.db.outputs.ready == 'true'
+        # inputs go through the environment, never straight into the script
+        env:
+          COMPANIES: ${{ inputs.companies || '2500' }}
+          MAX_MINUTES: ${{ inputs.max_minutes || '300' }}
+        run: pnpm ingest filings --backfill "$COMPANIES" --max-minutes "$MAX_MINUTES"

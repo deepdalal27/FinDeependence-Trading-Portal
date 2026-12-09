@@ -132,6 +132,35 @@ directory between runs (the backtest workflow keeps it in GitHub's Actions cache
 request every 0.3 seconds. Nothing from these files is stored in the database: only the corporate actions fetched
 for stocks no longer listed, and the backtest's summary.
 
+## Company filings: fundamentals from NSE (XBRL)
+
+`pnpm ingest filings` (`apps/ingest/src/filings.ts`) reads the companies' own results filings, shareholding patterns
+and promoter pledges from NSE's public listings and XBRL files. How a filing becomes the fundamentals the scores use
+is in [FUNDAMENTALS.md](FUNDAMENTALS.md#exchange-filings-the-daily-pipelines-source); this section is the loading.
+
+- **Reaching NSE.** `www.nseindia.com/api/...` answers scripts only with the cookies its corporate-filings page sets
+  (the home page refuses them); the client opens that page first and renews the cookies when they expire (HTTP 401
+  or 403). The XBRL files come from `nsearchives.nseindia.in` without cookies. Calls are spaced out: three a second
+  to the site, five to the archive. If Node's HTTP client is refused, the client switches to curl. BSE refuses
+  GitHub's runners, so only NSE is used. All of this was probed from GitHub's runners in December 2026.
+- **Each run:** (1) the filings of every company since the last run (two days of overlap; the first run looks back a
+  week), both formats, plus new shareholding patterns and NSE's promoter-pledge list; (2) the history of up to
+  `--backfill N` more companies, most traded first, resumable (`filing_backfill` records which are done); (3) every
+  filing due is read and its periods stored; (4) the fundamentals bundle of each company whose inputs changed is
+  assembled. A filing that cannot be fetched stays pending for the next run; a missing (404) or unreadable one is
+  marked failed with the reason. 15 failures in a row stop the job as `SOURCE_UNAVAILABLE`.
+- **Schedule.** The daily load runs it after the stock history, with `--filings-backfill 100` by default, so the
+  whole universe's history is read within a few weeks of daily runs. `.github/workflows/filings-backfill.yml`
+  ("Company filings backfill", started by hand) reads every remaining company's history in one long run; it shares
+  the daily load's concurrency group, so the two never write at the same time.
+- **Log.** Counts only (the repository's Actions logs are public): filings listed, read, failed, periods, holdings,
+  pledges, bundles.
+- **Storage.** Measured on synthetic filings of the real shape: about 60 KB a company including indexes (the filings
+  read and the skipped ones of the last two years, about 30 statement periods, four years of shareholding, and the
+  compressed bundle of about 5 KB), so roughly 140 MB for every listed company. Older skipped filings are counted,
+  not stored. The `MAX_DB_MB` budget stops the job like any other.
+- **Transfer.** The analytics reads every bundle once a run (about 10 MB for the whole universe).
+
 ## Corporate-action adjustment
 
 Stored prices are exactly as published (unadjusted). `adjustForCorporateActions` produces a split/bonus-adjusted
@@ -148,9 +177,11 @@ hence the odd minutes and the backup; a run with nothing new to fetch takes a fe
 secret `DATABASE_URL`; without it the run does nothing. `daily` works in priority order: index history, the
 delayed live snapshot (which registers the universe and each stock's turnover), classification from NSE's public
 files (sector and size category, see [REGIME_SECTORS.md](REGIME_SECTORS.md)), the 1,000 most traded stocks with
-5 years, market breadth with 5 years, every other active stock with 2 years, older index history from NSE's daily
-index files (once; see above), then analytics (breadth, market regime,
-sector strength, every recently traded stock's composite score, see [SCORING.md](SCORING.md), and its signals, see
+5 years, market breadth with 5 years, every other active stock with 2 years, company filings (the new filings of
+every company and the history of 100 more, see above), older index history from NSE's daily index files (once; see
+above), then analytics (breadth, market regime,
+sector strength, every recently traded stock's composite score with its fundamentals where read, see
+[SCORING.md](SCORING.md), and its signals, see
 [SIGNALS.md](SIGNALS.md), from the stored data; no source calls, so it runs even when the time budget has been
 used), the forward (paper) record of every new buy signal (see [BACKTEST.md](BACKTEST.md)), and last the alerts
 for the owner's holdings and watchlists and their Telegram message (see [WEB.md](WEB.md#alerts-phase-8b); these
@@ -180,6 +211,7 @@ pnpm ingest history --all --years 2      # whole universe, most traded first (~3
 pnpm ingest breadth --years 1
 pnpm ingest index-archive                # older index history from NSE's daily index files (resumable, once)
 pnpm ingest classify                     # NSE sector and size category of every stock (NSE's public files)
+pnpm ingest filings [--backfill N]       # company filings (results, shareholding, pledges) into fundamentals
 pnpm ingest analytics [--full]           # breadth, regime, sector strength, scores, signals (stored data only)
 pnpm ingest backtest --horizon SWING     # replays the signal rules over the stored history (see BACKTEST.md)
 pnpm ingest forward                      # paper record: what every new buy signal went on to do (see BACKTEST.md)

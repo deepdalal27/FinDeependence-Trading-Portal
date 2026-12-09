@@ -126,8 +126,8 @@ and in Settings. The switch in Settings turns the message off.
 This repository is public, and so are its Actions logs: the alert steps log counts only, never a stock, a level
 or a message, and an error never shows the token.
 
-Not covered: company announcements, results and other changes in fundamentals (the pipeline has no feed of them
-yet), and moves during the session.
+Not covered: company announcements, new results and other changes in fundamentals (the pipeline reads results
+filings, but raises no alert on them yet), and moves during the session.
 
 ## Sign-in and security
 
@@ -210,7 +210,8 @@ database, which keeps the database reads fast.
 
 - Position sizes on the trade plans from the risk per trade and the traded value (the signals compute them; the
   pages do not show them yet).
-- Pages the brief lists that are not built: a fundamental research page and the investment horizon (both need
-  fundamentals in the pipeline, which waits on StockScans access), a multi-timeframe technical page, per-index and
+- Pages the brief lists that are not built: a fundamental research page and investment calls on the trade-ideas
+  page (the fundamentals now come from NSE filings; the stock page shows their scores and investment call), a
+  multi-timeframe technical page, per-index and
   per-sector pages with constituents, the research desk, and a backtest builder (backtests run on GitHub from the
   command line; the app shows their results).

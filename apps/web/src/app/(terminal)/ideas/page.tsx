@@ -31,7 +31,7 @@ export default async function IdeasPage() {
         <h1 className="text-2xl text-ink">Trade ideas</h1>
         <p className="mt-1 max-w-[80ch] text-sm text-ink-2">
           Calls from the end-of-day analysis of {formatDate(status.session)}: {int(buys?.length ?? 0)} buys across both horizons. Confidence is how much of the evidence
-          agrees, not a probability of profit. The investment horizon gives no calls until fundamentals reach the pipeline. Paper trading only.
+          agrees, not a probability of profit. Investment-horizon calls, made where a company's results filings have been read, are on each stock's page. Paper trading only.
         </p>
       </div>
       <IdeasBrowser

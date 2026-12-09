@@ -219,15 +219,19 @@ export function Scanner({ rows }: { rows: ScanTuple[] }) {
             <tbody>
               {list.slice(0, shown).map((r) => (
                 <tr key={r[0]} className="border-t border-line transition-colors hover:bg-raised/45">
-                  <td className="max-w-[280px] px-2.5 py-2 pl-5">
+                  <td className="px-2.5 py-2 pl-5">
                     <Link href={`/stock/${encodeURIComponent(r[0])}`} className="font-display font-semibold tracking-tight text-ink hover:text-gold">
                       {r[0]}
                     </Link>
-                    <span className="ml-2 truncate text-xs text-ink-3">{r[1]?.replace(/ Limited$| Ltd\.?$/i, "")}</span>
                     {!r[16] ? <span className="ml-2 text-2xs text-down">stale</span> : null}
+                    <span className="block max-w-[15rem] truncate text-xs text-ink-3" title={r[1] ?? undefined}>
+                      {r[1]?.replace(/ Limited$| Ltd\.?$/i, "")}
+                    </span>
                   </td>
-                  <td className="max-w-[180px] truncate px-2.5 py-2 text-xs text-ink-3">
-                    {r[2] ?? "—"}
+                  <td className="px-2.5 py-2 text-xs text-ink-3">
+                    <span className="block max-w-[11rem] truncate" title={r[2] ?? undefined}>
+                      {r[2] ?? "—"}
+                    </span>
                     <span className="block text-2xs">{CAP_LABEL[r[3] ?? "UNKNOWN"]}</span>
                   </td>
                   <td className="num px-2.5 py-2 text-right text-ink">{price(r[4])}</td>

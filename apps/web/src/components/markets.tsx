@@ -1,5 +1,5 @@
 import type { IndexRow, Mover, SectorRow } from "@/lib/server/queries";
-import { QUADRANT_LABEL, QUADRANT_TONE, TONE_TEXT, int, level, pct, price, score, toneOf } from "@/lib/format";
+import { QUADRANT_LABEL, QUADRANT_TONE, TONE_TEXT, formatNumber, int, level, pct, price, score, toneOf } from "@/lib/format";
 import { SymbolLink } from "./signals";
 
 const QUADRANT_CHIP: Record<string, string> = {
@@ -32,9 +32,9 @@ export function IndexTable({ rows }: { rows: IndexRow[] }) {
             <th className="px-4 py-2.5 sm:px-5 text-left font-normal">Index</th>
             <th className="px-2.5 py-2.5 text-right font-normal">Close</th>
             <th className="px-2.5 py-2.5 text-right font-normal">Day</th>
-            <th className="py-2.5 pr-4 pl-2.5 text-right font-normal sm:pr-2">1 month</th>
-            <th className="hidden px-2.5 py-2.5 text-right font-normal sm:table-cell">3 months</th>
-            <th className="hidden px-4 py-2.5 sm:px-5 text-right font-normal sm:table-cell">1 year</th>
+            <th className="py-2.5 pr-4 pl-2.5 text-right font-normal whitespace-nowrap sm:pr-2">1 month</th>
+            <th className="hidden px-2.5 py-2.5 text-right font-normal whitespace-nowrap sm:table-cell">3 months</th>
+            <th className="hidden px-4 py-2.5 text-right font-normal whitespace-nowrap sm:table-cell sm:px-5">1 year</th>
           </tr>
         </thead>
         <tbody>
@@ -68,7 +68,7 @@ export function MoverList({ rows }: { rows: Mover[] }) {
         <li key={m.symbol} className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 first:border-t-0 sm:px-5">
           <div className="min-w-0">
             <SymbolLink symbol={m.symbol} name={m.name} />
-            <div className="num mt-0.5 text-2xs text-ink-3">₹{m.tradedValueCr == null ? "—" : m.tradedValueCr.toFixed(1)} crore traded</div>
+            <div className="num mt-0.5 text-2xs text-ink-3">₹{formatNumber(m.tradedValueCr, 1)} crore traded</div>
           </div>
           <div className="shrink-0 text-right">
             <div className="num text-sm font-medium text-ink">{price(m.close)}</div>

@@ -102,7 +102,8 @@ export function MarketMood({ regime, history }: { regime: RegimeNow; history: Re
         <p className="mt-2 max-w-[64ch] text-[15px] leading-6 text-ink-2">
           {regime.since && regime.label !== "INSUFFICIENT_DATA" ? (
             <>
-              A {REGIME_TECH[regime.label]} market for <span className="num text-ink">{int(regime.sessionsInRegime)}</span> sessions, since{" "}
+              A {REGIME_TECH[regime.label]} market for <span className="num text-ink">{int(regime.sessionsInRegime)}</span>{" "}
+              {regime.sessionsInRegime === 1 ? "session" : "sessions"}, since{" "}
               {formatDate(regime.since)}.{" "}
             </>
           ) : null}
@@ -260,11 +261,11 @@ export function IndexBoard({ series }: { series: IndexSeries[] }) {
         return (
           <li key={s.name} className="flex items-center gap-3 border-t border-line px-4 py-2.5 first:border-t-0 sm:px-5">
             <div className="min-w-0 flex-1">
-              <div className="truncate text-xs text-ink-3">{isVix ? <Term k="vix" /> : s.name}</div>
+              <div className="text-xs leading-4 text-ink-3">{isVix ? <Term k="vix" /> : s.name}</div>
               <div className="figure text-[17px] leading-6 font-medium text-ink">{level(last?.close)}</div>
             </div>
-            <Sparkline values={s.points.map((p) => p.close)} label={`${s.name}, last ${s.points.length} sessions: ${level(first?.close)} to ${level(last?.close)}`} />
-            <div className="w-[96px] shrink-0 text-right whitespace-nowrap">
+            <Sparkline width={64} values={s.points.map((p) => p.close)} label={`${s.name}, last ${s.points.length} sessions: ${level(first?.close)} to ${level(last?.close)}`} />
+            <div className="w-[88px] shrink-0 text-right whitespace-nowrap">
               <div className={`num text-sm font-medium ${isVix ? "text-ink-2" : TONE_TEXT[toneOf(day)]}`}>
                 {day == null ? "—" : `${day > 0 ? "▲" : day < 0 ? "▼" : ""} ${pct(day)}`}
               </div>

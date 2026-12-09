@@ -221,10 +221,18 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
           <Panel className="lg:col-span-7" title="Levels and returns" lede="Where the price sits among its supports, resistances and averages, and how it has done against the market.">
             <LevelsBlock score={sc} />
           </Panel>
-          <Panel className="lg:col-span-5" title="Fundamentals" lede="Company results, debt, cash flow and valuation.">
+          <Panel
+            className="lg:col-span-5"
+            title="Fundamentals"
+            lede="Company results, debt, cash flow and valuation."
+            source="From the company's results, shareholding and pledge filings with NSE (consolidated where it files them)."
+          >
             <p className="px-4 pb-5 text-sm leading-6 text-ink-2 sm:px-5">
-              Not in the automated pipeline yet: company financials come from StockScans, which needs a sign-in the daily job does not have. Until then the
-              fundamental quality and valuation readings are left out, investment calls are insufficient data, and no call here rests on fundamentals.
+              {sc.components.fundamentalQuality.rules.length
+                ? "Quality and valuation are scored from the company's filings: each rule and its reading are under \"What the score is made of\". A critical red flag blocks every call."
+                : sc.components.fundamentalQuality.note?.startsWith("fundamentals insufficient")
+                  ? `The filings read so far are not enough for a score (${sc.components.fundamentalQuality.note.replace(/^fundamentals insufficient: /, "")}), so the investment call is insufficient data and no call here rests on fundamentals.`
+                  : "This company's results filings have not been read yet, so quality and valuation are left out, the investment call is insufficient data, and no call here rests on fundamentals."}
             </p>
           </Panel>
         </div>

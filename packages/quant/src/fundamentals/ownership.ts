@@ -1,36 +1,10 @@
 import type { IsoDate } from "@fd/core";
-import { addMonths, istDate } from "@fd/core";
+import { addMonths, istDate, perShareBasisFactor, type ShareAction } from "@fd/core";
 import { isNum } from "../series.js";
 import { metric, type Metric } from "./metric.js";
 import type { FundamentalView } from "./view.js";
 
-/** A corporate action that changes the share count without changing ownership (bonus issue, split). */
-export interface ShareAction {
-  exDate: IsoDate;
-  /** Price multiplier, as in CorporateAction: 0.5 for a 1:1 bonus or a 2-for-1 split. */
-  adjustmentFactor: number;
-  actionType?: string;
-}
-
-const COUNT_CHANGING = new Set(["BONUS", "SPLIT"]);
-
-/** Bonus issues and splits only (or every action when the caller gave no types). */
-export function shareCountActions(actions: readonly ShareAction[]): ShareAction[] {
-  return actions.filter((a) => a.adjustmentFactor > 0 && a.adjustmentFactor !== 1 && (a.actionType == null || COUNT_CHANGING.has(a.actionType)));
-}
-
-/**
- * Multiplier that converts a per-share figure on `from`'s share basis to `to`'s basis.
- * A 1:1 bonus between the dates halves EPS: 0.5. Going backwards in time inverts it.
- */
-export function perShareBasisFactor(from: IsoDate, to: IsoDate, actions: readonly ShareAction[]): number {
-  let f = 1;
-  for (const a of shareCountActions(actions)) {
-    if (from < a.exDate && a.exDate <= to) f *= a.adjustmentFactor;
-    else if (to < a.exDate && a.exDate <= from) f /= a.adjustmentFactor;
-  }
-  return f;
-}
+export { perShareBasisFactor, shareCountActions, type ShareAction } from "@fd/core";
 
 /** Promoter and institutional holding, pledge and share-count dilution. */
 export function ownershipMetrics(v: FundamentalView, actions: readonly ShareAction[] | null): Metric[] {

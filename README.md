@@ -23,13 +23,14 @@ end-of-day for history) and is never presented as real-time.
 | 7 | Web app: a private, read-only terminal (command center, trade ideas, scanner, stock pages, markets, backtests, methodology) for phone and desktop, with password sign-in, every figure dated and sourced, and both horizons labelled unvalidated → [docs/WEB.md](docs/WEB.md) | Built and tested in CI on made-up development data; being put online on Vercel's free plan |
 | 8a | Portfolio monitor (a trade ledger with average cost, splits and bonuses applied, value against Nifty 50, risk against the owner's limits, allocation, stops and targets), watchlists with price levels, and risk settings; only a signed-in session can save → [docs/WEB.md](docs/WEB.md#the-owners-data-phase-8) | Built and tested on development data |
 | 8b | Alerts after each daily load: stops and targets reached, watchlist levels, changes of call, market regime, breakouts and breakdowns, unusual volume; an alerts page with an unread count, switches in Settings, and an optional Telegram message → [docs/WEB.md](docs/WEB.md#alerts-phase-8b) | Built and tested on development data |
+| 8c | Fundamentals in the daily calls: every listed company's results filings with NSE (XBRL), shareholding patterns and promoter pledges, read with each daily load into its fundamentals; quality, valuation and critical red flags feed the positional and investment scores → [docs/FUNDAMENTALS.md](docs/FUNDAMENTALS.md#exchange-filings-the-daily-pipelines-source) | Built and tested; filing history loading on GitHub |
 | 9 | Integration testing, security review, performance, deployment | Planned |
 
 ## Layout
 
 ```
 packages/core    domain schemas (zod), IST time, freshness, INR formatting
-packages/data    MCP client, NSE bhavcopy + live providers, NSE classification files, StockScans parsers, data-quality checks
+packages/data    MCP client, NSE bhavcopy + live providers, NSE classification files and company filings (XBRL), StockScans parsers, data-quality checks
 packages/db      Postgres schema (Drizzle), migrations, idempotent repositories, lineage, analytics tables
 packages/quant   indicators, price action, chart patterns, fundamentals, regime and sectors, scoring, signals, risk, backtest: pure functions, no I/O
 apps/ingest      ingestion, analytics, backtest and forward-record CLI / scheduled jobs

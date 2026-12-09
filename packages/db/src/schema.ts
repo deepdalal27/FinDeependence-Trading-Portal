@@ -563,3 +563,124 @@ export const alertState = pgTable("alert_state", {
   session: date("session", { mode: "string" }).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 });
+
+// ------------------------------------------------------------------ company filings (fundamentals source)
+
+/**
+ * Results filings NSE lists for each company (old results format and SEBI's integrated filing), with what became
+ * of each: PENDING until read, PARSED, FAILED (with the reason) or SKIPPED (not needed). One row per XBRL file.
+ */
+export const filings = pgTable(
+  "filings",
+  {
+    id: serial("id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    /** RESULTS (to December 2024) or INTEGRATED (from March 2025). */
+    format: text("format").notNull(),
+    basis: text("basis").notNull(),
+    periodStart: date("period_start", { mode: "string" }),
+    periodEnd: date("period_end", { mode: "string" }).notNull(),
+    audited: boolean("audited"),
+    revision: boolean("revision").notNull().default(false),
+    /** When the exchange broadcast it (or, failing that, when it was filed). */
+    filedAt: timestamp("filed_at", { withTimezone: true, mode: "string" }),
+    xbrlUrl: text("xbrl_url").notNull(),
+    status: text("status").notNull(),
+    error: text("error"),
+    layout: text("layout"),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true, mode: "string" }),
+    runId: uuid("run_id"),
+  },
+  (t) => [uniqueIndex("filings_url_idx").on(t.xbrlUrl), index("filings_symbol_idx").on(t.symbol, t.periodEnd), index("filings_status_idx").on(t.status)],
+);
+
+/**
+ * Statement lines read from the filings, ₹ crore (EPS in ₹, as filed: not restated for later bonus issues or
+ * splits). kind: Q (a quarter), H1, 9M (year to date) or FY. A revised filing replaces the values; filed_at stays
+ * the first time the period was public.
+ */
+export const financialPeriods = pgTable(
+  "financial_periods",
+  {
+    symbol: text("symbol").notNull(),
+    basis: text("basis").notNull(),
+    kind: text("kind").notNull(),
+    periodStart: date("period_start", { mode: "string" }).notNull(),
+    periodEnd: date("period_end", { mode: "string" }).notNull(),
+    layout: text("layout").notNull(),
+    fiscalYearEnd: date("fiscal_year_end", { mode: "string" }),
+    filedAt: timestamp("filed_at", { withTimezone: true, mode: "string" }),
+    xbrlUrl: text("xbrl_url").notNull(),
+    /** Statement lines (only those filed). */
+    values: jsonb("values").notNull(),
+    /** Share count, face value, profit to owners, lender ratios, audit status, issues found. */
+    extra: jsonb("extra").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    runId: uuid("run_id"),
+  },
+  (t) => [primaryKey({ columns: [t.symbol, t.basis, t.kind, t.periodEnd] })],
+);
+
+/** Shareholding pattern per quarter: promoter and public holding from NSE's listing (FII and DII when read). */
+export const shareholdingQuarters = pgTable(
+  "shareholding_quarters",
+  {
+    symbol: text("symbol").notNull(),
+    periodEnd: date("period_end", { mode: "string" }).notNull(),
+    filedAt: timestamp("filed_at", { withTimezone: true, mode: "string" }),
+    promoterPct: doublePrecision("promoter_pct"),
+    publicPct: doublePrecision("public_pct"),
+    fiiPct: doublePrecision("fii_pct"),
+    diiPct: doublePrecision("dii_pct"),
+    governmentPct: doublePrecision("government_pct"),
+    shareholders: doublePrecision("shareholders"),
+    totalShares: doublePrecision("total_shares"),
+    xbrlUrl: text("xbrl_url"),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    runId: uuid("run_id"),
+  },
+  (t) => [primaryKey({ columns: [t.symbol, t.periodEnd] })],
+);
+
+/** Promoter pledges as NSE publishes them (latest disclosure per company), kept per shareholding date. */
+export const pledgeSnapshots = pgTable(
+  "pledge_snapshots",
+  {
+    symbol: text("symbol").notNull(),
+    asOf: date("as_of", { mode: "string" }).notNull(),
+    promoterPledgedPct: doublePrecision("promoter_pledged_pct"),
+    promoterPct: doublePrecision("promoter_pct"),
+    allPledgedPct: doublePrecision("all_pledged_pct"),
+    totalShares: doublePrecision("total_shares"),
+    filedAt: timestamp("filed_at", { withTimezone: true, mode: "string" }),
+    retrievedAt: timestamp("retrieved_at", { withTimezone: true, mode: "string" }).notNull(),
+    runId: uuid("run_id"),
+  },
+  (t) => [primaryKey({ columns: [t.symbol, t.asOf] })],
+);
+
+/** Which companies' filing history has been listed and read (the backfill's progress). */
+export const filingBackfill = pgTable("filing_backfill", {
+  symbol: text("symbol").primaryKey(),
+  listedAt: timestamp("listed_at", { withTimezone: true, mode: "string" }),
+  filings: integer("filings"),
+  doneAt: timestamp("done_at", { withTimezone: true, mode: "string" }),
+  error: text("error"),
+});
+
+/**
+ * Each company's fundamentals bundle (statements, shareholding, snapshot) assembled from the tables above, with
+ * month-end closes for its P/E history: gzip-compressed JSON in base64, so the daily analytics read stays small.
+ * Re-assembled when its filings, pledges or share-scaling actions change, and at least once a month.
+ */
+export const fundamentalBundles = pgTable("fundamental_bundles", {
+  symbol: text("symbol").primaryKey(),
+  assembledAt: timestamp("assembled_at", { withTimezone: true, mode: "string" }).notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  basis: text("basis"),
+  layout: text("layout"),
+  latestPeriod: date("latest_period", { mode: "string" }),
+  payload: text("payload").notNull(),
+  bytes: integer("bytes").notNull(),
+  runId: uuid("run_id"),
+});

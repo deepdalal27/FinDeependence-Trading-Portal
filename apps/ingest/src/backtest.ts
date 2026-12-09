@@ -479,7 +479,7 @@ function summarize(
             "History depth differs by stock: the 1,000 most traded stocks today have five years of bars, the others two, so the earlier years hold only stocks that are liquid today (a selection bias)",
             "Sector composites are built from the stored stocks under today's labels, so they share the survivorship bias",
           ]),
-      "No fundamentals: the positional calls rest on technical evidence only, as in the daily job",
+      "No fundamentals: the positional calls here rest on technical evidence only (the daily calls also weigh fundamentals where a company's filings have been read)",
       "Prices are adjusted for splits and bonuses, not dividends: returns are price returns; demergers have no adjustment factor",
       "Fills are judged on daily bars with the worse case assumed inside a session; circuit limits and partial fills are not modelled",
     ],

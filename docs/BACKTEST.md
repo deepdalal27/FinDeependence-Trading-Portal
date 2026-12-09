@@ -207,8 +207,9 @@ Each run lists them with its results (`biases`):
    only stocks that are liquid today (a selection bias on top of survivorship). Index history before December 2024
    comes from NSE's daily index files (see [DATA_PIPELINE.md](DATA_PIPELINE.md)). Results by fold show whether
    they hold in each period.
-4. **No fundamentals.** Positional calls rest on technical evidence only, as in the daily job, and the investment
-   horizon cannot be tested.
+4. **No fundamentals.** The backtest's positional calls rest on technical evidence only, while the daily calls also
+   weigh fundamentals where a company's filings have been read; the investment horizon cannot be tested yet (a
+   point-in-time backtest with the filings is planned).
 5. **Missing sessions.** A session without a file (archive) or without a regular bar (stored, see
    [DATA_PIPELINE.md](DATA_PIPELINE.md)) is stepped over by the simulator, so a stop on such a day is applied late.
 6. **Daily bars.** Fills assume the worse case inside a session; circuit limits, partial fills and market impact

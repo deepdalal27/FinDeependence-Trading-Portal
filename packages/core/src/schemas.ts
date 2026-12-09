@@ -15,6 +15,7 @@ export const DataSource = z.enum([
   "NSE_LIVE_MCP", // NSE public MCP: delayed live snapshot (1–3 min)
   "STOCKSCANS_MCP", // StockScans MCP (fundamentals, classifications)
   "NSE_PUBLIC_FILES", // CSV files NSE publishes for download: index constituent lists (NSE Indices) and the equity list
+  "NSE_FILINGS", // company filings NSE publishes: results and integrated filings (XBRL), shareholding, pledges
   "DERIVED", // computed in this application from the sources above
 ]);
 export type DataSource = z.infer<typeof DataSource>;

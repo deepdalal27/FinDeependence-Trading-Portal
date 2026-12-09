@@ -1,9 +1,12 @@
 # Fundamental research engine (Phase 3c)
 
-`packages/data/src/stockscans` reads StockScans' financial statements, ratios, shareholding and peers into typed
-records. `packages/quant/src/fundamentals` turns them into growth, profitability, financial health, quality,
-lender, ownership and valuation metrics, a DCF where the history supports one, and red flags. The engine is pure
-functions with no I/O, so every number can be recomputed from the inputs.
+Two readers fill the same typed records. `packages/data/src/nse/filings` reads the companies' own results filings
+with NSE (XBRL), their shareholding patterns and promoter pledges: this is what the daily pipeline uses (below,
+"Exchange filings"). `packages/data/src/stockscans` reads StockScans' financial statements, ratios, shareholding and
+peers, for research with the owner's sign-in and as the planned cross-check. `packages/quant/src/fundamentals` turns
+either into growth, profitability, financial health, quality, lender, ownership and valuation metrics, a DCF where
+the history supports one, and red flags. The engine is pure functions with no I/O, so every number can be
+recomputed from the inputs.
 
 Every metric carries its value **or the reason it is missing**, its formula, the period it covers, whether it is
 *reported* by the source or *calculated* here, and notes where a reading needs care (an exceptional item, a
@@ -13,7 +16,7 @@ closing balance used for want of an opening one). A missing input gives a missin
 the reasons, when there are no annual statements, fewer than two fiscal years, no revenue or PAT in the latest
 year, or when the latest annual statements are more than 18 months older than the analysis date.
 
-## Data and how it is read
+## StockScans: data and how it is read
 
 | StockScans tool | Used for |
 |---|---|
@@ -53,10 +56,90 @@ metrics that mean something for it (below).
   depreciation = PBT (lenders: financing profit + other income − depreciation = PBT), PBT − tax = PAT, and the
   balance sheet balances. Mismatches beyond rounding are flagged. All five recorded companies pass.
 
-**For the hosted app:** StockScans is reached with Deep's own sign-in, which a deployed server cannot use. How the
-app gets fundamentals in production is an open decision (ask StockScans for API access, a Claude-assisted import,
-or another free source such as exchange XBRL filings). The engine does not depend on the source: anything that
-fills the same records works.
+StockScans is reached with the owner's own sign-in, which the unattended daily job cannot use, so the daily calls
+read the exchange filings instead.
+
+## Exchange filings (the daily pipeline's source)
+
+Listed companies file their quarterly results with NSE as XBRL: the old results format up to the quarter to
+December 2024, and SEBI's integrated filing from the quarter to March 2025. Both use the same element names, so one
+parser reads them (`readResultsFiling`). The listings and files are public and free; the job `pnpm ingest filings`
+(a step of the daily load) reads them from GitHub's runners. Amounts are filed in rupees and stored in ₹ crore.
+
+**Which filings are read, per company** (`selectFilings` in `apps/ingest/src/filings.ts`):
+
+- **One basis:** consolidated, unless the company's consolidated results stopped more than a year before its
+  standalone ones; then standalone. The bundle records which.
+- **Three years of quarters and six fiscal years** (the fourth-quarter filing carries the year): enough for TTM, the
+  year-earlier quarter, the trend, and five-year growth. Banks also get two years of standalone quarters, because
+  their NPA and capital ratios are filed only there.
+- **The latest revision** of each period replaces the original; the period keeps the original's filing date, which
+  is when the market first saw it (point in time).
+- New filings of every company are listed with each daily load (with two days of overlap); a company's whole
+  history is read once, most traded companies first (`--filings-backfill`, and the workflow "Company filings
+  backfill"). A file that cannot be fetched is tried again on the next run; one that is missing (404) or cannot be
+  parsed is recorded as failed, with the reason.
+
+**How a filing becomes periods** (`results.ts`, `assemble.ts`):
+
+- **Layouts by file:** industrial (`INDAS_`), banks (`BANKING_`, Indian GAAP lines: interest earned and expended,
+  operating expenses, provisions, deposits, advances) and NBFCs (`NBFC_INDAS_`). Insurers' filings are not mapped.
+- **Contexts:** the quarter, the year to date and the balance date. A context's own dates are sometimes wrong (a
+  year-to-date context dated as the quarter); the reporting-period facts inside each context are trusted instead.
+  Many files of 2018 to 2023 (most fourth-quarter results, and banks' results) name these contexts in their figures
+  without writing them. They are read by the names NSE's filing utility gives them ("One": the quarter, "Four": the
+  year to date; "D": a period, "I": the balance date), dated from the filing: the reporting date, the fiscal year's
+  start, and the quarter's three months when the filing does not give the quarter's start. Other unwritten
+  contexts are not read.
+- A filing gives its **quarter**, and its **year to date** when that is longer (half year, nine months, the year).
+  The balance sheet and the cash flow go with the year to date: second- and fourth-quarter filings carry them, so
+  the balance sheet is half-yearly. A fourth quarter filed only as part of the year is **derived** as the year less
+  the nine months (flow lines only), and marked so in the period's reported figures.
+- **Profit is the owners' share** (profit attributable to owners of the parent), which matches EPS; profit including
+  non-controlling interests is kept beside it. Cash-flow outflows are filed as positive numbers and keep that sign.
+- **Checks:** a filing whose amounts are in the wrong unit (profit ÷ EPS implies a share count 50 times or more away
+  from the paid-up count, as when lakhs are typed as rupees) is rejected (`UNIT_MISMATCH`). The share count (paid-up
+  capital ÷ face value) is left out, and the figures kept, when it is not a listed company's (outside 10^4 to
+  5 × 10^11 shares, or a face value that is not a round amount) or when profit ÷ EPS misses it by more than half or
+  double (`SHARE_COUNT_UNCLEAR`; seen in real filings: a figure typed as the face value, a paid-up value off by a stray
+  scale). The comparison is skipped when EPS and profit differ in sign, as distributions on perpetual securities can
+  make them. One whose profit and loss or balance sheet does not add up, or that has no revenue line, is kept and its
+  period carries the warning (`PNL_IDENTITY`, `BALANCE_SHEET_IDENTITY`, `NO_REVENUE`).
+- **Bank ratios** are filed as fractions (gross NPA 0.0111 = 1.11%). They are kept only when plausible: CET1 between
+  4% and 60% (or, without CET1, gross NPA at least 0.05%) and net NPA not above gross; otherwise they are dropped
+  with a `LENDER_RATIO_SCALE` note (one bank filed CET1 divided by 100 twice). Consolidated bank filings fill these
+  ratios with zeros, which are read as missing. Banks file CET1 and Additional Tier 1 but rarely the total capital
+  adequacy ratio, so the low-capital red flag is assessed only when it is filed. The return on assets is per quarter
+  and not used.
+- **EPS is restated** to the share basis at assembly for bonus issues and splits after the filing date, with the
+  exchange's corporate-action factors (the figure as filed is kept). **Shares outstanding** are paid-up equity
+  capital ÷ face value from the latest filing, and a year and two years earlier, restated the same way. A count that
+  doubles or halves in two years with no bonus or split on record is treated as a missing corporate action: the
+  earlier counts are left out rather than flagged as dilution.
+- **Shareholding:** promoter and public holding from NSE's shareholding-pattern listing (quarter ends only; event
+  filings in between are skipped). Foreign and domestic institutional holding are not read from filings yet.
+- **Pledges:** NSE's list of promoter pledges for all companies, matched to symbols by company name without case,
+  punctuation or "Limited" (a name two companies share matches neither). Stored when the figures change, so a year
+  of runs gives the pledge a year ago.
+- **Not in filings:** dividend per share (the engine falls back to the dividends paid in the cash-flow statement),
+  the peer table, the source's own P/E medians, NIM and CASA.
+
+**Stored** (migration 0008): `filings` (every listed filing and its status), `financial_periods` (statement lines
+per period), `shareholding_quarters`, `pledge_snapshots`, `filing_backfill` (which companies' histories are done)
+and `fundamental_bundles`: each company's assembled bundle with six years of month-end closes as traded (for its
+own P/E history), gzip-compressed, about 5 KB. A bundle is assembled again when its filings, holdings, pledges or
+bonus and split records change, when the assembly code changes, and at least every 90 days.
+
+**In the daily calls:** after the filings step, the analytics decodes each scored stock's bundle and runs this
+engine at the latest close (unadjusted, as traded; the P/E history uses closes adjusted for later splits and
+bonuses). The quality and valuation components feed the positional (25% of the weight) and investment (60%)
+composites, and a critical red flag blocks every horizon ([SCORING.md](SCORING.md)). Swing calls do not use
+fundamentals. A stock whose filings have not been read gets no investment call and says so.
+
+**Checked:** synthetic filings in both formats through the whole path, filing to call (unit tests); and on
+GitHub's runners against real filings (`filings.live.test.ts` and the NSE live check): Polycab's FY24
+consolidated profit attributable to owners ₹1,784.05 crore and basic EPS ₹118.93 as filed; SBI's standalone NPA
+and CET1 ratios in range; shareholding and the pledge list.
 
 ## Point in time
 
@@ -237,7 +320,10 @@ not carry. The engine does not pretend to have checked them.
 
 ## Known limits
 
-- One statement source; no cross-check against exchange XBRL filings yet.
+- Two statement readers, not yet cross-checked against each other: the daily calls use exchange filings; StockScans
+  (research, with the owner's sign-in) is the planned cross-check.
+- From filings: no foreign or domestic institutional holding yet, no dividend per share, no NIM or CASA for banks,
+  and the balance sheet only every half year.
 - Point-in-time in timing only; restated history is used as restated.
 - NBFC loan book approximated by total assets; credit costs and provisioning coverage not available.
 - Liquid investments outside cash equivalents are not netted from debt; ROIC keeps treasury investments in the

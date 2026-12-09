@@ -207,8 +207,8 @@ export default async function BacktestsPage() {
             open positions, so it shows what the calls would have done to an account, against simply holding Nifty 50.
           </li>
           <li>
-            <span className="font-medium text-ink">Investment calls</span> ({HORIZON_SPAN.INVESTMENT}) are not backtested: they need fundamentals, which
-            the automated data does not have yet.
+            <span className="font-medium text-ink">Investment calls</span> ({HORIZON_SPAN.INVESTMENT}) are not backtested yet: a fair test needs each company&apos;s
+            filings as they were known on every past day, which is still to be built.
           </li>
         </ul>
         <div className="border-t border-line px-4 py-3 sm:px-5">

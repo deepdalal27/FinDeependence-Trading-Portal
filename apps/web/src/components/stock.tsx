@@ -300,7 +300,7 @@ export function ScoreSummary({ score: sc }: { score: StockScore }) {
     {
       label: "Fundamental",
       value: sc.summary.fundamental,
-      note: sc.summary.fundamental == null ? "No company financials in the data yet" : "Company quality and valuation",
+      note: sc.summary.fundamental == null ? "Not scored: too little read from the company's filings yet" : "Company quality and valuation",
       tone: scoreTone(sc.summary.fundamental) ?? "neutral",
     },
     { label: "Risk", value: sc.summary.risk, note: "Higher is riskier", tone: riskTone(sc.summary.risk) },
@@ -353,7 +353,7 @@ export function ComponentTable({ score: sc }: { score: StockScore }) {
               <tr key={k} className="border-t border-line align-top first:border-t-0">
                 <td className="px-4 py-2.5 sm:px-5">
                   <div className="text-ink">{COMPONENT_LABELS[k]}</div>
-                  {c?.note ? <div className="text-2xs text-ink-3">{/no fundamental data/.test(c.note) ? "Not assessed: no company financials yet" : c.note}</div> : null}
+                  {c?.note ? <div className="text-2xs text-ink-3">{/no fundamental data|results filings have not been read/.test(c.note) ? "Not assessed: the company's filings have not been read yet" : c.note}</div> : null}
                 </td>
                 <td className="px-2.5 py-3">
                   <ScoreBar value={c?.score ?? null} label={COMPONENT_LABELS[k]} />

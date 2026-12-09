@@ -200,7 +200,7 @@ export default async function AlertsPage() {
             Change in Settings
           </Link>
         }
-        source="Not covered: company announcements, results and other changes in fundamentals (the portal has no feed of them yet), and moves during the session."
+        source="Not covered: company announcements, new results and other changes in fundamentals (no alerts are made from them yet), and moves during the session."
       >
         <dl className="grid gap-x-8 gap-y-4 px-4 pb-4 text-sm sm:grid-cols-2 sm:px-5">
           <div>

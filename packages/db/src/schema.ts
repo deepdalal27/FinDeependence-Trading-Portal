@@ -683,7 +683,28 @@ export const fundamentalBundles = pgTable("fundamental_bundles", {
   payload: text("payload").notNull(),
   bytes: integer("bytes").notNull(),
   runId: uuid("run_id"),
+  /** Where the bundle came from: NSE_FILINGS (stored filings, no longer collected) or UPSTOX_API. */
+  source: text("source").notNull().default("NSE_FILINGS"),
 });
+
+/**
+ * The last time each company was read from a fundamentals source, and what came of it, so a night's job reads the
+ * companies that are due and does not ask again for one the source has nothing for. Outcomes: stored, kept (the
+ * stored bundle is as recent), no_isin, no_data, failed.
+ */
+export const fundamentalReads = pgTable(
+  "fundamental_reads",
+  {
+    source: text("source").notNull(),
+    symbol: text("symbol").notNull(),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true, mode: "string" }).notNull(),
+    outcome: text("outcome").notNull(),
+    /** The reader's version: a new version reads every company again. */
+    readerVersion: integer("reader_version").notNull(),
+    runId: uuid("run_id"),
+  },
+  (t) => [primaryKey({ columns: [t.source, t.symbol] })],
+);
 
 // ---------------------------------------------------------------- connected accounts (StockScans)
 //

@@ -8,7 +8,7 @@ import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { EQUITY_SERIES } from "./analytics.js";
 import type { Db } from "./client.js";
 import { excluded } from "./repo.js";
-import { corporateActions, dailyBars, filingBackfill, filings, financialPeriods, fundamentalBundles, pledgeSnapshots, shareholdingQuarters } from "./schema.js";
+import { corporateActions, dailyBars, filingBackfill, filings, financialPeriods, fundamentalBundles, fundamentalReads, pledgeSnapshots, shareholdingQuarters } from "./schema.js";
 
 const BATCH = 500;
 
@@ -341,18 +341,68 @@ export interface BundleInput {
   layout: string | null;
   latestPeriod: IsoDate | null;
   payload: string;
+  /** NSE_FILINGS when omitted. */
+  source?: string;
 }
 
 export async function upsertBundles(db: Db, rows: readonly BundleInput[], runId: string | null): Promise<number> {
   return inBatches(lastPerKey(rows, (r) => r.symbol), (b) =>
     db
       .insert(fundamentalBundles)
-      .values(b.map((r) => ({ ...r, bytes: r.payload.length, runId })))
+      .values(b.map((r) => ({ ...r, source: r.source ?? "NSE_FILINGS", bytes: r.payload.length, runId })))
       .onConflictDoUpdate({
         target: fundamentalBundles.symbol,
-        set: excluded(fundamentalBundles, ["assembledAt", "fingerprint", "basis", "layout", "latestPeriod", "payload", "bytes", "runId"]),
+        set: excluded(fundamentalBundles, ["assembledAt", "fingerprint", "basis", "layout", "latestPeriod", "payload", "bytes", "runId", "source"]),
       }),
   );
+}
+
+export interface BundleMeta {
+  source: string;
+  assembledAt: string;
+  latestPeriod: IsoDate | null;
+  fingerprint: string;
+}
+
+/** Where each stored bundle came from, when it was assembled and its latest period (no payloads). */
+export async function readBundleMeta(db: Db): Promise<Map<string, BundleMeta>> {
+  const rows = await db
+    .select({ symbol: fundamentalBundles.symbol, source: fundamentalBundles.source, assembledAt: fundamentalBundles.assembledAt, latestPeriod: fundamentalBundles.latestPeriod, fingerprint: fundamentalBundles.fingerprint })
+    .from(fundamentalBundles);
+  return new Map(rows.map(({ symbol, ...r }) => [symbol, r]));
+}
+
+// ---------- reads from a fundamentals source ----------
+
+export interface FundamentalRead {
+  symbol: string;
+  attemptedAt: string;
+  outcome: string;
+  readerVersion: number;
+}
+
+export async function readFundamentalReads(db: Db, source: string): Promise<Map<string, FundamentalRead>> {
+  const rows = await db
+    .select({ symbol: fundamentalReads.symbol, attemptedAt: fundamentalReads.attemptedAt, outcome: fundamentalReads.outcome, readerVersion: fundamentalReads.readerVersion })
+    .from(fundamentalReads)
+    .where(eq(fundamentalReads.source, source));
+  return new Map(rows.map((r) => [r.symbol, r]));
+}
+
+export async function recordFundamentalReads(db: Db, source: string, rows: readonly FundamentalRead[], runId: string | null): Promise<number> {
+  return inBatches(lastPerKey(rows, (r) => r.symbol), (b) =>
+    db
+      .insert(fundamentalReads)
+      .values(b.map((r) => ({ ...r, source, runId })))
+      .onConflictDoUpdate({ target: [fundamentalReads.source, fundamentalReads.symbol], set: excluded(fundamentalReads, ["attemptedAt", "outcome", "readerVersion", "runId"]) }),
+  );
+}
+
+/** Per source: companies with a stored bundle, and when the last one was assembled. */
+export async function bundleCountsBySource(db: Db): Promise<Array<{ source: string; companies: number; lastAssembledAt: string | null }>> {
+  const res = (await db.execute(sql`select ${fundamentalBundles.source} as source, count(*)::int as companies, max(${fundamentalBundles.assembledAt})::text as last
+    from ${fundamentalBundles} group by ${fundamentalBundles.source} order by 1`)) as unknown as { rows: Array<{ source: string; companies: number; last: string | null }> };
+  return res.rows.map((r) => ({ source: r.source, companies: Number(r.companies), lastAssembledAt: r.last }));
 }
 
 /** Stored bundle payloads (compressed), of these companies or of all. */
@@ -380,5 +430,56 @@ export async function readMonthEndCloses(db: Db, symbols: readonly string[], fro
     }
   });
   for (const list of out.values()) list.sort((a, b) => a.date.localeCompare(b.date));
+  return out;
+}
+
+/**
+ * Companies whose fundamentals matter first: held (net quantity above zero), on a watchlist, or with a BUY or
+ * STRONG BUY call at the latest scored session. Holdings first, then watchlists, then calls by composite score.
+ */
+export async function readFocusSymbols(db: Db): Promise<string[]> {
+  const res = (await db.execute(sql`
+    with held as (
+      select symbol, 1 as grp, 0::float8 as score from portfolio_trades
+      group by symbol having sum(case when side = 'BUY' then quantity else -quantity end) > 0
+    ), watched as (
+      select distinct symbol, 2 as grp, 0::float8 as score from watchlist_items
+    ), calls as (
+      select symbol, 3 as grp, max(coalesce(composite, 0))::float8 as score from signals
+      where recommendation in ('BUY', 'STRONG_BUY') and date = (select max(date) from signals)
+      group by symbol
+    )
+    select symbol, min(grp) as grp, max(score) as score from (select * from held union all select * from watched union all select * from calls) x
+    group by symbol order by min(grp), max(score) desc, symbol`)) as unknown as { rows: Array<{ symbol: string }> };
+  return res.rows.map((r) => r.symbol);
+}
+
+export interface CompanyIdentity {
+  symbol: string;
+  name: string | null;
+  /** From the instrument record, else the latest stored classification. */
+  isin: string | null;
+}
+
+/** Name and ISIN of every NSE instrument, as stored. */
+export async function readCompanyIdentities(db: Db): Promise<Map<string, CompanyIdentity>> {
+  const res = (await db.execute(sql`
+    select i.symbol, i.name, coalesce(i.isin, c.isin) as isin
+    from instruments i
+    left join lateral (select isin from instrument_classifications ic where ic.symbol = i.symbol and ic.isin is not null order by ic.valid_from desc limit 1) c on true
+    where i.exchange = 'NSE'`)) as unknown as { rows: Array<{ symbol: string; name: string | null; isin: string | null }> };
+  return new Map(res.rows.map((r) => [r.symbol, r]));
+}
+
+/** The latest close (as traded) of each of these symbols. */
+export async function readLastCloses(db: Db, symbols: readonly string[]): Promise<Map<string, { date: IsoDate; close: number }>> {
+  const out = new Map<string, { date: IsoDate; close: number }>();
+  await inBatches(symbols, async (b) => {
+    const res = (await db.execute(sql`
+      select distinct on (${dailyBars.symbol}) ${dailyBars.symbol} as symbol, ${dailyBars.date}::text as date, ${dailyBars.close} as close
+      from ${dailyBars} where ${inArray(dailyBars.symbol, [...b])} and ${inArray(dailyBars.series, [...EQUITY_SERIES])}
+      order by ${dailyBars.symbol}, ${dailyBars.date} desc`)) as unknown as { rows: Array<{ symbol: string; date: string; close: number | string }> };
+    for (const r of res.rows) out.set(r.symbol, { date: r.date, close: Number(r.close) });
+  });
   return out;
 }

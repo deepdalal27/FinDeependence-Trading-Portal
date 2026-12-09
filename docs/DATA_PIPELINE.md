@@ -10,9 +10,45 @@ item 9), so since 9 December 2026 nothing here downloads from nseindia.com, its 
 classification, index-archive and company-filings steps left the daily load, and the filings backfill workflow and
 the backtest's archive universe were removed. What those steps stored before stays in the database as of that day
 (the stock classification, index history from December 2020, the filings of the first 26 companies). The code that
-read them stays in the repository, unused. Company fundamentals and announcements are to come
-from StockScans through the owner's login (the owner's choice, 9 December 2026). The sections below on NSE's
-files describe how those steps worked.
+read them stays in the repository, unused. Company fundamentals come from StockScans through the owner's own login,
+by a sync on the owner's computer ([StockScans sync](#stockscans-sync-on-the-owners-computer)), and optionally
+from Upstox's fundamentals API ([Upstox](#upstox-fundamentals-optional)). The sections below on NSE's files
+describe how those steps worked.
+
+## StockScans sync on the owner's computer
+
+StockScans lets "an MCP app on your computer" connect with the person's own login and refuses the hosted portal,
+so the fundamentals sync runs on the owner's computer (`apps/ingest/src/stockscans-sync.ts`) and writes to the
+portal's database. The daily analytics then use the bundles even while the computer is off.
+
+1. Once: put the portal's database address in `.env` at the repository root (`DATABASE_URL=`; the owner pastes it,
+   it is never committed or shared), then run `pnpm ingest stockscans-sync --sign-in`. It registers the sync with
+   StockScans once (shown there as "FinDeependence sync (on your computer)"), opens StockScans' Allow page and waits
+   on `http://127.0.0.1:53917/callback` (RFC 8252 loopback redirect; PKCE, state and issuer checked). The client and
+   tokens go to `~/.findeependence/stockscans.json` (override: `FD_STOCKSCANS_FILE`), readable by the owner only.
+2. Each evening, before the daily load (20:47 IST): `pnpm ingest stockscans-sync`, for example from Windows Task
+   Scheduler. It refuses to run without `DATABASE_URL`, so it never fills a local stand-in by mistake.
+
+Which companies: holdings, watchlists and the latest BUY calls first (every 3 days), then companies never read, most
+traded first, then the oldest reads (every 14 days); a company StockScans does not list is asked again after 30
+days, a failed one after 20 hours (`apps/ingest/src/fundamentals-due.ts`, shared with Upstox). Each company is about
+6 tool calls (annual and quarterly statements, ratios, shareholding, peers, and asset quality for lenders), paced to
+40 calls a minute of StockScans' 60 across all the owner's apps, for at most 30 minutes a run. The run stops for the
+day when StockScans says the day's allowance is used up (no read is recorded, so the company comes first next
+time), waits a minute once when asked to slow down, renews a refused token once, and when StockScans refuses the
+renewal raises an alert in the portal asking the owner to sign in again. Bundles from another source with later
+results are kept; an unchanged company is not written again. The log shows counts only. StockScans' terms ask for
+consent to store its data: the owner takes that on (data-policy, 9 December 2026), and its data never goes into
+this repository or the public Actions logs.
+
+## Upstox fundamentals (optional)
+
+With the repository secret `UPSTOX_ANALYTICS_TOKEN` (Upstox's free, read-only analytics token, valid a year; needs
+an Upstox account), the daily load's `fundamentals (Upstox)` step reads statements, results, shareholding and
+ratios from Upstox's fundamentals API (`packages/data/src/upstox/`, `apps/ingest/src/fundamentals-upstox.ts`) by
+the same refresh rules, one request every 1.1 seconds, at most 25 minutes. Without the token it does nothing. Alerts
+warn 30, 7 and 1 days before the token runs out and when Upstox refuses it. Upstox's data is for the account
+holder's private use: never shown to others, never in the repository or logs. `pnpm ingest fundamentals` runs it alone.
 
 ## Flow
 
@@ -236,6 +272,9 @@ pnpm ingest forward                      # paper record: what every new buy sign
 pnpm ingest alerts                       # checks the owner's holdings, watchlists and the regime (see WEB.md)
 pnpm ingest notify [--test]              # sends the new alerts by Telegram; --test sends a test message only
 pnpm ingest daily --max-minutes 100      # scheduled update + resumable backfill (see above)
+pnpm ingest fundamentals                 # company results from Upstox (needs UPSTOX_ANALYTICS_TOKEN)
+pnpm ingest stockscans-sync --sign-in    # on the owner's computer, once: connect StockScans
+pnpm ingest stockscans-sync              # on the owner's computer: company results from StockScans
 pnpm ingest quality                      # recent runs, database size and data-quality issues
 pnpm test:live                           # proves the NSE endpoints are reachable from this machine
 ```

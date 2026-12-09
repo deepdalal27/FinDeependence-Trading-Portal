@@ -171,5 +171,6 @@ export function priorYear(v: FundamentalView, p: FiscalPeriod): FiscalPeriod | n
 /** The last `n` fiscal years (fewer when the history is shorter). */
 export const lastYears = (v: FundamentalView, n: number): FiscalPeriod[] => v.years.slice(-n);
 
+/** Shareholders' equity: equity capital + reserves, or the total when the source reports only that. */
 export const equityOf = (x: StatementValues): number | null =>
-  x.equityCapital != null && x.reserves != null ? x.equityCapital + x.reserves : null;
+  x.equityCapital != null && x.reserves != null ? x.equityCapital + x.reserves : (x.totalEquity ?? null);

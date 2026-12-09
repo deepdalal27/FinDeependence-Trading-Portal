@@ -69,17 +69,21 @@ export function valuationMetrics(v: FundamentalView, ctx: ValuationContext, epsC
 
   out.push(metric({ key: "marketCapCr", section: S, label: "Market capitalisation", unit: "inr_cr", period: P, value: mcap, formula: "price × shares outstanding", reason: "share count not available" }));
 
-  const ttmEps = ttm && isNum(ttm.v.eps) ? ttm.v.eps * ctx.epsBasisFactor : null;
+  // Quarterly results that carry no EPS (Upstox's give revenue and profit only): the latest fiscal year's EPS stands in.
+  const yearEps = ttm && !isNum(ttm.v.eps) && last && isNum(last.v.eps) ? last : null;
+  const epsOf = yearEps ?? ttm;
+  const ttmEps = yearEps ? yearEps.v.eps! * ctx.epsBasisFactor : ttm && isNum(ttm.v.eps) ? ttm.v.eps * ctx.epsBasisFactor : null;
   const lastExc = last?.v.exceptionalItems;
   const material = last && isNum(lastExc) && isNum(last.v.pbt) && last.v.pbt !== 0 && Math.abs(lastExc) >= MATERIAL_EXCEPTIONAL_SHARE * Math.abs(last.v.pbt);
   const pe = isNum(ttmEps) && ttmEps > 0 ? close / ttmEps : null;
   out.push(
     metric({
-      key: "pe", section: S, label: "Price to earnings", unit: "x", period: ttm ? `${P}, EPS ${ttm.label}` : P, value: pe,
+      key: "pe", section: S, label: "Price to earnings", unit: "x", period: epsOf ? `${P}, EPS ${epsOf.label}` : P, value: pe,
       formula: "price ÷ trailing 12-month EPS",
       reason: !ttm ? "no earnings data" : isNum(ttmEps) ? "trailing earnings not positive" : "EPS not published",
       note: [
         ttm?.source === "fiscal-year" ? "latest fiscal-year EPS used: quarterly results not available" : null,
+        yearEps ? "latest fiscal-year EPS used: the quarterly results carry no EPS" : null,
         material ? `${last!.label} profit includes exceptional items of ${crore(lastExc!)}; see core P/E` : null,
       ].filter(Boolean).join("; ") || null,
     }),

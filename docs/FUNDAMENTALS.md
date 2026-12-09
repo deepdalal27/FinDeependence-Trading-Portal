@@ -58,8 +58,13 @@ metrics that mean something for it (below).
   depreciation = PBT (lenders: financing profit + other income − depreciation = PBT), PBT − tax = PAT, and the
   balance sheet balances. Mismatches beyond rounding are flagged. All five recorded companies pass.
 
-StockScans is reached with the owner's own sign-in, which the unattended daily job cannot use yet: a connect page in
-the portal (the owner signs in once) is the next step. Until then the daily calls have no fundamentals.
+StockScans is reached with the owner's own sign-in. StockScans refuses the hosted portal but lets an app on the
+owner's computer connect, so a sync there reads the bundles each evening and stores them in the portal's database
+(source STOCKSCANS_MCP), where the daily calls use them ([DATA_PIPELINE.md](DATA_PIPELINE.md#stockscans-sync-on-the-owners-computer)).
+Upstox's fundamentals API is an optional second source (source UPSTOX_API, mapped in `packages/data/src/upstox`:
+Upstox gives total equity only, so `totalEquity` stands in for capital + reserves; EPS is restated to today's share
+basis from Upstox's implied share counts and the stored bonus and split actions; a quarter's category is used only
+when its year adds up to the full statement's line within 1%).
 
 ## Exchange filings (the daily pipeline's source)
 
@@ -326,8 +331,9 @@ not carry. The engine does not pretend to have checked them.
 
 ## Known limits
 
-- No fundamentals in the daily calls at present: the exchange filings are no longer collected automatically
-  (NSE's website terms), and StockScans needs the owner's sign-in in the pipeline, which is being built.
+- Fundamentals reach the daily calls only for companies the StockScans sync (on the owner's computer) or Upstox
+  has read: the exchange filings are no longer collected automatically (NSE's website terms). The sync reads about
+  300 companies a run, so the whole universe takes some days, focus companies first.
 - From filings: no foreign or domestic institutional holding yet, no dividend per share, no NIM or CASA for banks,
   and the balance sheet only every half year.
 - Point-in-time in timing only; restated history is used as restated.

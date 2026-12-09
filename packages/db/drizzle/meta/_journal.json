@@ -71,6 +71,13 @@
       "when": 1796817512853,
       "tag": "0009_oauth_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796838052913,
+      "tag": "0010_upstox_fundamentals",
+      "breakpoints": true
     }
   ]
 }

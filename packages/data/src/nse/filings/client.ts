@@ -12,7 +12,12 @@ import { promisify } from "node:util";
 import { istDate, parseNseTimestamp, type IsoDate } from "@fd/core";
 import { RateLimiter, withRetry } from "../../mcp/limiter.js";
 
-const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+/**
+ * The client names itself plainly. It once sent a browser's User-Agent; posing as a browser to get past a site's bot
+ * checks is not done here. Since 9 December 2026 nothing calls this client (NSE's website terms forbid automated
+ * collection), and NSE answers a plainly named client with 403 anyway.
+ */
+const CLIENT_UA = "FinDeependence-portal/1.0";
 const SITE = "https://www.nseindia.com";
 export const FILINGS_PAGE = `${SITE}/companies-listing/corporate-filings-financial-results`;
 
@@ -109,7 +114,7 @@ export function createNseFilingsClient(opts: NseFilingsClientOptions = {}): NseF
     }
   };
   const headers = (accept: string, referer: string) => ({
-    "User-Agent": BROWSER_UA,
+    "User-Agent": CLIENT_UA,
     Accept: accept,
     "Accept-Language": "en-US,en;q=0.9",
     Referer: referer,
@@ -157,7 +162,7 @@ export function createNseFilingsClient(opts: NseFilingsClientOptions = {}): NseF
     file: (url: string) =>
       withRetry(
         async () => {
-          const res = await fileLimiter.schedule(() => get(url, { "User-Agent": BROWSER_UA, Accept: "application/xml,text/xml,*/*" }, timeoutMs));
+          const res = await fileLimiter.schedule(() => get(url, { "User-Agent": CLIENT_UA, Accept: "application/xml,text/xml,*/*" }, timeoutMs));
           stats.fileCalls++;
           stats.bytes += res.body.length;
           if (res.status < 200 || res.status >= 300) throw new NseHttpError(url, res.status);

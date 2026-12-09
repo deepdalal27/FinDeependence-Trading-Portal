@@ -1,13 +1,52 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import { NAV, type NavItem } from "@/lib/nav";
-import { NavIcon } from "./icons";
+import type { ThemeChoice } from "@/lib/theme";
+import { saveThemeChoice, useThemeChoice } from "@/lib/theme-client";
+import { NavIcon, type IconName } from "./icons";
+import { SHORTCUTS_EVENT } from "./Shortcuts";
 
 type Sym = [symbol: string, name: string | null, sector: string | null];
-type Hit = { kind: "stock"; s: Sym } | { kind: "page"; p: NavItem };
+
+/** Something to do rather than a place to go: switch the theme, or open the form for a task. */
+interface Action {
+  id: string;
+  label: string;
+  hint: string;
+  icon: IconName;
+  /** Words people might type for it, besides the label's. */
+  words: string;
+  href?: Route;
+  run?: () => void;
+  /** A theme action is offered only while that theme is not the one chosen. */
+  theme?: ThemeChoice;
+  /** Only where there is a keyboard to use it. */
+  keyboard?: boolean;
+}
+
+type Hit = { kind: "stock"; s: Sym } | { kind: "page"; p: NavItem } | { kind: "action"; a: Action };
+
+const ACTIONS: Action[] = [
+  { id: "trade", label: "Add a trade", hint: "A buy or a sell from your contract note, on the Portfolio page.", icon: "plus", words: "add record buy sell bought sold log transaction contract note holding", href: "/portfolio#add-trade" as Route },
+  { id: "list", label: "Create a watchlist", hint: "Name a list, then add the stocks you want to follow.", icon: "watchlists", words: "new start list follow track watch star", href: "/watchlists#new-list" as Route },
+  { id: "light", label: "Switch to the light theme", hint: "Easier to read in bright rooms and daylight.", icon: "sun", words: "light theme day bright white appearance mode colours colors", run: () => saveThemeChoice("light"), theme: "light" },
+  { id: "dark", label: "Switch to the dark theme", hint: "Easier on the eyes in dim rooms and at night.", icon: "moon", words: "dark theme night black appearance mode colours colors", run: () => saveThemeChoice("dark"), theme: "dark" },
+  { id: "system", label: "Match my device's theme", hint: "Light or dark as your phone or computer is set.", icon: "device", words: "theme system device auto automatic appearance mode", run: () => saveThemeChoice("system"), theme: "system" },
+  { id: "alerts", label: "Choose your alerts", hint: "What the daily check looks for, and Telegram messages.", icon: "alerts", words: "alerts notifications telegram messages settings switch", href: "/settings#alerts" as Route },
+  { id: "risk", label: "Set your capital and risk limits", hint: "Trading capital, largest position, loss and drawdown limits.", icon: "settings", words: "capital money risk limits settings drawdown loss position sector", href: "/settings#risk" as Route },
+  { id: "keys", label: "Keyboard shortcuts", hint: "Every key that moves around the portal.", icon: "keyboard", words: "keys shortcuts hotkeys keyboard help", run: () => window.dispatchEvent(new Event(SHORTCUTS_EVENT)), keyboard: true },
+];
+
+/** Offered before anything is typed, so the main tasks can be found without knowing their page. */
+const QUICK = ["trade", "list", "light", "dark", "keys"];
+
+const matchesAction = (q: string, a: Action) => {
+  const words = `${a.label} ${a.words}`.toUpperCase().split(/[\s']+/);
+  return q.split(/\s+/).every((part) => words.some((w) => w.startsWith(part)));
+};
 
 const RECENT_KEY = "fd:recent-stocks";
 const MAX_STOCKS = 10;
@@ -53,8 +92,10 @@ function readRecent(): Sym[] {
 }
 
 /**
- * Find a stock or a page from anywhere: the box in the top bar, or "/" and Ctrl+K (⌘K on a Mac). The stock list is
- * fetched once, when the box first opens, and searched in the browser.
+ * Find a stock, a page or a task from anywhere: the box in the top bar, or "/" and Ctrl+K (⌘K on a Mac). Before
+ * anything is typed it lists the stocks opened lately and the main tasks (add a trade, create a watchlist, switch
+ * the theme), so they can be found without knowing their page. The stock list is fetched once, when the box first
+ * opens, and searched in the browser.
  */
 export function StockSearch() {
   const router = useRouter();
@@ -66,6 +107,8 @@ export function StockSearch() {
   const [failed, setFailed] = useState(false);
   const [sel, setSel] = useState(0);
   const [recent, setRecent] = useState<Sym[]>([]);
+  const [hasKeyboard, setHasKeyboard] = useState(false);
+  const themeChoice = useThemeChoice();
 
   const show = useCallback(() => {
     const d = dialog.current;
@@ -73,6 +116,7 @@ export function StockSearch() {
     setQ("");
     setSel(0);
     setRecent(readRecent());
+    setHasKeyboard(matchMedia("(hover: hover) and (pointer: fine)").matches);
     d.showModal();
     setOpen(true);
     setFailed(false);
@@ -99,9 +143,17 @@ export function StockSearch() {
     return () => window.removeEventListener("keydown", onKey);
   }, [show]);
 
+  const actions = useMemo(
+    () => ACTIONS.filter((a) => (a.theme ? a.theme !== themeChoice : true) && (a.keyboard ? hasKeyboard : true)),
+    [themeChoice, hasKeyboard],
+  );
+
   const hits: Hit[] = useMemo(() => {
     const query = q.trim().toUpperCase();
-    if (!query) return recent.map((s) => ({ kind: "stock" as const, s }));
+    if (!query) {
+      const quick = actions.filter((a) => QUICK.includes(a.id) && a.theme !== "system").map((a) => ({ kind: "action" as const, a }));
+      return [...recent.map((s) => ({ kind: "stock" as const, s })), ...quick];
+    }
     const stocks = (list ?? [])
       .map((s) => ({ s, r: rank(query, s) }))
       .filter((x) => x.r >= 0)
@@ -111,8 +163,12 @@ export function StockSearch() {
     const pages = NAV.filter((p) => p.label.toUpperCase().split(/\s+/).some((w) => w.startsWith(query)) || p.label.toUpperCase().startsWith(query))
       .slice(0, 3)
       .map((p) => ({ kind: "page" as const, p }));
-    return [...stocks, ...pages];
-  }, [q, list, recent]);
+    const acts = actions
+      .filter((a) => matchesAction(query, a))
+      .slice(0, 4)
+      .map((a) => ({ kind: "action" as const, a }));
+    return [...stocks, ...pages, ...acts];
+  }, [q, list, recent, actions]);
 
   const go = (h: Hit) => {
     if (h.kind === "stock") {
@@ -124,7 +180,13 @@ export function StockSearch() {
         // Private browsing: no recent list, nothing else lost.
       }
       router.push(`/stock/${encodeURIComponent(sym)}` as Route);
-    } else router.push(h.p.href);
+    } else if (h.kind === "page") router.push(h.p.href);
+    else {
+      hide();
+      if (h.a.href) router.push(h.a.href);
+      h.a.run?.();
+      return;
+    }
     hide();
   };
 
@@ -146,6 +208,8 @@ export function StockSearch() {
 
   const query = q.trim();
   const firstPage = hits.findIndex((h) => h.kind === "page");
+  const firstAction = hits.findIndex((h) => h.kind === "action");
+  const recentCount = query ? 0 : hits.filter((h) => h.kind === "stock").length;
 
   return (
     <>
@@ -155,13 +219,13 @@ export function StockSearch() {
         className="hidden h-10 w-full max-w-[360px] items-center gap-2.5 rounded-lg border border-line bg-well px-3 text-left text-sm text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2 lg:flex"
       >
         <NavIcon name="search" size={18} />
-        <span className="flex-1">Search stocks and pages</span>
+        <span className="flex-1">Search stocks, pages and actions</span>
         <kbd className="kbd">/</kbd>
       </button>
       <button
         type="button"
         onClick={show}
-        aria-label="Search stocks and pages"
+        aria-label="Search stocks, pages and actions"
         className="grid h-10 w-10 place-items-center rounded-lg text-ink-2 hover:bg-raised hover:text-ink lg:hidden"
       >
         <NavIcon name="search" size={21} />
@@ -169,12 +233,12 @@ export function StockSearch() {
 
       <dialog
         ref={dialog}
-        aria-label="Search stocks and pages"
+        aria-label="Search stocks, pages and actions"
         onClose={() => setOpen(false)}
         onClick={(e) => {
           if (e.target === e.currentTarget) hide();
         }}
-        className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-panel p-0 text-ink backdrop:bg-[#04080f]/70 backdrop:backdrop-blur-[2px] sm:inset-x-0 sm:top-[10vh] sm:mx-auto sm:h-auto sm:max-h-[72vh] sm:w-[min(640px,calc(100vw-2rem))] sm:rounded-[14px] sm:border sm:border-line-strong sm:shadow-[var(--shadow-pop)]"
+        className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-panel p-0 text-ink backdrop:bg-scrim/70 backdrop:backdrop-blur-[2px] light:backdrop:bg-scrim/40 sm:inset-x-0 sm:top-[10vh] sm:mx-auto sm:h-auto sm:max-h-[72vh] sm:w-[min(640px,calc(100vw-2rem))] sm:rounded-[14px] sm:border sm:border-line-strong sm:shadow-[var(--shadow-pop)]"
       >
         {open ? (
           <div className="flex h-full max-h-[inherit] flex-col">
@@ -189,7 +253,7 @@ export function StockSearch() {
                   setSel(0);
                 }}
                 onKeyDown={onInputKey}
-                placeholder="Symbol or company, such as TCS or Infosys"
+                placeholder="A stock, a page or a task, such as TCS, scanner or trade"
                 role="combobox"
                 aria-expanded="true"
                 aria-controls="search-results"
@@ -207,7 +271,7 @@ export function StockSearch() {
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
-              {!query && hits.length ? <p className="px-3 pt-1 pb-1.5 text-2xs text-ink-3">Recently opened</p> : null}
+              {!query && recentCount ? <p className="px-3 pt-1 pb-1.5 text-2xs text-ink-3">Recently opened</p> : null}
               {query && !list && !failed ? <p className="px-3 py-6 text-sm text-ink-3">Loading the stock list…</p> : null}
               {failed && !list ? (
                 <p className="px-3 py-6 text-sm text-ink-2">
@@ -220,7 +284,8 @@ export function StockSearch() {
               ) : null}
               {query && list && !hits.length ? (
                 <p className="px-3 py-6 text-sm text-ink-2">
-                  No stock or page matches &ldquo;{query}&rdquo;. Try the NSE symbol, such as RELIANCE, or the first word of the company name.
+                  Nothing matches &ldquo;{query}&rdquo;. Try the NSE symbol, such as RELIANCE, the first word of the company name, or a task such as
+                  &ldquo;trade&rdquo; or &ldquo;theme&rdquo;.
                 </p>
               ) : null}
               {!query && !hits.length ? (
@@ -230,14 +295,19 @@ export function StockSearch() {
               ) : null}
               <ul id="search-results" role="listbox" aria-label="Results">
                 {hits.map((h, i) => (
+                  <Fragment key={h.kind === "stock" ? `s-${h.s[0]}` : h.kind === "page" ? `p-${h.p.href}` : `a-${h.a.id}`}>
+                  {i === firstAction && !query ? (
+                    <li role="presentation" className={`px-3 pb-1.5 text-2xs text-ink-3 ${i > 0 ? "mt-2 border-t border-line pt-3" : "pt-1"}`}>
+                      Things to do
+                    </li>
+                  ) : null}
                   <li
-                    key={h.kind === "stock" ? `s-${h.s[0]}` : `p-${h.p.href}`}
                     id={`search-opt-${i}`}
                     role="option"
                     aria-selected={i === sel}
                     onMouseMove={() => setSel(i)}
                     onClick={() => go(h)}
-                    className={`${i === firstPage ? "mt-2 border-t border-line pt-2" : ""}`}
+                    className={`${(i === firstPage && i > 0) || (i === firstAction && i > 0 && query) ? "mt-2 border-t border-line pt-2" : ""}`}
                   >
                     <div className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 ${i === sel ? "bg-raised" : ""}`}>
                       {h.kind === "stock" ? (
@@ -250,21 +320,23 @@ export function StockSearch() {
                         </>
                       ) : (
                         <>
-                          <NavIcon name={h.p.icon} size={18} className="text-ink-3" />
+                          <NavIcon name={h.kind === "page" ? h.p.icon : h.a.icon} size={18} className={h.kind === "action" ? "text-gold" : "text-ink-3"} />
                           <span className="min-w-0 flex-1">
-                            <span className="block text-sm text-ink">{h.p.label}</span>
-                            <span className="block truncate text-2xs text-ink-3">{h.p.blurb}</span>
+                            <span className="block text-sm text-ink">{h.kind === "page" ? h.p.label : h.a.label}</span>
+                            <span className="block truncate text-2xs text-ink-3">{h.kind === "page" ? h.p.blurb : h.a.hint}</span>
                           </span>
                         </>
                       )}
                       {i === sel ? <NavIcon name="arrow" size={16} className="text-gold" /> : null}
                     </div>
                   </li>
+                  </Fragment>
                 ))}
               </ul>
             </div>
             <p className="hidden border-t border-line px-4 py-2 text-2xs text-ink-3 sm:block">
-              <kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> to move, <kbd className="kbd">Enter</kbd> to open, <kbd className="kbd">Esc</kbd> to close
+              <kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> to move, <kbd className="kbd">Enter</kbd> to open, <kbd className="kbd">Esc</kbd> to close,{" "}
+              <kbd className="kbd">?</kbd> for every shortcut
             </p>
           </div>
         ) : null}

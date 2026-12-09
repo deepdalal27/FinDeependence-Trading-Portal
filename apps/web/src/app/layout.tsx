@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
+import { THEME_BAR, THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 /** Subsets made for this app; how and why is in fonts/README.md. */
@@ -30,11 +31,19 @@ export const metadata: Metadata = {
   appleWebApp: { title: "FinDeependence", statusBarStyle: "black-translucent" },
 };
 
-export const viewport: Viewport = { themeColor: "#0a111d", colorScheme: "dark", width: "device-width", initialScale: 1, viewportFit: "cover" };
+// The bar colour is the dark theme's; the theme script switches it for a light-theme reader.
+export const viewport: Viewport = { themeColor: THEME_BAR.dark, colorScheme: "dark light", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
+/**
+ * The server always sends the dark theme; the script in the head swaps in the reader's saved theme before the first
+ * paint (lib/theme.ts), which is why <html> may differ from what React rendered (suppressHydrationWarning).
+ */
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en-IN" className={`${text.variable} ${display.variable}`}>
+    <html lang="en-IN" data-theme="dark" className={`${text.variable} ${display.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="antialiased">{children}</body>
     </html>
   );

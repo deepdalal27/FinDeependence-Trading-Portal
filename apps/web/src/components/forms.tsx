@@ -112,7 +112,8 @@ export function ConfirmButton({
 
 // ---------------------------------------------------------------- portfolio
 
-export function AddTradeForm({ today }: { today: string }) {
+/** `symbol`: the stock to start with, when the form is opened from a stock's page. */
+export function AddTradeForm({ today, symbol = "" }: { today: string; symbol?: string }) {
   const [state, action, pending] = useActionState(addTradeAction, null);
   const side = typed(state, "side", "BUY");
   return (
@@ -132,7 +133,7 @@ export function AddTradeForm({ today }: { today: string }) {
           </div>
         </fieldset>
         <Field label="Stock (NSE symbol)">
-          <input name="symbol" required maxLength={30} defaultValue={typed(state, "symbol")} placeholder="INFY" autoCapitalize="characters" autoComplete="off" spellCheck={false} className={`${inputClass} uppercase`} />
+          <input name="symbol" required maxLength={30} defaultValue={typed(state, "symbol", state?.ok ? "" : symbol)} placeholder="INFY" autoCapitalize="characters" autoComplete="off" spellCheck={false} className={`${inputClass} uppercase`} />
         </Field>
         <Field label="Trade date">
           <input name="date" type="date" required max={today} min="2000-01-01" defaultValue={typed(state, "date", today)} className={inputClass} />
@@ -232,6 +233,21 @@ export function AddToWatchlistForm({ watchlistId }: { watchlistId: number }) {
   );
 }
 
+/** One tap to put a stock on a list, from the "Add to a watchlist" link on its page. */
+export function QuickAddToWatchlist({ watchlistId, symbol, name }: { watchlistId: number; symbol: string; name: string }) {
+  const [state, action, pending] = useActionState(addToWatchlistAction, null);
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <input type="hidden" name="watchlistId" value={watchlistId} />
+      <input type="hidden" name="symbol" value={symbol} />
+      <Submit pending={pending} busy="Adding…">
+        Add to {name}
+      </Submit>
+      {state && !state.ok ? <Outcome state={state} /> : null}
+    </form>
+  );
+}
+
 export function ItemAlertsForm({ watchlistId, symbol, above, below }: { watchlistId: number; symbol: string; above: number | null; below: number | null }) {
   const [state, action, pending] = useActionState(setItemAlertsAction, null);
   return (
@@ -325,7 +341,7 @@ function Switch({ s, checked }: { s: AlertSwitch; checked: boolean }) {
         name={s.name}
         defaultChecked={checked}
         aria-describedby={`${id}-hint`}
-        className="relative mt-px h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-line-strong bg-well transition-colors before:absolute before:top-[3px] before:left-[3px] before:h-3 before:w-3 before:rounded-full before:bg-ink-3 before:transition-transform checked:border-gold checked:bg-gold checked:before:translate-x-4 checked:before:bg-[#11141a]"
+        className="relative mt-px h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-line-strong bg-well transition-colors before:absolute before:top-[3px] before:left-[3px] before:h-3 before:w-3 before:rounded-full before:bg-ink-3 before:transition-transform checked:border-gold-fill checked:bg-gold-fill checked:before:translate-x-4 checked:before:bg-on-gold"
       />
       <div className="min-w-0">
         <label htmlFor={id} className="block cursor-pointer text-[15px] leading-5 text-ink">

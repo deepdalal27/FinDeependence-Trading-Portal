@@ -24,11 +24,11 @@ function RecIcon({ rec }: { rec: Recommendation }) {
 
 /** Strong calls are solid, the rest soft: the strength of a call reads before its words do. */
 const CHIP: Record<Recommendation, string> = {
-  STRONG_BUY: "bg-up text-[#04241a]",
+  STRONG_BUY: "bg-up text-on-up",
   BUY: "bg-up-soft text-up ring-1 ring-inset ring-up/30",
   HOLD: "bg-hold-soft text-ink-2 ring-1 ring-inset ring-line-strong",
   REDUCE: "bg-down-soft text-down ring-1 ring-inset ring-down/30",
-  SELL: "bg-down text-[#2b0904]",
+  SELL: "bg-down text-on-down",
   AVOID: "bg-warn-soft text-warn ring-1 ring-inset ring-warn/30",
   INSUFFICIENT_DATA: "bg-raised text-ink-3 ring-1 ring-inset ring-line-strong",
 };

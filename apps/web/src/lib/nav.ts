@@ -46,7 +46,7 @@ export const SETTINGS: NavItem = {
   label: "Settings",
   short: "Settings",
   icon: "settings",
-  blurb: "Your capital, risk limits and which alerts you get.",
+  blurb: "Light or dark theme, your capital, risk limits and which alerts you get.",
 };
 
 export const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS];

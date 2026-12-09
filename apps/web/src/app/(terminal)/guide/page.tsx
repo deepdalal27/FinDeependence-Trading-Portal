@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Recommendation } from "@fd/quant";
+import { NavIcon, type IconName } from "@/components/icons";
 import { PageHeader } from "@/components/Panel";
 import { PriceLadder } from "@/components/PriceLadder";
 import { Rec } from "@/components/Rec";
@@ -37,12 +38,13 @@ export default function GuidePage() {
     <div className="max-w-[860px]">
       <PageHeader
         title="Beginner's guide"
-        lede="What this portal does, a ten-minute daily routine, how to read a trade idea, and what every term means. Any word with a dotted underline elsewhere in the portal opens its meaning from this page."
+        lede="What this portal does, how to find your way around, a ten-minute daily routine, how to read a trade idea, and what every term means. Any word with a dotted underline elsewhere in the portal opens its meaning from this page."
       />
 
       <nav aria-label="On this page" className="mb-8 flex flex-wrap gap-2">
         {[
           ["what", "What it does"],
+          ["around", "Getting around"],
           ["routine", "A daily routine"],
           ["idea", "Reading an idea"],
           ["calls", "The calls"],
@@ -67,6 +69,64 @@ export default function GuidePage() {
             It is a research and paper-trading tool. It never places an order, it is not investment advice, and its rules have not yet been proven to
             make money. Use it to find and study ideas, not to follow blindly.
           </p>
+        </Block>
+
+        <Block id="around" title="Getting around">
+          <ul className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            {(
+              [
+                [
+                  "search",
+                  "One box finds everything",
+                  <>
+                    The search at the top finds a stock by symbol or name, any page, and the main tasks: type &ldquo;trade&rdquo; to add a trade, or
+                    &ldquo;light&rdquo; to switch the theme. Before you type, it lists the stocks you opened lately.
+                  </>,
+                ],
+                [
+                  "watchlists",
+                  "Act from a stock's page",
+                  <>Every stock page has &ldquo;Add to a watchlist&rdquo; and &ldquo;Add a trade&rdquo; buttons under its name, so you never retype the symbol.</>,
+                ],
+                [
+                  "sun",
+                  "Light or dark",
+                  <>
+                    The sun or moon at the top switches the theme. Light suits bright rooms, dark suits evenings, and &ldquo;Match my device&rdquo;
+                    follows your phone or computer. Each device keeps its own choice.
+                  </>,
+                ],
+                [
+                  "guide",
+                  "Words explain themselves",
+                  <>Any word with a dotted underline opens its meaning when you tap or click it, with a link to the full entry in the glossary below.</>,
+                ],
+                [
+                  "more",
+                  "On a phone",
+                  <>The bar at the bottom holds Today, Ideas, Markets and Portfolio; every other page, Settings included, is under More.</>,
+                ],
+                [
+                  "keyboard",
+                  "With a keyboard",
+                  <>
+                    Press <kbd className="kbd">/</kbd> to search, <kbd className="kbd">g</kbd> then a letter to change page (<kbd className="kbd">g</kbd>{" "}
+                    <kbd className="kbd">t</kbd> for Today), and <kbd className="kbd">?</kbd> for the full list.
+                  </>,
+                ],
+              ] as Array<[IconName, string, ReactNode]>
+            ).map(([icon, head, body]) => (
+              <li key={head} className="flex gap-3.5">
+                <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-control border border-line bg-raised/60 text-gold">
+                  <NavIcon name={icon} size={18} />
+                </span>
+                <span>
+                  <span className="block font-medium text-ink">{head}</span>
+                  {body}
+                </span>
+              </li>
+            ))}
+          </ul>
         </Block>
 
         <Block id="routine" title="A ten-minute daily routine">

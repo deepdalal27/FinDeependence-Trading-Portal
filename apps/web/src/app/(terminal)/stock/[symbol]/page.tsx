@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Route } from "next";
 import { notFound } from "next/navigation";
 import { adjustPriceBars } from "@fd/data/corporate-actions";
 import Link from "next/link";
 import { CandleChart, type ChartEvent, type ChartPlan } from "@/components/CandleChart";
-import { CautionIcon } from "@/components/icons";
+import { CautionIcon, NavIcon } from "@/components/icons";
 import { OpenOnHash } from "@/components/OpenOnHash";
 import { Empty, Panel } from "@/components/Panel";
 import { ComponentTable, HistoryTable, HorizonDetail, HorizonSummary, LevelsBlock, OutcomesTable, RiskBlock, RuleBreakdown, ScoreSummary } from "@/components/stock";
@@ -126,6 +126,16 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
                 {profile?.listingDate ? <span>Listed {formatDate(profile.listingDate)}</span> : null}
               </p>
             ) : null}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link href={`/watchlists?add=${encodeURIComponent(symbol)}#add-to-list` as Route} className="btn btn-quiet">
+                <NavIcon name="watchlists" size={17} className="text-gold" />
+                Add to a watchlist
+              </Link>
+              <Link href={`/portfolio?symbol=${encodeURIComponent(symbol)}#add-trade` as Route} className="btn btn-quiet">
+                <NavIcon name="plus" size={17} className="text-gold" />
+                Add a trade
+              </Link>
+            </div>
           </div>
           <div className="w-full sm:w-[300px] sm:text-right">
             <div className="figure text-[36px] leading-[42px] font-semibold text-ink sm:text-[44px] sm:leading-[50px]">{price(last?.close)}</div>

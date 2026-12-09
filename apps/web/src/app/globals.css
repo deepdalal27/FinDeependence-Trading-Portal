@@ -5,24 +5,37 @@
  * (the rising line in the logo is a price line too), its leaf green for the brand only, muted gold for what needs your
  * attention (the page you are on, focus, the main action), and emerald and red for up and down alone.
  *
- * Text contrast is 4.5:1 or more on every surface (ink-3, the dimmest text, is 5.6:1 on a panel); the signal colours
- * keep 4.8:1 or more on their own soft fills, so a call chip is readable. Up and down are also told apart by shape
- * (triangles, signs, hollow up candles), never by colour alone.
+ * Two themes share these names. Dark is the default, written here; light ("daylight") overrides the same variables
+ * under [data-theme="light"] further down, so every utility and component follows the theme with no extra classes.
+ * A script in the page's head sets data-theme from the choice saved on the device before anything is painted
+ * (lib/theme.ts).
+ *
+ * Built for long days: no pure black or pure white surface, body text a step below full brightness, and colour kept
+ * for meaning. Text contrast is 4.5:1 or more on every surface in both themes (ink-3, the dimmest text, is 5.6:1 on a
+ * dark panel and 5.9:1 on a light one); the signal colours keep 4.8:1 or more on their own soft fills, so a call chip
+ * is readable. Up and down are also told apart by shape (triangles, signs, hollow up candles), never by colour alone.
  */
 @theme {
   --color-bg: #0a111d;
   --color-well: #070d17;
   --color-panel: #0f1828;
   --color-raised: #16223a;
+  --color-side: #0c1523;
   --color-line: #1c2940;
   --color-line-strong: #2b3b58;
+  /* The shade behind a dialog or an open explanation. */
+  --color-scrim: #04080f;
 
-  --color-ink: #edf2f8;
+  --color-ink: #e6ecf3;
   --color-ink-2: #aebacb;
   --color-ink-3: #8592a8;
 
+  /* Gold as text, icons and outlines; gold-fill behind the main buttons and badges, with on-gold text over it. */
   --color-gold: #d2b06a;
   --color-gold-soft: #d2b06a24;
+  --color-gold-fill: #d2b06a;
+  --color-gold-fill-hover: #dcbd7c;
+  --color-on-gold: #11141a;
   --color-teal: #7fd3d6;
   --color-teal-soft: #7fd3d61f;
   --color-leaf: #4db012;
@@ -31,6 +44,9 @@
   --color-up-soft: #12b38224;
   --color-down: #f26652;
   --color-down-soft: #f2665224;
+  /* Text on a solid up or down fill (the strong buy and sell chips). */
+  --color-on-up: #04241a;
+  --color-on-down: #2b0904;
   --color-hold: #94a0b8;
   --color-hold-soft: #94a0b81f;
   --color-warn: #e8913f;
@@ -59,11 +75,64 @@
   --radius-control: 8px;
 
   --shadow-pop: 0 18px 50px -12px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.04);
+  --shadow-panel: inset 0 1px 0 rgb(255 255 255 / 0.025);
 }
+
+/* "light:" and "dark:" style an element for one theme only, such as the logo's two drawings. */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @layer base {
   :root {
     color-scheme: dark;
+  }
+
+  /*
+   * Daylight: cool paper greys rather than white, navy ink rather than black, and darker signal colours so they hold
+   * their contrast on a light page. Gold splits in two here: a deep gold that reads as text and a brighter gold fill
+   * for buttons and badges, with dark text on it.
+   */
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --color-bg: #eaeef3;
+    --color-well: #f2f5f8;
+    --color-panel: #f9fafc;
+    --color-raised: #e4e9f0;
+    --color-side: #f1f4f8;
+    --color-line: #d8e0e8;
+    --color-line-strong: #bcc7d3;
+    --color-scrim: #101828;
+
+    --color-ink: #1a2431;
+    --color-ink-2: #3d4a5a;
+    --color-ink-3: #566374;
+
+    --color-gold: #86600b;
+    --color-gold-soft: #86600b1f;
+    --color-gold-fill: #dcae48;
+    --color-gold-fill-hover: #e5bc5e;
+    --color-on-gold: #1c1606;
+    --color-teal: #0e7680;
+    --color-teal-soft: #0e76801a;
+
+    --color-up: #06714a;
+    --color-up-soft: #06714a1f;
+    --color-down: #b53028;
+    --color-down-soft: #b530281f;
+    --color-on-up: #ffffff;
+    --color-on-down: #ffffff;
+    --color-hold: #566377;
+    --color-hold-soft: #5663771a;
+    --color-warn: #985006;
+    --color-warn-soft: #9850061f;
+    --color-info: #235f9f;
+
+    --color-ma20: #2c69ad;
+    --color-ma50: #8a6818;
+    --color-ma200: #7050bd;
+
+    --shadow-pop: 0 18px 44px -14px rgb(16 24 40 / 0.3), 0 0 0 1px rgb(16 24 40 / 0.07);
+    --shadow-panel: 0 1px 2px rgb(16 24 40 / 0.05);
   }
   html {
     background: var(--color-bg);
@@ -130,7 +199,7 @@
     background: var(--color-panel);
     border: 1px solid var(--color-line);
     border-radius: var(--radius-panel);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.025);
+    box-shadow: var(--shadow-panel);
   }
 
   .link {
@@ -165,11 +234,11 @@
     cursor: default;
   }
   .btn-primary {
-    background: var(--color-gold);
-    color: #11141a;
+    background: var(--color-gold-fill);
+    color: var(--color-on-gold);
   }
   .btn-primary:hover:not(:disabled) {
-    background: #dcbd7c;
+    background: var(--color-gold-fill-hover);
   }
   .btn-quiet {
     border: 1px solid var(--color-line-strong);
@@ -231,7 +300,7 @@
    */
   .tip-pop {
     position: fixed;
-    inset: auto 0.75rem 0.75rem 0.75rem;
+    inset: auto 0.75rem max(0.75rem, env(safe-area-inset-bottom)) 0.75rem;
     margin: 0;
     max-width: none;
     padding: 0.9rem 1rem 1rem;
@@ -247,7 +316,7 @@
     letter-spacing: normal;
   }
   .tip-pop::backdrop {
-    background: rgb(4 8 15 / 0.45);
+    background: color-mix(in oklab, var(--color-scrim) 45%, transparent);
   }
   @media (min-width: 640px) {
     .tip-pop {
@@ -256,7 +325,7 @@
       width: min(26rem, calc(100vw - 2rem));
     }
     .tip-pop::backdrop {
-      background: rgb(4 8 15 / 0.25);
+      background: color-mix(in oklab, var(--color-scrim) 25%, transparent);
     }
   }
   @supports (position-area: bottom) {
@@ -271,6 +340,45 @@
       }
       .tip-pop::backdrop {
         background: transparent;
+      }
+    }
+  }
+
+  /*
+   * A small menu opened from a button (the theme menu): a sheet at the foot of the screen on a phone, and under its
+   * button on a larger screen (top right where the browser cannot anchor it).
+   */
+  .menu-pop {
+    position: fixed;
+    inset: auto 0.75rem max(0.75rem, env(safe-area-inset-bottom)) 0.75rem;
+    margin: 0;
+    max-width: none;
+    padding: 0.75rem 0.5rem 0.6rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-panel);
+    background: var(--color-panel);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-pop);
+  }
+  .menu-pop::backdrop {
+    background: color-mix(in oklab, var(--color-scrim) 40%, transparent);
+  }
+  @media (min-width: 640px) {
+    .menu-pop {
+      inset: 4.25rem 1rem auto auto;
+      width: 19rem;
+    }
+    .menu-pop::backdrop {
+      background: transparent;
+    }
+  }
+  @supports (position-area: bottom) {
+    @media (min-width: 640px) {
+      .menu-pop {
+        inset: auto;
+        position-area: bottom span-left;
+        position-try-fallbacks: flip-block;
+        margin: 6px 0;
       }
     }
   }

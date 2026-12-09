@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTheme } from "@/lib/theme-client";
 import {
   CandlestickSeries,
   ColorType,
@@ -43,21 +44,36 @@ export interface ChartEvent {
   unadjusted: boolean;
 }
 
-/** The app's colour tokens (globals.css), repeated here because the chart draws on a canvas. */
-const C = {
-  up: "#12b382",
-  down: "#f26652",
-  gold: "#d2b06a",
-  ink: "#edf2f8",
-  ink2: "#aebacb",
-  ink3: "#8592a8",
-  line: "#1c2940",
-  lineStrong: "#2b3b58",
-  panel: "#0f1828",
-  ma20: "#5f9ddc",
-  ma50: "#b59348",
-  ma200: "#a781e2",
-};
+/**
+ * The chart's colours: the theme's CSS variables (globals.css) as they are now, read when the chart is drawn because a
+ * canvas cannot follow CSS by itself. The chart is drawn again when the theme changes.
+ */
+function chartColors() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
+  return {
+    up: v("up"),
+    down: v("down"),
+    gold: v("gold"),
+    ink2: v("ink-2"),
+    ink3: v("ink-3"),
+    line: v("line"),
+    lineStrong: v("line-strong"),
+    panel: v("panel"),
+    ma20: v("ma20"),
+    ma50: v("ma50"),
+    ma200: v("ma200"),
+  };
+}
+
+/** A #rrggbb colour at an opacity, as rgba() (the chart's own colour parser does not read #rrggbbaa). */
+function rgba(hex: string, alpha: number) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
+  return m ? `rgba(${parseInt(m[1]!, 16)},${parseInt(m[2]!, 16)},${parseInt(m[3]!, 16)},${alpha})` : hex;
+}
+
+/** The averages' legend swatches follow the theme through CSS. */
+const MA_SWATCH = { ma20: "var(--color-ma20)", ma50: "var(--color-ma50)", ma200: "var(--color-ma200)" } as const;
 
 const RANGES = [
   { key: "3M", sessions: 63, label: "3 months" },
@@ -99,6 +115,7 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
   const [range, setRange] = useState<(typeof RANGES)[number]["key"]>("6M");
   const [planKey, setPlanKey] = useState<string | null>(plans[0]?.key ?? null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const theme = useTheme();
 
   const closes = useMemo(() => bars.map((b) => b.close), [bars]);
   const mas = useMemo(() => ({ ma20: sma(closes, 20), ma50: sma(closes, 50), ma200: sma(closes, 200) }), [closes]);
@@ -106,6 +123,7 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
   useEffect(() => {
     const el = box.current;
     if (!el || !bars.length) return;
+    const C = chartColors();
     const chart = createChart(el, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: C.panel }, textColor: C.ink3, fontFamily: getComputedStyle(el).fontFamily, fontSize: 11, panes: { separatorColor: C.line } },
@@ -144,7 +162,9 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
       { priceFormat: { type: "custom", formatter: (v: number) => fmtVol(Math.round(v)) }, priceLineVisible: false, lastValueVisible: false },
       1,
     );
-    vol.setData(bars.map((b, i) => ({ time: b.time as Time, value: b.volume, color: i && b.close < bars[i - 1]!.close ? "rgba(242,102,82,0.5)" : "rgba(18,179,130,0.45)" })));
+    const volDown = rgba(C.down, 0.5);
+    const volUp = rgba(C.up, 0.45);
+    vol.setData(bars.map((b, i) => ({ time: b.time as Time, value: b.volume, color: i && b.close < bars[i - 1]!.close ? volDown : volUp })));
     const panes = chart.panes();
     panes[0]?.setStretchFactor(3);
     panes[1]?.setStretchFactor(1);
@@ -164,14 +184,14 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
       candleRef.current = null;
       linesRef.current = [];
     };
-  }, [bars, mas, events]);
+  }, [bars, mas, events, theme]);
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !bars.length) return;
     const n = RANGES.find((r) => r.key === range)!.sessions;
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - n), to: bars.length + 3 });
-  }, [range, bars]);
+  }, [range, bars, theme]);
 
   useEffect(() => {
     const candles = candleRef.current;
@@ -180,6 +200,7 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
     linesRef.current = [];
     const plan = plans.find((p) => p.key === planKey);
     if (!plan) return;
+    const C = chartColors();
     const add = (price: number | null, color: string, title: string, style: LineStyle) => {
       if (price == null) return;
       linesRef.current.push(candles.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }));
@@ -191,7 +212,7 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
     } else add(plan.entryLow, C.gold, "Entry", LineStyle.Dotted);
     add(plan.target1, C.up, "Target 1", LineStyle.Dashed);
     add(plan.target2, C.up, "Target 2", LineStyle.Dashed);
-  }, [planKey, plans, bars]);
+  }, [planKey, plans, bars, theme]);
 
   const i = hoverIdx ?? bars.length - 1;
   const b = bars[i];
@@ -240,9 +261,9 @@ export function CandleChart({ bars, plans, events }: { bars: ChartBar[]; plans: 
           ) : null}
           <div className="num flex flex-wrap gap-x-3 text-ink-3">
             {([
-              ["ma20", "20-day average", C.ma20],
-              ["ma50", "50-day", C.ma50],
-              ["ma200", "200-day", C.ma200],
+              ["ma20", "20-day average", MA_SWATCH.ma20],
+              ["ma50", "50-day", MA_SWATCH.ma50],
+              ["ma200", "200-day", MA_SWATCH.ma200],
             ] as const).map(([k, label, color]) => (
               <span key={k} className="inline-flex items-center gap-1.5">
                 <span className="inline-block h-0.5 w-3 rounded-full" style={{ background: color }} />

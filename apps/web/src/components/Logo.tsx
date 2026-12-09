@@ -1,17 +1,28 @@
 /**
- * The FinDeependence logo, redrawn as vectors from the brand kit's logo for dark backgrounds: white lettering, the
- * green leaves and the teal rising line. The lockups are files under /brand (cached once, shared by every page; the
- * sign-in page needs them before a session exists, so the proxy lets /brand through).
+ * The FinDeependence logo, redrawn as vectors from the brand kit's logo: white lettering for the dark theme, the
+ * original charcoal lettering for the light one, with the green leaves and the teal rising line in both. The lockups
+ * are files under /brand (cached once, shared by every page; the sign-in page needs them before a session exists, so
+ * the proxy lets /brand through). Both drawings are in the page and CSS shows the one for the theme on screen, so the
+ * right logo is there from the first paint.
  */
+
+function Themed({ file, alt, width, height, className }: { file: string; alt: string; width: number; height: number; className: string }) {
+  return (
+    <>
+      <img src={`/brand/${file}.svg`} alt={alt} width={width} height={height} className={`block light:hidden ${className}`} />
+      <img src={`/brand/${file}-light.svg`} alt={alt} width={width} height={height} className={`hidden light:block ${className}`} />
+    </>
+  );
+}
 
 /** "Fin" and the leaves over "Deependence", with the rising line: the sidebar and the phone header. */
 export function LogoCompact({ height = 64, className = "" }: { height?: number; className?: string }) {
-  return <img src="/brand/fd-compact.svg" alt="FinDeependence" width={Math.round((height * 580) / 262)} height={height} className={`block ${className}`} />;
+  return <Themed file="fd-compact" alt="FinDeependence" width={Math.round((height * 580) / 262)} height={height} className={className} />;
 }
 
 /** The full lockup with "Freedom with finance": the sign-in page. */
 export function LogoLockup({ height = 120, className = "" }: { height?: number; className?: string }) {
-  return <img src="/brand/fd-lockup.svg" alt="FinDeependence: freedom with finance" width={Math.round((height * 580) / 316)} height={height} className={`block ${className}`} />;
+  return <Themed file="fd-lockup" alt="FinDeependence: freedom with finance" width={Math.round((height * 580) / 316)} height={height} className={className} />;
 }
 
 const LEAF =

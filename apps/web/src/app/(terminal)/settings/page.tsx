@@ -4,6 +4,7 @@ import { DEFAULT_ALERT_SETTINGS, DEFAULT_RISK_SETTINGS, VOLUME_MULTIPLE_RANGE, t
 import { AlertSettingsForm, ResetRiskButton, RiskSettingsForm, type AlertSwitch, type RiskField } from "@/components/forms";
 import { PageHeader, Panel } from "@/components/Panel";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
+import { ThemeChoices } from "@/components/ThemeMenu";
 import { formatIstTime } from "@/lib/format";
 import { getAlertRuns, getAlertSettings, type AlertRuns } from "@/lib/server/alerts";
 import { getDb } from "@/lib/server/db";
@@ -60,8 +61,21 @@ export default async function SettingsPage() {
 
   return (
     <div className="max-w-5xl space-y-4 lg:space-y-5">
-      <PageHeader title="Settings" lede="Your capital, the limits your portfolio is checked against, and which alerts you get." />
+      <PageHeader title="Settings" lede="How the portal looks, your capital, the limits your portfolio is checked against, and which alerts you get." />
       <Panel
+        id="appearance"
+        className="scroll-mt-20"
+        title="Appearance"
+        lede="Choose the theme that is easiest on your eyes. It changes at once, and the button at the top of every page switches it too."
+        source="Saved in this browser only, so your phone and your computer can each have their own."
+      >
+        <div className="px-4 pb-5 sm:px-5">
+          <ThemeChoices />
+        </div>
+      </Panel>
+      <Panel
+        id="risk"
+        className="scroll-mt-20"
         title="Risk limits"
         lede="Your portfolio is checked against these after every close. A breach is reported on the Portfolio page."
         aside={saved ? "Saved" : "Using the defaults"}

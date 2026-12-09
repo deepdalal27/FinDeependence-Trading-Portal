@@ -26,7 +26,7 @@ function SideLink({ item, path, alerts }: { item: NavItem; path: string; alerts:
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {item.href === "/alerts" && alerts ? (
         <>
-          <span className="num rounded-full bg-gold px-1.5 text-2xs leading-5 font-semibold text-[#11141a]" aria-hidden="true">
+          <span className="num rounded-full bg-gold-fill px-1.5 text-2xs leading-5 font-semibold text-on-gold" aria-hidden="true">
             {badge(alerts)}
           </span>
           <span className="sr-only">, {unreadText(alerts)}</span>

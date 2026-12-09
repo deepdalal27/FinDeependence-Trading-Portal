@@ -97,10 +97,14 @@ parser reads them (`readResultsFiling`). The listings and files are public and f
   the nine months (flow lines only), and marked so in the period's reported figures.
 - **Profit is the owners' share** (profit attributable to owners of the parent), which matches EPS; profit including
   non-controlling interests is kept beside it. Cash-flow outflows are filed as positive numbers and keep that sign.
-- **Checks:** a filing whose amounts are in the wrong unit (profit ÷ EPS implies a share count far from the paid-up
-  count, as when lakhs are typed as rupees) is rejected (`UNIT_MISMATCH`). One whose profit and loss or balance sheet
-  does not add up, or that has no revenue line, is kept and its period carries the warning (`PNL_IDENTITY`,
-  `BALANCE_SHEET_IDENTITY`, `NO_REVENUE`).
+- **Checks:** a filing whose amounts are in the wrong unit (profit ÷ EPS implies a share count 50 times or more away
+  from the paid-up count, as when lakhs are typed as rupees) is rejected (`UNIT_MISMATCH`). The share count (paid-up
+  capital ÷ face value) is left out, and the figures kept, when it is not a listed company's (outside 10^4 to
+  5 × 10^11 shares, or a face value that is not a round amount) or when profit ÷ EPS misses it by more than half or
+  double (`SHARE_COUNT_UNCLEAR`; seen in real filings: a figure typed as the face value, a paid-up value off by a stray
+  scale). The comparison is skipped when EPS and profit differ in sign, as distributions on perpetual securities can
+  make them. One whose profit and loss or balance sheet does not add up, or that has no revenue line, is kept and its
+  period carries the warning (`PNL_IDENTITY`, `BALANCE_SHEET_IDENTITY`, `NO_REVENUE`).
 - **Bank ratios** are filed as fractions (gross NPA 0.0111 = 1.11%). They are kept only when plausible: CET1 between
   4% and 60% (or, without CET1, gross NPA at least 0.05%) and net NPA not above gross; otherwise they are dropped
   with a `LENDER_RATIO_SCALE` note (one bank filed CET1 divided by 100 twice). Consolidated bank filings fill these

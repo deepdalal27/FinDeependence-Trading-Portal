@@ -374,6 +374,12 @@ function lenderRatios(c: Ctx | undefined, issues: FilingIssue[]): LenderRatios |
   return { gnpaPct: gnpa, nnpaPct: nnpa, cet1Pct: cet1, tier1Pct: cet1 != null ? round4(cet1 + (at1 ?? 0)) : null, carPct: car };
 }
 
+/** Share counts outside this range are not a listed company's (the most on NSE, Vodafone Idea's, are about 10^11). */
+const MIN_SHARES = 1e4;
+const MAX_SHARES = 5e11;
+/** Face values are round amounts (₹1, ₹2.50, ₹10, ₹100): two significant digits at most. */
+const roundAmount = (x: number) => Math.abs(Number(x.toPrecision(2)) - x) <= 1e-9 * Math.max(1, Math.abs(x));
+
 const close = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b));
 
 /** Reads one results filing (old format or integrated). `url` names the file, for the layout. */
@@ -447,7 +453,7 @@ export function readResults(inst: XbrlInstance, url: string): ParsedResult {
   const r = reader(cur.c);
   const faceValue = r.raw("FaceValueOfEquityShareCapital");
   const paidUp = r.raw("PaidUpValueOfEquityShareCapital");
-  const shares = faceValue && paidUp && faceValue > 0 ? Math.round(paidUp / faceValue) : null;
+  let shares = faceValue && paidUp && faceValue > 0 ? Math.round(paidUp / faceValue) : null;
 
   // ---- checks ----
   const v = current.values;
@@ -460,14 +466,24 @@ export function readResults(inst: XbrlInstance, url: string): ParsedResult {
   if (balance && balance.values.totalLiabilities != null && !close(balance.values.totalAssets!, balance.values.totalLiabilities, 0.005)) {
     issues.push({ code: "BALANCE_SHEET_IDENTITY", severity: "WARNING", message: `total assets ${balance.values.totalAssets} Cr ≠ equity and liabilities ${balance.values.totalLiabilities} Cr` });
   }
-  // Amounts filed in the wrong unit (lakhs or crores typed as rupees) show as an EPS that profit and share count
-  // cannot explain by orders of magnitude.
+  // The share count (paid-up capital ÷ face value) against profit ÷ EPS. Filers get the capital lines wrong (seen:
+  // the capital in crore typed as the face value, a paid-up value off by a stray scale), and EPS can differ from
+  // profit ÷ shares (distributions on perpetual securities make it negative on a profit), so a count the filing
+  // contradicts is left out and its figures are kept. Amounts in another unit (lakhs or crores typed as rupees)
+  // leave profit ÷ EPS two orders of magnitude or more from a sound count: the filing is rejected.
+  if (shares != null && !(shares >= MIN_SHARES && shares <= MAX_SHARES && roundAmount(faceValue!))) {
+    issues.push({ code: "SHARE_COUNT_UNCLEAR", severity: "WARNING", message: `paid-up capital ${paidUp} ÷ face value ${faceValue} gives ${shares} shares: share count left out` });
+    shares = null;
+  }
   const profit = v.pat ?? null;
-  if (profit != null && v.eps != null && shares != null && v.eps !== 0 && Math.abs(profit) > 0) {
+  if (profit != null && v.eps != null && shares != null && profit !== 0 && v.eps !== 0 && Math.sign(profit) === Math.sign(v.eps)) {
     const impliedShares = (profit * CRORE) / v.eps;
     const ratio = impliedShares / shares;
-    if (!(ratio > 0.2 && ratio < 5)) {
+    if (ratio <= 1 / 50 || ratio >= 50) {
       issues.push({ code: "UNIT_MISMATCH", severity: "ERROR", message: `profit ÷ EPS implies ${Math.round(impliedShares)} shares against ${shares} paid up: amounts are not in rupees` });
+    } else if (!(ratio > 0.5 && ratio < 2)) {
+      issues.push({ code: "SHARE_COUNT_UNCLEAR", severity: "WARNING", message: `profit ÷ EPS implies ${Math.round(impliedShares)} shares against ${shares} paid up: share count left out` });
+      shares = null;
     }
   }
   return {

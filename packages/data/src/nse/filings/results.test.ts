@@ -119,6 +119,23 @@ describe("results filings", () => {
     expect(codes).toEqual(expect.arrayContaining(["PNL_IDENTITY", "BALANCE_SHEET_IDENTITY"]));
   });
 
+  it("leaves out a share count that the filing contradicts, and keeps its figures", () => {
+    const codes = (r: ReturnType<typeof readResultsFiling>) => r.issues.map((i) => [i.code, i.severity]);
+    // a figure typed as the face value: not a round amount, and about 200 times off profit ÷ EPS
+    const typedAsFace = readResultsFiling(q4({ faceValue: 1234.56, paidUpAsFiled: 500_000_000 }), URL_INDAS);
+    expect([typedAsFace.shares, codes(typedAsFace)]).toEqual([null, [["SHARE_COUNT_UNCLEAR", "WARNING"]]]);
+    expect(typedAsFace.current!.values.revenue).toBe(1000);
+    // a paid-up value off by a stray scale: no listed company has 10^14 shares
+    const stray = readResultsFiling(q4({ paidUpAsFiled: 5e15 }), URL_INDAS);
+    expect([stray.shares, codes(stray)]).toEqual([null, [["SHARE_COUNT_UNCLEAR", "WARNING"]]]);
+    // an EPS that profit ÷ shares misses by a few times (restated for a later bonus issue, say)
+    const restated = readResultsFiling(q4({ eps: 5 }), URL_INDAS);
+    expect([restated.shares, codes(restated)]).toEqual([null, [["SHARE_COUNT_UNCLEAR", "WARNING"]]]);
+    // EPS below zero on a profit (distributions on perpetual securities): no unit can do that, the count stays
+    const perpetual = readResultsFiling(q4({ eps: -0.83 }), URL_INDAS);
+    expect([perpetual.shares, perpetual.issues]).toEqual([50_000_000, []]);
+  });
+
   it("maps a bank's results and converts its ratios (filed as fractions) to percent", () => {
     const xml = resultsFiling({
       symbol: "TESTBANK", basis: "Standalone", prefix: "in-capmkt", fyStart: "2026-04-01", fyEnd: "2027-03-31", quarter: ["2026-07-01", "2026-09-30"], ytd: ["2026-04-01", "2026-09-30"],

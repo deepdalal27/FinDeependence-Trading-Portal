@@ -89,6 +89,8 @@ export interface FilingSpec {
   unwrittenMainContexts?: boolean;
   /** No DateOfStartOfReportingPeriod facts (banks' files of 2023). */
   noPeriodStartFacts?: boolean;
+  /** Paid-up capital in rupees as filed, when it is not shares × face value (filers' errors). */
+  paidUpAsFiled?: number;
   extraFacts?: FixtureFact[];
 }
 
@@ -125,7 +127,7 @@ export function resultsFiling(o: FilingSpec): string {
   amounts(o.pnl, "OneD");
   facts.push({ name: o.prefix === "in-capmkt" ? "BasicEarningsLossPerShareFromContinuingAndDiscontinuedOperations" : "BasicEarningsLossPerShareFromContinuingAndDiscontinuedOperations", ctx: "OneD", value: o.eps, unit: "INRPerShare", decimals: "2" });
   facts.push({ name: "FaceValueOfEquityShareCapital", ctx: "OneD", value: o.faceValue, unit: "INRPerShare", decimals: "INF" });
-  facts.push({ name: "PaidUpValueOfEquityShareCapital", ctx: "OneD", value: o.shares * o.faceValue, unit: "INR", decimals: "-5" });
+  facts.push({ name: "PaidUpValueOfEquityShareCapital", ctx: "OneD", value: o.paidUpAsFiled ?? o.shares * o.faceValue, unit: "INR", decimals: "-5" });
   if (o.ytd) {
     if (!o.noPeriodStartFacts) text("DateOfStartOfReportingPeriod", o.ytd[0], "FourD");
     text("DateOfEndOfReportingPeriod", o.ytd[1], "FourD");

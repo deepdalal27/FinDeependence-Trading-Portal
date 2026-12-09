@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { fakeOAuthServer } from "../__fixtures__/fake-oauth.js";
-import { authorizationRequest, discoverOAuthServer, exchangeCode, isInvalidGrant, issuerMatches, refreshTokens, registerWebClient, revokeToken } from "./oauth.js";
+import { RegistrationRefusedError, authorizationRequest, discoverOAuthServer, exchangeCode, isInvalidGrant, issuerMatches, refreshTokens, registerWebClient, revokeToken } from "./oauth.js";
 
 const fakeServer = () => fakeOAuthServer("https://ss.test");
 
@@ -44,6 +44,19 @@ describe("StockScans OAuth (against a stand-in server)", () => {
     expect(await revokeToken(server, client, "rt-2", "refresh_token", s.fetchFn)).toBe(true);
     const revoke = s.calls.find((c) => c.url === "https://ss.test/revoke")!.form!;
     expect(Object.fromEntries(revoke)).toEqual({ token: "rt-2", token_type_hint: "refresh_token", client_id: "client-1", client_secret: "secret-1" });
+  });
+
+  it("tells a refused registration from a passing failure, with the service's own words", async () => {
+    const s = fakeServer();
+    s.refuseRegistrations("Only listed apps may connect.");
+    const server = await discoverOAuthServer("https://ss.test/mcp", s.fetchFn);
+    const err = await registerWebClient(server, "https://portal.test/cb", "x", s.fetchFn).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RegistrationRefusedError);
+    expect(err).toMatchObject({ status: 400, message: "Only listed apps may connect." });
+    // a server that cannot be reached is not a refusal
+    const down: typeof s.fetchFn = async (url, init) => (String(url).endsWith("/register") ? Promise.reject(new TypeError("fetch failed")) : s.fetchFn(url, init));
+    const failure = await registerWebClient(server, "https://portal.test/cb", "x", down).catch((e: unknown) => e);
+    expect(failure).not.toBeInstanceOf(RegistrationRefusedError);
   });
 
   it("refuses a code exchanged without the right verifier", async () => {

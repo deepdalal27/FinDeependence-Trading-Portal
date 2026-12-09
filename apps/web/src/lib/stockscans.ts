@@ -23,6 +23,8 @@ export type StockScansProblem =
   | "not_found"
   /** The connection's table is not in the database yet (the next data load adds it). */
   | "not_ready"
+  /** StockScans would not register the portal as an app that may connect. */
+  | "refused"
   /** StockScans could not be reached, or answered with something unreadable. */
   | "unavailable";
 
@@ -61,6 +63,7 @@ export const CONNECT_OUTCOMES = {
   failed: "StockScans could not be connected just now. Try again in a few minutes.",
   unavailable: "StockScans' sign-in could not be reached just now. Try again in a few minutes.",
   not_ready: "The portal's database is not ready for connections yet: the next data load (weekdays after 20:47 IST) adds the table.",
+  refused: "StockScans does not let this portal connect yet: it accepts only the apps it lists. The StockScans team can allow the portal's address below.",
 } as const;
 
 export type ConnectOutcome = keyof typeof CONNECT_OUTCOMES;
@@ -68,4 +71,4 @@ export type ConnectOutcome = keyof typeof CONNECT_OUTCOMES;
 export const isConnectOutcome = (v: unknown): v is ConnectOutcome => typeof v === "string" && Object.hasOwn(CONNECT_OUTCOMES, v);
 
 /** The connect route's answer: StockScans' sign-in address to open, or why there is none. */
-export type ConnectStart = { url: string } | { outcome: ConnectOutcome | "signed_out" };
+export type ConnectStart = { url: string } | { outcome: ConnectOutcome | "signed_out"; detail?: string };

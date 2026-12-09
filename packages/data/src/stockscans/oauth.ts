@@ -42,20 +42,46 @@ export async function discoverOAuthServer(mcpUrl: string, fetchFn?: FetchFn): Pr
   return { url: info.authorizationServerUrl, issuer: metadata.issuer, metadata, resource, scope: scopes.join(" ") };
 }
 
-/** Registers the web app as a client of the service for one redirect address (RFC 7591). */
-export async function registerWebClient(server: OAuthServer, redirectUri: string, clientName: string, fetchFn?: FetchFn): Promise<OAuthClientInformationFull> {
-  return registerClient(server.url, {
-    metadata: server.metadata,
-    clientMetadata: {
-      client_name: clientName,
-      redirect_uris: [redirectUri],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      token_endpoint_auth_method: server.metadata.token_endpoint_auth_methods_supported?.includes("client_secret_post") ? "client_secret_post" : undefined,
-    },
-    scope: server.scope || undefined,
-    fetchFn,
-  });
+/** The service answered the registration with a refusal (HTTP 4xx other than 429), not a passing failure. */
+export class RegistrationRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "RegistrationRefusedError";
+  }
+}
+
+/**
+ * Registers the web app as a client of the service for one redirect address (RFC 7591). Throws
+ * RegistrationRefusedError, with the service's own explanation, when the service will not register it.
+ */
+export async function registerWebClient(server: OAuthServer, redirectUri: string, clientName: string, fetchFn: FetchFn = fetch): Promise<OAuthClientInformationFull> {
+  let status: number | null = null;
+  const tracking: FetchFn = async (url, init) => {
+    const res = await fetchFn(url, init);
+    status = res.status;
+    return res;
+  };
+  try {
+    return await registerClient(server.url, {
+      metadata: server.metadata,
+      clientMetadata: {
+        client_name: clientName,
+        redirect_uris: [redirectUri],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: server.metadata.token_endpoint_auth_methods_supported?.includes("client_secret_post") ? "client_secret_post" : undefined,
+      },
+      scope: server.scope || undefined,
+      fetchFn: tracking,
+    });
+  } catch (err) {
+    const s = status as number | null;
+    if (s != null && s >= 400 && s < 500 && s !== 429) throw new RegistrationRefusedError((err as Error).message || `HTTP ${s}`, s);
+    throw err;
+  }
 }
 
 /** The address to send the person to, and the PKCE verifier to keep (in a sealed cookie) until they come back. */

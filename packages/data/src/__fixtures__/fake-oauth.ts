@@ -16,6 +16,8 @@ export interface FakeOAuthServer {
   revokeAll(): void;
   /** Access tokens the server still accepts. */
   validAccess: Set<string>;
+  /** Refuse registrations from now on, as a service that only lets listed apps connect does. */
+  refuseRegistrations(message: string): void;
 }
 
 export function fakeOAuthServer(base = "https://ss.test"): FakeOAuthServer {
@@ -24,6 +26,7 @@ export function fakeOAuthServer(base = "https://ss.test"): FakeOAuthServer {
   const used = new Set<string>();
   const validAccess = new Set<string>();
   let revoked = false;
+  let refusal: string | null = null;
   let issued = 0;
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const issue = () => {
@@ -57,6 +60,7 @@ export function fakeOAuthServer(base = "https://ss.test"): FakeOAuthServer {
       });
     }
     if (method === "POST" && url.pathname === "/register") {
+      if (refusal) return json(400, { error: "invalid_client_metadata", error_description: refusal });
       return json(201, { ...(JSON.parse(raw!) as Record<string, unknown>), client_id: "client-1", client_secret: "secret-1", client_id_issued_at: 1 });
     }
     if (method === "POST" && url.pathname === "/token") {
@@ -91,6 +95,9 @@ export function fakeOAuthServer(base = "https://ss.test"): FakeOAuthServer {
     revokeAll: () => {
       revoked = true;
       validAccess.clear();
+    },
+    refuseRegistrations: (message) => {
+      refusal = message;
     },
   };
 }

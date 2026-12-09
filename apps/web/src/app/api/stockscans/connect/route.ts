@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
     return res;
   } catch (e) {
     if (!(e instanceof StockScansError)) console.error("[stockscans] connect failed:", (e as Error).message.slice(0, 200));
+    if (e instanceof StockScansError && e.problem === "refused") return answer({ outcome: "refused", detail: e.message }, 403);
     return answer({ outcome: e instanceof StockScansError && e.problem === "not_ready" ? "not_ready" : "unavailable" }, 503);
   }
 }

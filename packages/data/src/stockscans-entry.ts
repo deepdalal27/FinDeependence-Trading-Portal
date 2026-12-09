@@ -23,6 +23,7 @@ export {
   issuerMatches,
   refreshTokens,
   registerWebClient,
+  RegistrationRefusedError,
   revokeToken,
   type FetchFn,
   type OAuthClientInformationFull,

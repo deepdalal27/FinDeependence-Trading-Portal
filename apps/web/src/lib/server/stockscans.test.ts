@@ -121,8 +121,11 @@ describe("StockScans through the person's own login", () => {
     expect(await ss.finishConnect(deps, { ...ok, state: "someone-else" }, cookie)).toBe("expired");
     expect(await ss.finishConnect(deps, { ...ok, code: null, error: "access_denied" }, cookie)).toBe("denied");
     expect(await ss.finishConnect(deps, { ...ok, iss: "https://evil.test" }, cookie)).toBe("failed");
-    // a cookie sealed for another place does not open here
-    expect(await ss.finishConnect(deps, ok, cookie.replace(/.$/, (c) => (c === "A" ? "B" : "A")))).toBe("expired");
+    // a changed cookie does not open. The change is inside the ciphertext: the last base64url
+    // character can carry unused bits, so changing it alone can leave the bytes as they were.
+    const i = cookie.length - 10;
+    const changed = cookie.slice(0, i) + (cookie[i] === "A" ? "B" : "A") + cookie.slice(i + 1);
+    expect(await ss.finishConnect(deps, ok, changed)).toBe("expired");
     const later = clock;
     clock = new Date(clock.getTime() + 16 * 60_000);
     expect(await ss.finishConnect(deps, ok, cookie)).toBe("expired");
@@ -235,6 +238,19 @@ describe("StockScans through the person's own login", () => {
     expect(await ss.stockScansStatus(db)).toEqual({ state: "not_connected" });
     expect((await row())?.tokens).toBeNull();
     expect(await ss.readStockScansCompany(deps, "DEMOCAB")).toMatchObject({ ok: false, problem: "not_connected" });
+  });
+
+  it("says when StockScans will not register the portal, and keeps nothing", async () => {
+    const other = await openDb({ url: null, dataDir: "memory" });
+    try {
+      const strict = fakeOAuthServer(BASE);
+      strict.refuseRegistrations("This app can't connect here. Connect from a listed app.");
+      const d = { ...deps, db: other.db as unknown as Db, fetchFn: strict.fetchFn };
+      await expect(ss.beginConnect(d, REDIRECT)).rejects.toMatchObject({ problem: "refused", message: "This app can't connect here. Connect from a listed app." });
+      expect(await ss.stockScansStatus(d.db)).toEqual({ state: "not_connected" });
+    } finally {
+      await other.close();
+    }
   });
 
   it("a database without the connections table says so instead of failing", async () => {

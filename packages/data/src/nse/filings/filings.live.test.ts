@@ -11,7 +11,8 @@ import { readResultsFiling } from "./results.js";
 const run = process.env.LIVE_MCP_TESTS === "1" ? describe : describe.skip;
 
 run("NSE company filings (live)", () => {
-  const client = createNseFilingsClient({ log: console.log });
+  const client = createNseFilingsClient({ log: console.log, timeoutMs: 30_000 });
+  const T = 180_000; // per test: a few calls, a few seconds each at most
   const latestOf = (ls: FilingListing[]) => [...ls].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd) || (a.filedAt ?? "").localeCompare(b.filedAt ?? "")).at(-1)!;
   const read = async (l: FilingListing) => {
     const t0 = Date.now();
@@ -21,7 +22,9 @@ run("NSE company filings (live)", () => {
   };
 
   it("lists a manufacturer's filings and reads its FY24 consolidated results (Polycab)", async () => {
+    const t0 = Date.now();
     const ls = await listCompanyFilings(client, "POLYCAB");
+    console.log(`first listing (with the session page) in ${Date.now() - t0} ms`);
     console.log(`POLYCAB: ${ls.length} filings listed (${ls.filter((l) => l.format === "INTEGRATED").length} integrated), periods ${ls.map((l) => l.periodEnd).sort()[0]} to ${latestOf(ls).periodEnd}`);
     expect(ls.length).toBeGreaterThan(20);
     expect(ls.some((l) => l.format === "INTEGRATED")).toBe(true);
@@ -44,7 +47,7 @@ run("NSE company filings (live)", () => {
     const now = await read(latest);
     expect(now.issues.filter((i) => i.severity === "ERROR")).toEqual([]);
     expect(now.current?.values.revenue ?? 0).toBeGreaterThan(0);
-  });
+  }, T);
 
   it("reads a bank's NPA and capital ratios from its standalone results (SBI)", async () => {
     const ls = await listCompanyFilings(client, "SBIN");
@@ -60,7 +63,7 @@ run("NSE company filings (live)", () => {
     expect(r.nnpaPct!).toBeLessThanOrEqual(r.gnpaPct!);
     expect(r.cet1Pct!).toBeGreaterThan(8);
     expect(r.cet1Pct!).toBeLessThan(25);
-  });
+  }, T);
 
   it("lists shareholding patterns and every company's promoter pledges", async () => {
     const sh = (await listCompanyShareholding(client, "POLYCAB")).filter((s) => /-(03-31|06-30|09-30|12-31)$/.test(s.periodEnd));
@@ -78,12 +81,12 @@ run("NSE company filings (live)", () => {
     expect(dated.length / pledges.length).toBeGreaterThan(0.9);
     // names are matched to symbols without case, punctuation or "Limited"
     expect(new Set(pledges.map((p) => companyNameKey(p.companyName))).size).toBeGreaterThan(pledges.length * 0.98);
-  });
+  }, T);
 
   it("lists every company's integrated filings over a fortnight, page by page", async () => {
     const rows = await listIntegratedFilingsBetween(client, "2026-11-01", "2026-11-15");
     console.log(`integrated filings 1–15 Nov 2026: ${rows.length} (${new Set(rows.map((r) => r.symbol)).size} companies), ${client.stats.apiCalls} API calls so far`);
     expect(rows.length).toBeGreaterThan(1000);
     expect(rows.every((r) => r.periodEnd <= "2026-11-15" && r.format === "INTEGRATED")).toBe(true);
-  });
+  }, T);
 });

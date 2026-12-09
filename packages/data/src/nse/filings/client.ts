@@ -3,8 +3,9 @@
  * Public disclosures by listed companies; no sign-in.
  *
  * Found from GitHub's runners (December 2026): the site's home page refuses scripts (HTTP 403), but the
- * corporate-filings page answers and sets the cookies the JSON APIs need. The APIs answer in about half a second;
- * calls are spaced out here (one at a time, a few a second) to stay a polite, low-volume client.
+ * corporate-filings page answers curl and Python and sets the cookies the JSON APIs need; Node's own HTTP client
+ * gets no answer at all (the request stalls until it times out), so requests go through curl. The APIs answer in
+ * about half a second; calls are spaced out here (one at a time, a few a second) to stay a polite, low-volume client.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -41,7 +42,7 @@ export const nodeGet: HttpGet = async (url, headers, timeoutMs) => {
 
 const execFileAsync = promisify(execFile);
 
-/** The same GET through curl (some exchange sites refuse Node's client but serve curl). */
+/** The same GET through curl (NSE's site stalls Node's client but serves curl). */
 export const curlGet: HttpGet = async (url, headers, timeoutMs) => {
   const args = ["-sS", "-L", "--compressed", "--max-time", String(Math.ceil(timeoutMs / 1000)), "-D", "-", "-w", "\n%{http_code}"];
   for (const [k, v] of Object.entries(headers)) args.push("-H", `${k}: ${v}`);
@@ -62,7 +63,18 @@ export const curlGet: HttpGet = async (url, headers, timeoutMs) => {
   return { status, body: rest, setCookies };
 };
 
+/** curl, or Node's fetch on a machine without curl. */
+export const defaultGet: HttpGet = async (url, headers, timeoutMs) => {
+  try {
+    return await curlGet(url, headers, timeoutMs);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return nodeGet(url, headers, timeoutMs);
+    throw e;
+  }
+};
+
 export interface NseFilingsClientOptions {
+  /** The transport (default: curl, see above). */
   get?: HttpGet;
   /** Calls per second to www.nseindia.com (default 3) and to the archive (default 5). */
   apiPerSecond?: number;
@@ -81,14 +93,13 @@ export interface NseFilingsClient {
 }
 
 export function createNseFilingsClient(opts: NseFilingsClientOptions = {}): NseFilingsClient {
-  let get = opts.get ?? nodeGet;
+  const get = opts.get ?? defaultGet;
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const apiLimiter = new RateLimiter(opts.apiPerSecond ?? 3, 1);
   const fileLimiter = new RateLimiter(opts.archivePerSecond ?? 5, 2);
   const cookies = new Map<string, string>();
   const stats = { apiCalls: 0, fileCalls: 0, bytes: 0, sessions: 0 };
   let session: Promise<void> | null = null;
-  let switched = !!opts.get;
 
   const keep = (setCookies: string[]) => {
     for (const c of setCookies) {
@@ -107,14 +118,7 @@ export function createNseFilingsClient(opts: NseFilingsClientOptions = {}): NseF
 
   const openSession = async () => {
     cookies.clear();
-    let res = await get(FILINGS_PAGE, headers("text/html,application/xhtml+xml,*/*;q=0.8", `${SITE}/`), timeoutMs);
-    if ((res.status === 403 || res.status === 401) && !switched) {
-      // Node refused: curl from here on.
-      switched = true;
-      get = curlGet;
-      opts.log?.("nse filings: the site refused Node's HTTP client; using curl");
-      res = await get(FILINGS_PAGE, headers("text/html,application/xhtml+xml,*/*;q=0.8", `${SITE}/`), timeoutMs);
-    }
+    const res = await get(FILINGS_PAGE, headers("text/html,application/xhtml+xml,*/*;q=0.8", `${SITE}/`), timeoutMs);
     if (res.status < 200 || res.status >= 300) throw new NseHttpError(FILINGS_PAGE, res.status);
     keep(res.setCookies);
     stats.sessions++;

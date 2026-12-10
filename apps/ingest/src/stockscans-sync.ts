@@ -30,9 +30,9 @@ import {
 } from "@fd/data";
 import {
   addSystemAlerts, listActiveSymbolsByLiquidity, readBundleMeta, readFocusSymbols, readFundamentalReads, readMonthEndCloses, recordFundamentalReads,
-  upsertBundles, type FundamentalRead, type NewAlert,
+  upsertBundles, type BundleMeta, type FundamentalRead, type NewAlert,
 } from "@fd/db";
-import { dueInOrder } from "./fundamentals-due.js";
+import { dueInOrder, FUNDAMENTALS_REFRESH_DAYS } from "./fundamentals-due.js";
 import { inRun, type JobDeps, type JobStats } from "./jobs.js";
 
 export const STOCKSCANS_SOURCE = "STOCKSCANS_MCP";
@@ -313,6 +313,17 @@ export interface SyncOptions {
 
 type Outcome = "stored" | "kept" | "no_data" | "failed";
 
+/** Companies whose bundle from another source was stored within the refresh window (3 days for the focus list, else 14). */
+export function coveredElsewhere(bundles: ReadonlyMap<string, BundleMeta>, focus: ReadonlySet<string>, now: Date): Set<string> {
+  const out = new Set<string>();
+  for (const [symbol, b] of bundles) {
+    if (b.source === STOCKSCANS_SOURCE || b.source === "NSE_FILINGS") continue;
+    const days = focus.has(symbol) ? FUNDAMENTALS_REFRESH_DAYS.focus : FUNDAMENTALS_REFRESH_DAYS.other;
+    if (now.getTime() - new Date(b.assembledAt).getTime() < days * 86_400_000 - 3_600_000) out.add(symbol);
+  }
+  return out;
+}
+
 export async function runStockScansSync(deps: JobDeps, opts: SyncOptions): Promise<JobStats> {
   const log = deps.log ?? (() => {});
   const now = () => deps.now?.() ?? new Date();
@@ -329,14 +340,18 @@ export async function runStockScansSync(deps: JobDeps, opts: SyncOptions): Promi
     const universe = opts.symbols ? [...opts.symbols] : await listActiveSymbolsByLiquidity(db);
     const focusList = await readFocusSymbols(db);
     const reads = await readFundamentalReads(db, STOCKSCANS_SOURCE);
-    const ordered = dueInOrder(universe, focusList, reads, STOCKSCANS_READER_VERSION, now(), opts.force);
+    const bundles = await readBundleMeta(db);
+    // A company another source (DalalOS) stored within the refresh window is left alone: StockScans' daily allowance
+    // goes to companies nothing has read lately. Companies named with --symbols, or --force, are read anyway.
+    const covered = opts.force || opts.symbols ? new Set<string>() : coveredElsewhere(bundles, new Set(focusList), now());
+    const ordered = dueInOrder(universe, focusList, reads, STOCKSCANS_READER_VERSION, now(), opts.force).filter((s) => !covered.has(s));
+    stats.coveredElsewhere = covered.size;
     const queue = opts.maxCompanies ? ordered.slice(0, opts.maxCompanies) : ordered;
     stats.due = ordered.length;
     if (!queue.length) {
       log("stockscans-sync: nothing due");
       return;
     }
-    const bundles = await readBundleMeta(db);
 
     let server: OAuthServer | null = null;
     const oauth = async () => (server ??= await discoverOAuthServer(mcpUrl, opts.fetchFn));

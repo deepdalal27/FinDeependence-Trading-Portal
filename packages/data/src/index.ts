@@ -24,3 +24,5 @@ export * from "./nse/filings/assemble.js";
 export * from "./upstox/client.js";
 export * from "./upstox/instruments.js";
 export * from "./upstox/fundamentals.js";
+export * from "./dalalos/client.js";
+export * from "./dalalos/financials.js";

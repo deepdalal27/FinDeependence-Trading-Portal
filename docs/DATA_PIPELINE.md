@@ -11,8 +11,9 @@ classification, index-archive and company-filings steps left the daily load, and
 the backtest's archive universe were removed. What those steps stored before stays in the database as of that day
 (the stock classification, index history from December 2020, the filings of the first 26 companies). The code that
 read them stays in the repository, unused. Company fundamentals come from StockScans through the owner's own login,
-by a sync on the owner's computer ([StockScans sync](#stockscans-sync-on-the-owners-computer)), and optionally
-from Upstox's fundamentals API ([Upstox](#upstox-fundamentals-optional)). The sections below on NSE's files
+by a sync on the owner's computer ([StockScans sync](#stockscans-sync-on-the-owners-computer)), from DalalOS's
+REST API on its free plan ([DalalOS](#dalalos-fundamentals-free-plan)), and optionally from Upstox's fundamentals
+API ([Upstox](#upstox-fundamentals-optional)). The sections below on NSE's files
 describe how those steps worked.
 
 ## StockScans sync on the owner's computer
@@ -39,9 +40,44 @@ day, shared with the owner's own StockScans use in other apps. The run stops for
 day when StockScans says the day's allowance is used up (no read is recorded, so the company comes first next
 time), waits a minute once when asked to slow down, renews a refused token once, and when StockScans refuses the
 renewal raises an alert in the portal asking the owner to sign in again. Bundles from another source with later
-results are kept; an unchanged company is not written again. The log shows counts only. StockScans' terms ask for
+results are kept; an unchanged company is not written again. A company another source (DalalOS) stored within the
+refresh window is skipped without a call, so StockScans' allowance goes to companies nothing has read lately
+(`--symbols` and `--force` read anyway). Where StockScans and another source have the same latest period,
+StockScans' bundle wins (more years, shareholding, peers). The log shows counts only. StockScans' terms ask for
 consent to store its data: the owner takes that on (data-policy, 9 December 2026), and its data never goes into
 this repository or the public Actions logs.
+
+## DalalOS fundamentals (free plan)
+
+DalalOS ([dalalos.in](https://dalalos.in), run by BeyondNow, Bengaluru) reads companies' exchange filings (BSE XBRL)
+and serves them as statements over a REST API. With the repository secret `DALALOS_API_KEY` (a key the owner makes
+at dalalos.in, Dashboard, Keys), the daily load's `fundamentals (DalalOS)` step reads the annual periods and the
+last 12 quarters of `GET /v1/stocks/{symbol}/financials` (`packages/data/src/dalalos/`,
+`apps/ingest/src/fundamentals-dalalos.ts`) and stores each company's bundle (source DALALOS_API). Without the key
+it does nothing.
+
+- **Credits.** The free plan (checked 10 December 2026): 50 REST credits a month, reset on the 1st; 3 years of
+  history; 10 requests a minute, 2 at a time. One financials request is one credit; a company DalalOS does not
+  know costs none. A company costs 2, so the step spreads the month's credits evenly over the days left (each day
+  may use what is left this month ÷ days left, rounded up), counted from the credits its runs record in
+  `ingestion_runs.stats.credits`: about one company a day, 25 a month. `DALALOS_MONTHLY_CREDITS` changes the
+  allowance (a paid plan). When DalalOS answers 402 (credits used up) no run reads again until the 1st.
+- **Which companies.** Only companies without a fresh bundle from another source (none, or a latest period more
+  than about six months old): holdings, watchlists and the latest BUY calls first, then the most traded, but past
+  the companies the StockScans sync will reach within a month at its pace over the last 7 days; then DalalOS's own
+  bundles again after 60 days. At most 12 companies are tried a run.
+- **Mapping.** Rupees become ₹ crore. `ebitda` (before other income) is the operating profit; capex and dividends
+  paid are stored as outflows; lenders' borrowings and EBITDA are not used. EPS is restated from the share basis on
+  each period's filing date to today's with the stored bonus issues and splits, and left out where the implied
+  share count still disagrees with the latest period's by more than half. Quarters on another basis than the annual
+  periods are left out. Shareholding (a third credit) is not read. Fields the mapping does not know are kept as
+  reported, and their names (never values) are listed in the log.
+- **Refusals.** A refused key (401) or a plan that does not allow the API (403) stops the step and raises an alert
+  in the portal; a 429 waits a minute once.
+- **Terms.** DalalOS allows internal use on every plan; showing its data to the public needs a paid plan. The
+  portal is private; DalalOS's data never goes into this repository or the public Actions logs (counts only).
+
+`pnpm ingest dalalos [--symbols A,B] [--force]` runs it alone (it still keeps to the day's credits).
 
 ## Upstox fundamentals (optional)
 
@@ -275,6 +311,7 @@ pnpm ingest alerts                       # checks the owner's holdings, watchlis
 pnpm ingest notify [--test]              # sends the new alerts by Telegram; --test sends a test message only
 pnpm ingest daily --max-minutes 100      # scheduled update + resumable backfill (see above)
 pnpm ingest fundamentals                 # company results from Upstox (needs UPSTOX_ANALYTICS_TOKEN)
+pnpm ingest dalalos                      # company results from DalalOS within the day's credits (needs DALALOS_API_KEY)
 pnpm ingest stockscans-sync --sign-in    # on the owner's computer, once: connect StockScans
 pnpm ingest stockscans-sync              # on the owner's computer: company results from StockScans
 pnpm ingest quality                      # recent runs, database size and data-quality issues

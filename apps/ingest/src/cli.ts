@@ -20,6 +20,9 @@
  *   pnpm ingest fundamentals [--symbols A,B] [--max-companies N] [--force]
  *                                                 # company results from Upstox's fundamentals API (UPSTOX_ANALYTICS_TOKEN);
  *                                                 # does nothing without the token (also a step of `daily`)
+ *   pnpm ingest dalalos [--symbols A,B] [--max-companies N] [--force]
+ *                                                 # company results from DalalOS (DALALOS_API_KEY) within the month's credits
+ *                                                 # (DALALOS_MONTHLY_CREDITS, default 50: the free plan); also a step of `daily`
  *   pnpm ingest stockscans-sync --sign-in         # ON THE OWNER'S COMPUTER, once: connect StockScans (click Allow in the browser)
  *   pnpm ingest stockscans-sync [--symbols A,B] [--max-companies N] [--force]
  *                                                 # ON THE OWNER'S COMPUTER: company results from StockScans into the portal's
@@ -53,6 +56,7 @@ import { runBacktest } from "./backtest.js";
 import { runForward } from "./forward.js";
 import { DEFAULT_INDICES } from "./indices.js";
 import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, type Budget, type JobDeps } from "./jobs.js";
+import { runDalalosFundamentals } from "./fundamentals-dalalos.js";
 import { runUpstoxFundamentals } from "./fundamentals-upstox.js";
 import { liveSessionToday, runLiveAlerts } from "./live-alerts.js";
 import { connectionFile, runStockScansSync, signInToStockScans } from "./stockscans-sync.js";
@@ -188,6 +192,8 @@ async function main() {
           [`stock history, all active, ${restYears}y`, async () => ingestStockHistory(deps, await listActiveSymbolsByLiquidity(handle.db), restYears), true],
           // Company results from Upstox before the analytics use them; does nothing without the token.
           ["fundamentals (Upstox)", () => runUpstoxFundamentals(deps, { token: process.env.UPSTOX_ANALYTICS_TOKEN || null, maxMinutes: 25 }), true],
+          // Company results from DalalOS, within the free plan's monthly credits; does nothing without the key.
+          ["fundamentals (DalalOS)", () => runDalalosFundamentals(deps, { apiKey: process.env.DALALOS_API_KEY || null, monthlyCredits: positiveArg(process.env.DALALOS_MONTHLY_CREDITS) }), true],
           ["analytics", async () => {
             // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
             const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { full: values.full, skipUnchangedFor: process.env.GITHUB_SHA ?? null });
@@ -239,6 +245,12 @@ async function main() {
       case "fundamentals":
         console.log(JSON.stringify(await runUpstoxFundamentals(deps, {
           token: process.env.UPSTOX_ANALYTICS_TOKEN || null, maxMinutes: maxMinutes ?? 25, maxCompanies: positiveArg(values["max-companies"]), symbols: symbolsArg, force: values.force,
+        }), null, 2));
+        break;
+      case "dalalos":
+        console.log(JSON.stringify(await runDalalosFundamentals(deps, {
+          apiKey: process.env.DALALOS_API_KEY || null, monthlyCredits: positiveArg(process.env.DALALOS_MONTHLY_CREDITS),
+          maxCompanies: positiveArg(values["max-companies"]), symbols: symbolsArg, force: values.force,
         }), null, 2));
         break;
       case "stockscans-sync":

@@ -364,7 +364,7 @@ export async function getStockProfile(db: Db, symbol: string): Promise<StockProf
 
 /** Where the stock's stored company results came from, and when: the bundle the calls score. No payload is read. */
 export interface FundamentalsSource {
-  /** STOCKSCANS_MCP, UPSTOX_API or NSE_FILINGS. */
+  /** STOCKSCANS_MCP, DALALOS_API, UPSTOX_API or NSE_FILINGS. */
   source: string;
   /** When the bundle was read and stored (ISO UTC). */
   assembledAt: string;

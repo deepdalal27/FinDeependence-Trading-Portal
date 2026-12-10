@@ -683,7 +683,7 @@ export const fundamentalBundles = pgTable("fundamental_bundles", {
   payload: text("payload").notNull(),
   bytes: integer("bytes").notNull(),
   runId: uuid("run_id"),
-  /** Where the bundle came from: NSE_FILINGS (stored filings, no longer collected) or UPSTOX_API. */
+  /** Where the bundle came from: STOCKSCANS_MCP (the sync on the owner's computer), UPSTOX_API, or NSE_FILINGS (stored filings, no longer collected). */
   source: text("source").notNull().default("NSE_FILINGS"),
 });
 

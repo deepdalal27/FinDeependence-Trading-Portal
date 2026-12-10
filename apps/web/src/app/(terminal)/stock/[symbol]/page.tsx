@@ -14,6 +14,7 @@ import { Info, Term } from "@/components/Term";
 import { CAP_LABEL, HORIZON_LABEL, TONE_TEXT, formatDate, formatIstTime, pct, price, toneOf } from "@/lib/format";
 import {
   loadBacktestVerdicts,
+  loadFundamentalsSource,
   loadSignalHistory,
   loadStatus,
   loadStockBars,
@@ -22,7 +23,21 @@ import {
   loadStockScore,
   loadStockSignals,
 } from "@/lib/server/data";
+import type { FundamentalsSource } from "@/lib/server/queries";
 import { verdictFor } from "@/lib/verdict";
+
+const BUNDLE_SOURCE: Record<string, string> = {
+  STOCKSCANS_MCP: "StockScans, through your own login",
+  UPSTOX_API: "Upstox's fundamentals API",
+  NSE_FILINGS: "the company's NSE filings (stored before 9 December 2026)",
+};
+
+/** Where the scored results came from, which basis, the latest period and when they were read. */
+function fundamentalsSourceLine(f: FundamentalsSource): string {
+  const basis = f.basis === "STANDALONE" ? "standalone" : f.basis === "CONSOLIDATED" ? "consolidated" : null;
+  const parts = [basis ? `${basis} results` : "results", f.latestPeriod ? `latest period ended ${formatDate(f.latestPeriod)}` : null].filter(Boolean);
+  return `From ${BUNDLE_SOURCE[f.source] ?? f.source}: ${parts.join(", ")}; read ${formatIstTime(f.assembledAt, true)}.`;
+}
 
 export const revalidate = 3600;
 export const dynamicParams = true;
@@ -54,7 +69,7 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
   if (!symbol) notFound();
   const status = await loadStatus();
   if (!status) return <NoDatabase />;
-  const [profile, scoreRow, signals, history, outcomes, barsData, verdicts] = await Promise.all([
+  const [profile, scoreRow, signals, history, outcomes, barsData, verdicts, fundSource] = await Promise.all([
     loadStockProfile(symbol),
     loadStockScore(symbol),
     loadStockSignals(symbol),
@@ -62,7 +77,10 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
     loadStockOutcomes(symbol),
     loadStockBars(symbol, 500),
     loadBacktestVerdicts(),
+    loadFundamentalsSource(symbol),
   ]);
+  // results stored after the latest scores: the calls take them in at the next daily update
+  const fundPending = fundSource && scoreRow && fundSource.assembledAt > scoreRow.computedAt ? fundSource : null;
   if (!profile && !scoreRow && !barsData?.bars.length) notFound();
 
   const sc = scoreRow?.detail ?? null;
@@ -233,10 +251,12 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
             className="lg:col-span-5"
             title="Fundamentals"
             lede="Company results, debt, cash flow and valuation."
-            source={sc.components.fundamentalQuality.rules.length ? "From the company's reported results (consolidated where available)." : undefined}
+            source={fundSource ? fundamentalsSourceLine(fundSource) : sc.components.fundamentalQuality.rules.length ? "From the company's reported results (consolidated where available)." : undefined}
           >
             <p className="px-4 pb-5 text-sm leading-6 text-ink-2 sm:px-5">
-              {sc.components.fundamentalQuality.rules.length
+              {!sc.components.fundamentalQuality.rules.length && fundPending
+                ? `The company's results were read on ${formatIstTime(fundPending.assembledAt, true)}, after these scores were worked out. The calls use them from the next daily update (8:47 PM IST on weekdays).`
+                : sc.components.fundamentalQuality.rules.length
                 ? "Quality and valuation are scored from the company's reported results: each rule and its reading are under \"What the score is made of\". A critical red flag blocks every call."
                 : sc.components.fundamentalQuality.note?.startsWith("fundamentals insufficient")
                   ? `The company's reported figures are not enough for a score (${sc.components.fundamentalQuality.note.replace(/^fundamentals insufficient: /, "")}), so the investment call is insufficient data and no call here rests on fundamentals.`

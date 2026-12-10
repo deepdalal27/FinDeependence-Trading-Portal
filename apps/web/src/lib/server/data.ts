@@ -32,6 +32,7 @@ export const loadOutcomeSummary = withDb(q.getOutcomeSummary);
 export const loadBacktestVerdicts = withDb(q.getBacktestVerdicts);
 export const loadStockProfile = withDb(q.getStockProfile);
 export const loadStockScore = withDb(q.getStockScore);
+export const loadFundamentalsSource = withDb(q.getFundamentalsSource);
 export const loadStockSignals = withDb(q.getStockSignals);
 export const loadSignalHistory = withDb(q.getSignalHistory);
 export const loadStockOutcomes = withDb(q.getStockOutcomes);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openDb, schema, type DbHandle } from "@fd/db";
-import { getBacktestCurve, getBacktestRun, getBacktestRuns, getBacktestVerdicts, getBacktestYearEnds, getIndexTable } from "./queries";
+import { getBacktestCurve, getBacktestRun, getBacktestRuns, getBacktestVerdicts, getBacktestYearEnds, getFundamentalsSource, getIndexTable } from "./queries";
 import type { Db } from "./types";
 
 /** `n` weekdays from `start` (holidays do not matter here). */
@@ -130,5 +130,16 @@ describe("index table", () => {
     expect(n).toMatchObject({ date: S[299], last: nifty(299), d1: nifty(298), m1: nifty(278), m3: nifty(236), y1: nifty(49) });
     const bank = rows.find((r) => r.name === "Nifty Bank")!;
     expect(bank).toMatchObject({ last: 50029, d1: 50028, m1: 50008, m3: null, y1: null });
+  });
+});
+
+describe("fundamentals source", () => {
+  it("names where a stock's scored results came from, without reading the bundle itself", async () => {
+    await h.db.insert(schema.fundamentalBundles).values({
+      symbol: "DEMOCAB", assembledAt: "2026-12-10T03:20:00Z", fingerprint: "f", basis: "CONSOLIDATED", layout: "INDUSTRIAL",
+      latestPeriod: "2026-09-30", payload: "not read here", bytes: 13, source: "STOCKSCANS_MCP",
+    });
+    expect(await getFundamentalsSource(db, "DEMOCAB")).toEqual({ source: "STOCKSCANS_MCP", assembledAt: "2026-12-10T03:20:00Z", latestPeriod: "2026-09-30", basis: "CONSOLIDATED" });
+    expect(await getFundamentalsSource(db, "NOSUCH")).toBeNull();
   });
 });

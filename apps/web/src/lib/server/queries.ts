@@ -362,6 +362,29 @@ export async function getStockProfile(db: Db, symbol: string): Promise<StockProf
   return r ?? null;
 }
 
+/** Where the stock's stored company results came from, and when: the bundle the calls score. No payload is read. */
+export interface FundamentalsSource {
+  /** STOCKSCANS_MCP, UPSTOX_API or NSE_FILINGS. */
+  source: string;
+  /** When the bundle was read and stored (ISO UTC). */
+  assembledAt: string;
+  /** The latest period end in it. */
+  latestPeriod: string | null;
+  /** CONSOLIDATED or STANDALONE. */
+  basis: string | null;
+}
+
+export async function getFundamentalsSource(db: Db, symbol: string): Promise<FundamentalsSource | null> {
+  try {
+    const [r] = await rows<FundamentalsSource>(db, sql`
+      select source, ${utc("assembled_at")} as "assembledAt", latest_period::text as "latestPeriod", basis
+      from fundamental_bundles where symbol = ${symbol}`);
+    return r ?? null;
+  } catch {
+    return null; // a line on the page, never a reason for the page to fail
+  }
+}
+
 export interface StockScoreRow {
   date: string;
   barDate: string | null;

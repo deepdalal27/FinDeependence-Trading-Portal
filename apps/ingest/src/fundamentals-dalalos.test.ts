@@ -3,14 +3,14 @@ import { DEMO_DALALOS_KEY, fakeDalalosFetch } from "@fd/data/fixtures/dalalos";
 import { openDb, readFundamentalReads, schema, type BundleMeta, type DbHandle, type FundamentalRead } from "@fd/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  creditBudget, dalalosDue, dalalosOrder, DALALOS_RUN_KIND, DALALOS_SOURCE, freshElsewhere, istMonthStart, runDalalosFundamentals, stockScansPace,
+  creditBudget, dalalosDue, dalalosOrder, DALALOS_READER_VERSION, DALALOS_RUN_KIND, DALALOS_SOURCE, freshElsewhere, istMonthStart, runDalalosFundamentals, stockScansPace,
 } from "./fundamentals-dalalos.js";
 import type { JobDeps } from "./jobs.js";
 import { coveredElsewhere } from "./stockscans-sync.js";
 
 const noCalls: ToolCaller = { serverId: "none", callTool: async () => ({ text: "", isError: true }) };
 const NOW = new Date("2026-12-10T15:00:00Z"); // 20:30 IST, 10 December: 22 days left in the month, today included
-const read = (symbol: string, outcome: string, daysAgo: number, readerVersion = 1): FundamentalRead => ({
+const read = (symbol: string, outcome: string, daysAgo: number, readerVersion = DALALOS_READER_VERSION): FundamentalRead => ({
   symbol, attemptedAt: new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString(), outcome, readerVersion,
 });
 const meta = (source: string, latestPeriod: string | null, assembledDaysAgo = 1): BundleMeta => ({
@@ -65,6 +65,9 @@ describe("which companies DalalOS reads", () => {
     const reads = new Map([["F", read("F", "stored", 70)], ["G", read("G", "stored", 10)]]);
     expect(dalalosOrder(universe, ["E", "A"], reads, bundles, NOW, 2)).toEqual(["E", "D", "F", "B", "C"]);
     expect(dalalosOrder(universe, [], reads, bundles, NOW, 0)).toEqual(["B", "C", "D", "E", "F"]);
+    // a bundle from an older reader comes first
+    const old = new Map([...reads, ["G", read("G", "stored", 10, DALALOS_READER_VERSION - 1)]]);
+    expect(dalalosOrder(universe, [], old, bundles, NOW, 0)[0]).toBe("G");
   });
 
   it("the StockScans sync leaves alone companies another source stored lately", () => {

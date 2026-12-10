@@ -11,7 +11,8 @@
  * Which companies: those with no fresh bundle from any other source (none, or its latest period more than ~6
  * months old), holdings, watchlists and the latest BUY calls first; then the rest, most traded first, but past the
  * companies the StockScans sync on the owner's computer will reach within a month at its recent pace, so the two
- * sources do not read the same companies. Then DalalOS's own bundles again after 60 days (results are quarterly).
+ * sources do not read the same companies. Then DalalOS's own bundles again after 60 days (results are quarterly);
+ * its bundles from an older reader version come first of all.
  * A bundle from another source with a later period is kept.
  *
  * DalalOS's data is for internal use: the log shows counts and field names only, never a company or a figure.
@@ -27,8 +28,11 @@ import { inRun, type JobDeps, type JobStats } from "./jobs.js";
 
 export const DALALOS_SOURCE = "DALALOS_API";
 export const DALALOS_RUN_KIND = "fundamentals-dalalos";
-/** Bump when reading or assembly changes: every company is then read again, whatever its last outcome. */
-export const DALALOS_READER_VERSION = 1;
+/**
+ * Bump when reading or assembly changes: every company is then read again, whatever its last outcome (2 credits
+ * each, within the daily share). 2: lenders' interest income and expense, pretax_income, DalalOS's share count.
+ */
+export const DALALOS_READER_VERSION = 2;
 export const DALALOS_FREE_CREDITS = 50;
 /** Credits one company can cost (annual + quarterly). */
 export const CREDITS_PER_COMPANY = 2;
@@ -99,7 +103,9 @@ export function dalalosOrder(
   const rest = universe.filter((s) => !focus.has(s) && wanted(s));
   const ahead = rest.slice(0, skipAhead);
   const refresh = universe.filter((s) => mine(s) && due(s)).sort((a, b) => (reads.get(a)?.attemptedAt ?? "").localeCompare(reads.get(b)?.attemptedAt ?? ""));
-  return [...new Set([...focusFirst, ...rest.slice(skipAhead), ...refresh, ...ahead])];
+  // its own bundles from an older reader first: they are known to be mapped less well
+  const older = refresh.filter((s) => reads.get(s)?.readerVersion !== DALALOS_READER_VERSION);
+  return [...new Set([...older, ...focusFirst, ...rest.slice(skipAhead), ...refresh, ...ahead])];
 }
 
 /** The first moment of the IST calendar month holding `now`, as an ISO timestamp. */

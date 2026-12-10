@@ -128,6 +128,32 @@ describe("DalalOS bundle", () => {
     expect(a.unmapped).toContain("balance_sheet.total_debt");
   });
 
+  it("reads lenders' interest income as revenue and interest expense as interest expended", () => {
+    const lenderPeriod = (p: (typeof demoDalalosAnnual.periods)[number]) => {
+      const { revenue_from_operations, finance_costs: _f, ...income } = p.income;
+      return { ...p, income: { ...income, interest_income: revenue_from_operations, interest_expense: 900 * 1e7, net_interest_income: 1500 * 1e7, provisions: 60 * 1e7 } };
+    };
+    const annual = { ...demoDalalosAnnual, company_type: "nbfc", periods: demoDalalosAnnual.periods.map(lenderPeriod) };
+    const a = assemble({ annual, quarterly: null });
+    const v = a.bundle!.annual!.periods.at(-1)!.values;
+    expect(a.layout).toBe("NBFC");
+    expect([v.revenue, v.interestExpended, v.interest]).toEqual([2400, 900, null]);
+    expect(a.bundle!.annual!.periods.at(-1)!.reported["income.net_interest_income"]).toBe(1500);
+  });
+
+  it("uses DalalOS's share count when its unit agrees with profit ÷ EPS", () => {
+    const withShares = (n: number) => ({
+      ...demoDalalosQuarterly,
+      periods: demoDalalosQuarterly.periods.map((p, i) => (i === 0 ? { ...p, balance_sheet: { ...p.balance_sheet, shares_outstanding: n } } : p)),
+    });
+    const shares = (n: number) => assemble({ annual: demoDalalosAnnual, quarterly: withShares(n) }).bundle!.snapshot!;
+    expect(shares(201_000_000).sharesOutstanding).toBe(201_000_000); // in shares
+    expect(shares(20.1).sharesOutstanding).toBe(201_000_000); // in crore
+    expect(shares(2010).sharesOutstanding).toBe(201_000_000); // in lakh
+    expect(shares(2010).metrics["Share count (DalalOS)"]).toBe(201_000_000);
+    expect(shares(7).sharesOutstanding).toBe(200_000_000); // no unit fits: the implied count
+  });
+
   it("labels DalalOS's own growth figures in the snapshot", () => {
     const m = assemble().bundle!.snapshot!.metrics;
     expect(m["DalalOS revenue growth yoy %"]).toBe(14.29);

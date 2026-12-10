@@ -23,9 +23,12 @@
  *  - EPS: each period's EPS is on the share basis of its own filing (filed_at, else 60 days after the period). A
  *    recorded bonus issue or split after that date rescales it to the retrieval date. A period whose implied share
  *    count (profit ÷ EPS) then still differs from the latest period's by more than half is left without EPS.
- *  - Share count: DalalOS's financials give none, so it is implied from the latest period's profit to owners ÷ EPS
- *    (after the EPS restatement: today's share basis), the latest quarter when its EPS is at least ₹1, else the
- *    latest year. A weighted-average count, so new shares issued since are missed; noted in the snapshot.
+ *  - Share count: DalalOS's balance_sheet.shares_outstanding when its unit (shares, lakh or crore) agrees within half
+ *    with the count implied by the latest period's profit to owners ÷ EPS (after the EPS restatement: today's share
+ *    basis; the latest quarter when its EPS is at least ₹1, else the latest year); otherwise the implied count, a
+ *    weighted average that misses shares issued since. The snapshot's metrics say which.
+ *  - Lenders (company_type bank, NBFC, insurer): interest income is the revenue and interest expense the interest
+ *    expended; borrowings and EBITDA are not used (net interest income and provisions are kept as reported).
  *  - The quarters are used only on the annual periods' basis (consolidated or standalone); otherwise they are left
  *    out, so the TTM figures never mix bases.
  */
@@ -103,6 +106,8 @@ export function layoutFromCompanyType(type: unknown): CompanyLayout {
 type Section = "income" | "balance_sheet" | "cash_flow";
 interface FieldRule {
   field: StatementField;
+  /** The field for lenders and insurers, when the name means something else in their statements. */
+  lenderField?: StatementField;
   perShare?: boolean;
   /** For non-lenders only (lenders' statements give the line another meaning). */
   industrialOnly?: boolean;
@@ -118,6 +123,9 @@ const FIELDS: Record<Section, Record<string, FieldRule>> = {
     total_revenue_from_operations: { field: "revenue" },
     revenue: { field: "revenue" },
     net_sales: { field: "revenue" },
+    // lenders: DalalOS gives interest income in place of revenue ("Banks and NBFCs return interest income, net
+    // interest income and GNPA/NNPA in place of a generic revenue and EBITDA")
+    interest_income: { field: "revenue", lenderOnly: true },
     other_income: { field: "otherIncome" },
     operating_profit_ex_other_income: { field: "operatingProfit", industrialOnly: true },
     ebitda: { field: "operatingProfit", industrialOnly: true },
@@ -127,9 +135,9 @@ const FIELDS: Record<Section, Record<string, FieldRule>> = {
     employee_benefits_expense: { field: "employeeCost", industrialOnly: true },
     employee_cost: { field: "employeeCost", industrialOnly: true },
     cost_of_materials_consumed: { field: "materialCost", industrialOnly: true },
-    finance_costs: { field: "interest", industrialOnly: true },
-    finance_cost: { field: "interest", industrialOnly: true },
-    interest_expense: { field: "interest", industrialOnly: true },
+    finance_costs: { field: "interest", lenderField: "interestExpended" },
+    finance_cost: { field: "interest", lenderField: "interestExpended" },
+    interest_expense: { field: "interest", lenderField: "interestExpended" },
     interest_expended: { field: "interestExpended", lenderOnly: true },
     depreciation_and_amortisation: { field: "depreciation", industrialOnly: true },
     depreciation_and_amortization: { field: "depreciation", industrialOnly: true },
@@ -137,6 +145,7 @@ const FIELDS: Record<Section, Record<string, FieldRule>> = {
     exceptional_items: { field: "exceptionalItems" },
     profit_before_tax: { field: "pbt" },
     pbt: { field: "pbt" },
+    pretax_income: { field: "pbt" },
     tax_expense: { field: "tax" },
     total_tax_expense: { field: "tax" },
     tax: { field: "tax" },
@@ -219,6 +228,8 @@ interface Parsed {
   reported: Record<string, number | null>;
   /** Profit to the owners where DalalOS gives it, for the EPS check. */
   ownersProfit: number | null;
+  /** balance_sheet.shares_outstanding as DalalOS sends it (unit checked against profit ÷ EPS before use). */
+  sharesRaw: number | null;
 }
 
 interface ParseResult {
@@ -241,7 +252,7 @@ function parsePeriods(data: unknown, unmapped: Set<string>): ParseResult {
     const end = dalalosDate(p?.period_end);
     if (!p || !end || byEnd.has(end)) continue;
     const filed = dalalosDate(p.filed_at);
-    const out: Parsed = { end, basisDate: filed && filed >= end ? filed : addDays(end, 60), values: emptyStatementValues(), reported: {}, ownersProfit: null };
+    const out: Parsed = { end, basisDate: filed && filed >= end ? filed : addDays(end, 60), values: emptyStatementValues(), reported: {}, ownersProfit: null, sharesRaw: null };
     for (const section of ["income", "balance_sheet", "cash_flow"] as const) {
       const s = rec(p[section]);
       if (!s) continue;
@@ -252,7 +263,12 @@ function parsePeriods(data: unknown, unmapped: Set<string>): ParseResult {
         const n = dalalosNumber(s[name]);
         if (s[name] != null && n == null) continue; // nested objects and text are not figures
         const rule = FIELDS[section][name];
-        const usable = rule && !(rule.industrialOnly && lender) && !(rule.lenderOnly && !lender);
+        const field = rule && lender && rule.lenderField ? rule.lenderField : rule?.field;
+        const usable = rule && field && (lender && rule.lenderField ? true : !(rule.industrialOnly && lender) && !(rule.lenderOnly && !lender));
+        if (section === "balance_sheet" && name === "shares_outstanding") {
+          out.sharesRaw = n;
+          continue;
+        }
         const v = n == null ? null : rule?.perShare ? n : toCrore(n);
         if (name === "net_income_owners") {
           out.ownersProfit = v;
@@ -264,12 +280,12 @@ function parsePeriods(data: unknown, unmapped: Set<string>): ParseResult {
           out.reported[`${section}.${name}`] = v;
           continue;
         }
-        if (out.values[rule.field] != null) {
+        if (out.values[field!] != null) {
           out.reported[`${section}.${name}`] = v;
           continue;
         }
         if (v == null) continue;
-        out.values[rule.field] = rule.outflow ? -Math.abs(v) : v;
+        out.values[field!] = rule.outflow ? -Math.abs(v) : v;
         mappedValues++;
       }
     }
@@ -404,8 +420,14 @@ export function assembleDalalosBundle(input: DalalosAssembleInput): DalalosAssem
     const crore = impliedShares(p!.ownersProfit ?? p!.values.pat, eps);
     return crore == null ? null : Math.round(crore * 1e7);
   };
-  const sharesOutstanding = sharesFrom(qsUsed.at(-1), 1) ?? sharesFrom(fy.at(-1), 0.05);
-  if (sharesOutstanding != null) metrics["Share count implied by profit ÷ EPS (latest period)"] = sharesOutstanding;
+  const implied = sharesFrom(qsUsed.at(-1), 1) ?? sharesFrom(fy.at(-1), 0.05);
+  // DalalOS's own count, from the latest period that has one, when its unit can be told from the implied count.
+  const latestRaw = [...qsUsed, ...fy].filter((p) => p.sharesRaw != null && p.sharesRaw > 0).sort((x, y) => x.end.localeCompare(y.end)).at(-1)?.sharesRaw ?? null;
+  const reportedCount = latestRaw != null && implied != null ? ([1, 1e5, 1e7].map((u) => latestRaw * u).find((c) => c / implied > 2 / 3 && c / implied < 1.5) ?? null) : null;
+  const sharesOutstanding = reportedCount != null ? Math.round(reportedCount) : implied;
+  if (reportedCount != null) metrics["Share count (DalalOS)"] = Math.round(reportedCount);
+  else if (implied != null) metrics["Share count implied by profit ÷ EPS (latest period)"] = implied;
+  if (latestRaw != null && reportedCount == null) notes.push("DalalOS's share count left out: its unit could not be checked against profit ÷ EPS");
   const snapshot: CompanySnapshot | null = annual || quarterly
     ? {
         symbol, companyName: input.companyName, sector: null, industry: null,

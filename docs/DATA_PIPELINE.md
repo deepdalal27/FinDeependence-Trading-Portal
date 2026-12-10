@@ -67,7 +67,9 @@ it does nothing.
   the companies the StockScans sync will reach within a month at its pace over the last 7 days; then DalalOS's own
   bundles again after 60 days. At most 12 companies are tried a run.
 - **Mapping.** Rupees become ₹ crore. `ebitda` (before other income) is the operating profit; capex and dividends
-  paid are stored as outflows; lenders' borrowings and EBITDA are not used. EPS is restated from the share basis on
+  paid are stored as outflows. For lenders (banks, NBFCs) interest income is the revenue and interest expense
+  or finance costs the interest expended; their borrowings and EBITDA are not used. The share count is DalalOS's
+  `shares_outstanding` when its unit agrees with profit ÷ EPS, else the count implied by profit ÷ EPS. EPS is restated from the share basis on
   each period's filing date to today's with the stored bonus issues and splits, and left out where the implied
   share count still disagrees with the latest period's by more than half. Quarters on another basis than the annual
   periods are left out. Shareholding (a third credit) is not read. Fields the mapping does not know are kept as

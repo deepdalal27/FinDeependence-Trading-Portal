@@ -12,7 +12,8 @@
     "./stockscans": "./src/stockscans-entry.ts",
     "./fixtures/stockscans-demo": "./src/__fixtures__/stockscans-demo.ts",
     "./fixtures/fake-oauth": "./src/__fixtures__/fake-oauth.ts",
-    "./fixtures/upstox": "./src/upstox/__fixtures__.ts"
+    "./fixtures/upstox": "./src/upstox/__fixtures__.ts",
+    "./fixtures/dalalos": "./src/dalalos/__fixtures__.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

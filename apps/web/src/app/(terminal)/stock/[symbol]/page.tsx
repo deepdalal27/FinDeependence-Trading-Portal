@@ -29,6 +29,7 @@ import { verdictFor } from "@/lib/verdict";
 const BUNDLE_SOURCE: Record<string, string> = {
   STOCKSCANS_MCP: "StockScans, through your own login",
   UPSTOX_API: "Upstox's fundamentals API",
+  DALALOS_API: "DalalOS, which reads the company's exchange filings",
   NSE_FILINGS: "the company's NSE filings (stored before 9 December 2026)",
 };
 

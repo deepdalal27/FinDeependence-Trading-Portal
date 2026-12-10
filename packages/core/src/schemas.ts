@@ -17,6 +17,7 @@ export const DataSource = z.enum([
   "NSE_PUBLIC_FILES", // CSV files NSE publishes for download: index constituent lists (NSE Indices) and the equity list
   "NSE_FILINGS", // company filings NSE publishes: results and integrated filings (XBRL), shareholding, pledges
   "UPSTOX_API", // Upstox's developer API (fundamentals), read with the account holder's own read-only token
+  "DALALOS_API", // DalalOS's REST API (company financials from exchange filings), read with the owner's own API key
   "DERIVED", // computed in this application from the sources above
 ]);
 export type DataSource = z.infer<typeof DataSource>;

@@ -59,6 +59,21 @@ export async function startRun(db: Db, kind: string, params: Record<string, unkn
   return row!.id;
 }
 
+/** The stats of every run of `kind` started at or after `since` (ISO timestamp), oldest first: e.g. credits a source used this month. */
+export async function readRunStatsSince(db: Db, kind: string, since: string): Promise<Array<{ startedAt: string; stats: Record<string, unknown> }>> {
+  const rows = await db
+    .select({ startedAt: ingestionRuns.startedAt, stats: ingestionRuns.stats })
+    .from(ingestionRuns)
+    .where(and(eq(ingestionRuns.kind, kind), gte(ingestionRuns.startedAt, since)))
+    .orderBy(asc(ingestionRuns.startedAt));
+  return rows.map((r) => ({ startedAt: r.startedAt, stats: (r.stats ?? {}) as Record<string, unknown> }));
+}
+
+/** Writes a running job's stats so far (a job killed mid-run still leaves what it used, such as credits). */
+export async function updateRunStats(db: Db, id: string, stats: Record<string, unknown>): Promise<void> {
+  await db.update(ingestionRuns).set({ stats }).where(eq(ingestionRuns.id, id));
+}
+
 export async function finishRun(
   db: Db,
   id: string,

@@ -332,8 +332,9 @@ not carry. The engine does not pretend to have checked them.
 ## Known limits
 
 - Fundamentals reach the daily calls only for companies the StockScans sync (on the owner's computer) or Upstox
-  has read: the exchange filings are no longer collected automatically (NSE's website terms). The sync reads about
-  300 companies a run, so the whole universe takes some days, focus companies first.
+  has read: the exchange filings are no longer collected automatically (NSE's website terms). On StockScans' free
+  plan the day's usage ran out after about 100 calls (10 December 2026), so the sync reads about 15 to 20 companies
+  a day: holdings, watchlists and the latest BUY calls first, then the most traded. The whole universe takes months.
 - From filings: no foreign or domestic institutional holding yet, no dividend per share, no NIM or CASA for banks,
   and the balance sheet only every half year.
 - Point-in-time in timing only; restated history is used as restated.

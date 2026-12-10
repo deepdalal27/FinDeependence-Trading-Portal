@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { JobDeps } from "./jobs.js";
 import {
-  connectionFile, runStockScansSync, signInToStockScans, SignInNeededError, STOCKSCANS_SOURCE, SYNC_CLIENT_NAME, type ConnectionFile,
+  connectionFile, runStockScansSync, signInToStockScans, SignInNeededError, stockScansMcpUrl, STOCKSCANS_SOURCE, SYNC_CLIENT_NAME, type ConnectionFile,
 } from "./stockscans-sync.js";
 
 const BASE = "https://ss.test";
@@ -116,6 +116,23 @@ describe("signing in on the owner's computer", () => {
   });
 });
 
+describe("StockScans' address", () => {
+  it("treats an empty STOCKSCANS_MCP_URL (as copied from .env.example) as not set", () => {
+    const before = process.env.STOCKSCANS_MCP_URL;
+    try {
+      process.env.STOCKSCANS_MCP_URL = "";
+      expect(stockScansMcpUrl()).toBe("https://mcp.stockscans.in/mcp");
+      expect(stockScansMcpUrl("")).toBe("https://mcp.stockscans.in/mcp");
+      process.env.STOCKSCANS_MCP_URL = "http://127.0.0.1:3998/mcp";
+      expect(stockScansMcpUrl()).toBe("http://127.0.0.1:3998/mcp");
+      expect(stockScansMcpUrl(MCP)).toBe(MCP);
+    } finally {
+      if (before === undefined) delete process.env.STOCKSCANS_MCP_URL;
+      else process.env.STOCKSCANS_MCP_URL = before;
+    }
+  });
+});
+
 describe("the sync", () => {
   it("needs a sign-in first", async () => {
     await expect(runStockScansSync(deps, { file, mcpUrl: MCP, fetchFn: s.fetchFn, caller: fakeMcp(s).caller, symbols: ["DEMOCAB"] })).rejects.toBeInstanceOf(
@@ -169,6 +186,26 @@ describe("the sync", () => {
     expect(file.read()!.tokens).toBeNull();
     const alerts = await h.db.select().from(schema.alertEvents);
     expect(alerts.map((a) => a.title)).toEqual(["StockScans needs you to sign in again on your computer"]);
+  });
+
+  it("stops for the day on StockScans' own free-plan wording, even when only one part of a company hit it", async () => {
+    await signIn(s, file);
+    const limit = "You've used today's free StockScans usage. It resets at midnight; Premium gives far more";
+    const seen: string[] = [];
+    const caller = (token: string): ToolCaller => ({
+      serverId: "stockscans",
+      async callTool(tool, args) {
+        seen.push(tool);
+        if (!s.validAccess.has(token)) throw new McpToolError("stockscans", tool, "HTTP 401", false, 401);
+        if (tool === "getFinancialStatements" && args.period === "annual") return { text: DEMO_ANNUAL, isError: false };
+        return { text: limit, isError: true };
+      },
+    });
+    const run = await runStockScansSync(deps, { file, mcpUrl: MCP, fetchFn: s.fetchFn, caller, symbols: ["DEMOCAB", "OTHERCO"] });
+    expect(run).toMatchObject({ status: "PARTIAL", stopReason: "SOURCE_UNAVAILABLE", stored: 0, failures: 0 });
+    expect(await h.db.select().from(schema.fundamentalBundles)).toHaveLength(0); // the partial company is not stored
+    expect((await readFundamentalReads(h.db, STOCKSCANS_SOURCE)).size).toBe(0); // and comes first again tomorrow
+    expect(seen.filter((t) => t === "getFinancialStatements").length).toBeGreaterThanOrEqual(1);
   });
 
   it("stops for the day when StockScans' allowance is used up, recording nothing", async () => {

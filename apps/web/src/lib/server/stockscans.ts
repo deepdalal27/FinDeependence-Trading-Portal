@@ -374,7 +374,8 @@ const refusedToken = (e: unknown) => e instanceof McpToolError && (e.status === 
 function problemOf(e: unknown): { problem: StockScansProblem; message: string } {
   if (e instanceof StockScansError) return { problem: e.problem, message: e.message };
   const text = e instanceof Error ? e.message : String(e);
-  if (/quota|daily limit|limit (?:reached|exceeded|exhausted)|exhausted/i.test(text)) {
+  // StockScans' free plan says "You've used today's free StockScans usage. It resets at midnight"
+  if (/quota|daily limit|limit (?:reached|exceeded|exhausted)|exhausted|used today'?s|today'?s (?:free )?usage|resets at midnight/i.test(text)) {
     return { problem: "limit", message: "StockScans says today's allowance for your account is used up. It resets at midnight IST." };
   }
   if (e instanceof McpToolError && e.status === 429) {

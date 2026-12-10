@@ -107,6 +107,12 @@ export class SignInNeededError extends Error {
   }
 }
 
+/**
+ * StockScans' MCP address: the one given, else STOCKSCANS_MCP_URL (a local stand-in), else StockScans' own. An empty
+ * value, as `STOCKSCANS_MCP_URL=` in a .env copied from .env.example, counts as not set.
+ */
+export const stockScansMcpUrl = (given?: string | null) => given || process.env.STOCKSCANS_MCP_URL || DEFAULT_STOCKSCANS_MCP_URL;
+
 const expiryOf = (t: OAuthTokens, now: Date) => (t.expires_in ? new Date(now.getTime() + Number(t.expires_in) * 1000).toISOString() : null);
 
 // ---------------------------------------------------------------- signing in
@@ -142,7 +148,7 @@ const page = (title: string, text: string) =>
 export async function signInToStockScans(o: SignInOptions): Promise<{ redirectUri: string; registered: boolean }> {
   const log = o.log ?? (() => {});
   const now = () => o.now?.() ?? new Date();
-  const mcpUrl = o.mcpUrl ?? DEFAULT_STOCKSCANS_MCP_URL;
+  const mcpUrl = stockScansMcpUrl(o.mcpUrl);
   const server = await discoverOAuthServer(mcpUrl, o.fetchFn);
 
   let settle!: { resolve: (v: URLSearchParams) => void; reject: (e: Error) => void };
@@ -246,7 +252,8 @@ export async function syncAccessToken(file: ConnectionFile, server: OAuthServer,
 
 type Problem = "limit" | "busy" | "refused" | "not_found" | "failed";
 
-const LIMIT_TEXT = /quota|daily limit|limit (?:reached|exceeded|exhausted)|exhausted|allowance/i;
+/** StockScans' own wording on the free plan: "You've used today's free StockScans usage. It resets at midnight". */
+export const LIMIT_TEXT = /quota|daily limit|limit (?:reached|exceeded|exhausted)|exhausted|allowance|used today'?s|today'?s (?:free )?usage|resets at midnight/i;
 
 /** What a StockScans failure means for the run. */
 export function problemOf(e: unknown): Problem {
@@ -283,7 +290,7 @@ const signInAlert = (now: Date, why: string): NewAlert => ({
   key: `DATA:stockscans-sync:sign-in:${istDate(now)}`,
   session: istDate(now), kind: "DATA", symbol: null, source: "SYSTEM", severity: 2,
   title: "StockScans needs you to sign in again on your computer",
-  message: `Company results from StockScans stop updating until you do. ${why} On the computer that runs the sync, run: ${SIGN_IN_COMMAND}`,
+  message: `Company results from StockScans stop updating until you do. ${why} On the computer that runs the sync, sign in again (double-click "StockScans sign-in.cmd" where it was set up, or run ${SIGN_IN_COMMAND} in the portal's folder) and click Allow.`,
   detail: null,
 });
 
@@ -309,7 +316,7 @@ type Outcome = "stored" | "kept" | "no_data" | "failed";
 export async function runStockScansSync(deps: JobDeps, opts: SyncOptions): Promise<JobStats> {
   const log = deps.log ?? (() => {});
   const now = () => deps.now?.() ?? new Date();
-  const mcpUrl = opts.mcpUrl ?? process.env.STOCKSCANS_MCP_URL ?? DEFAULT_STOCKSCANS_MCP_URL;
+  const mcpUrl = stockScansMcpUrl(opts.mcpUrl);
   if (!opts.file.read()?.tokens) throw new SignInNeededError();
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const maxMinutes = opts.maxMinutes ?? 30;

@@ -33,7 +33,9 @@ Which companies: holdings, watchlists and the latest BUY calls first (every 3 da
 traded first, then the oldest reads (every 14 days); a company StockScans does not list is asked again after 30
 days, a failed one after 20 hours (`apps/ingest/src/fundamentals-due.ts`, shared with Upstox). Each company is about
 6 tool calls (annual and quarterly statements, ratios, shareholding, peers, and asset quality for lenders), paced to
-40 calls a minute of StockScans' 60 across all the owner's apps, for at most 30 minutes a run. The run stops for the
+40 calls a minute of StockScans' 60 across all the owner's apps, for at most 30 minutes a run. On StockScans' free
+plan the day's usage ran out after about 100 calls on the first run (10 December 2026): about 15 to 20 companies a
+day, shared with the owner's own StockScans use in other apps. The run stops for the
 day when StockScans says the day's allowance is used up (no read is recorded, so the company comes first next
 time), waits a minute once when asked to slow down, renews a refused token once, and when StockScans refuses the
 renewal raises an alert in the portal asking the owner to sign in again. Bundles from another source with later

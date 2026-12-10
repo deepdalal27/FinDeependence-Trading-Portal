@@ -188,6 +188,26 @@ describe("the sync", () => {
     expect(alerts.map((a) => a.title)).toEqual(["StockScans needs you to sign in again on your computer"]);
   });
 
+  it("stops for the day on StockScans' own free-plan wording, even when only one part of a company hit it", async () => {
+    await signIn(s, file);
+    const limit = "You've used today's free StockScans usage. It resets at midnight; Premium gives far more";
+    const seen: string[] = [];
+    const caller = (token: string): ToolCaller => ({
+      serverId: "stockscans",
+      async callTool(tool, args) {
+        seen.push(tool);
+        if (!s.validAccess.has(token)) throw new McpToolError("stockscans", tool, "HTTP 401", false, 401);
+        if (tool === "getFinancialStatements" && args.period === "annual") return { text: DEMO_ANNUAL, isError: false };
+        return { text: limit, isError: true };
+      },
+    });
+    const run = await runStockScansSync(deps, { file, mcpUrl: MCP, fetchFn: s.fetchFn, caller, symbols: ["DEMOCAB", "OTHERCO"] });
+    expect(run).toMatchObject({ status: "PARTIAL", stopReason: "SOURCE_UNAVAILABLE", stored: 0, failures: 0 });
+    expect(await h.db.select().from(schema.fundamentalBundles)).toHaveLength(0); // the partial company is not stored
+    expect((await readFundamentalReads(h.db, STOCKSCANS_SOURCE)).size).toBe(0); // and comes first again tomorrow
+    expect(seen.filter((t) => t === "getFinancialStatements").length).toBeGreaterThanOrEqual(1);
+  });
+
   it("stops for the day when StockScans' allowance is used up, recording nothing", async () => {
     await signIn(s, file);
     const mcp = fakeMcp(s, { failWith: () => new Error("Daily quota exhausted for this account") });

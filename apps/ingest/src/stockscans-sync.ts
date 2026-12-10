@@ -252,7 +252,8 @@ export async function syncAccessToken(file: ConnectionFile, server: OAuthServer,
 
 type Problem = "limit" | "busy" | "refused" | "not_found" | "failed";
 
-const LIMIT_TEXT = /quota|daily limit|limit (?:reached|exceeded|exhausted)|exhausted|allowance/i;
+/** StockScans' own wording on the free plan: "You've used today's free StockScans usage. It resets at midnight". */
+export const LIMIT_TEXT = /quota|daily limit|limit (?:reached|exceeded|exhausted)|exhausted|allowance|used today'?s|today'?s (?:free )?usage|resets at midnight/i;
 
 /** What a StockScans failure means for the run. */
 export function problemOf(e: unknown): Problem {
@@ -289,7 +290,7 @@ const signInAlert = (now: Date, why: string): NewAlert => ({
   key: `DATA:stockscans-sync:sign-in:${istDate(now)}`,
   session: istDate(now), kind: "DATA", symbol: null, source: "SYSTEM", severity: 2,
   title: "StockScans needs you to sign in again on your computer",
-  message: `Company results from StockScans stop updating until you do. ${why} On the computer that runs the sync, run: ${SIGN_IN_COMMAND}`,
+  message: `Company results from StockScans stop updating until you do. ${why} On the computer that runs the sync, sign in again (double-click "StockScans sign-in.cmd" where it was set up, or run ${SIGN_IN_COMMAND} in the portal's folder) and click Allow.`,
   detail: null,
 });
 

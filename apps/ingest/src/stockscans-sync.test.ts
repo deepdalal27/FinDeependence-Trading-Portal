@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { JobDeps } from "./jobs.js";
 import {
-  connectionFile, runStockScansSync, signInToStockScans, SignInNeededError, STOCKSCANS_SOURCE, SYNC_CLIENT_NAME, type ConnectionFile,
+  connectionFile, runStockScansSync, signInToStockScans, SignInNeededError, stockScansMcpUrl, STOCKSCANS_SOURCE, SYNC_CLIENT_NAME, type ConnectionFile,
 } from "./stockscans-sync.js";
 
 const BASE = "https://ss.test";
@@ -113,6 +113,23 @@ describe("signing in on the owner's computer", () => {
     s.refuseRegistrations("This app can't connect to StockScans.");
     await expect(signIn(s, file)).rejects.toThrow(/refused to register this computer's sync: .*can't connect/);
     expect(file.read()).toBeNull();
+  });
+});
+
+describe("StockScans' address", () => {
+  it("treats an empty STOCKSCANS_MCP_URL (as copied from .env.example) as not set", () => {
+    const before = process.env.STOCKSCANS_MCP_URL;
+    try {
+      process.env.STOCKSCANS_MCP_URL = "";
+      expect(stockScansMcpUrl()).toBe("https://mcp.stockscans.in/mcp");
+      expect(stockScansMcpUrl("")).toBe("https://mcp.stockscans.in/mcp");
+      process.env.STOCKSCANS_MCP_URL = "http://127.0.0.1:3998/mcp";
+      expect(stockScansMcpUrl()).toBe("http://127.0.0.1:3998/mcp");
+      expect(stockScansMcpUrl(MCP)).toBe(MCP);
+    } finally {
+      if (before === undefined) delete process.env.STOCKSCANS_MCP_URL;
+      else process.env.STOCKSCANS_MCP_URL = before;
+    }
   });
 });
 

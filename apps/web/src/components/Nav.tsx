@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NAV, NAV_GROUPS, SETTINGS, TABS, badge, type NavItem } from "@/lib/nav";
+import { ACCOUNT, MEMBER_TABS, NAV, NAV_GROUPS, SETTINGS, TABS, audienceClass, badge, type NavItem } from "@/lib/nav";
 import { NavIcon } from "./icons";
 
 
@@ -42,11 +42,11 @@ export function SideNav({ alerts = null }: { alerts?: number | null }) {
   return (
     <nav aria-label="Main" className="flex flex-col gap-5">
       {NAV_GROUPS.map((g) => (
-        <div key={g.title ?? "main"}>
+        <div key={g.title ?? "main"} className={audienceClass(g.audience)}>
           {g.title ? <p className="mb-1.5 px-3 text-2xs font-medium text-ink-3">{g.title}</p> : null}
           <ul className="flex flex-col gap-0.5">
             {g.items.map((item) => (
-              <li key={item.href}>
+              <li key={item.href} className={audienceClass(item.audience)}>
                 <SideLink item={item} path={path} alerts={alerts} />
               </li>
             ))}
@@ -57,25 +57,42 @@ export function SideNav({ alerts = null }: { alerts?: number | null }) {
   );
 }
 
-/** Settings sits at the foot of the sidebar, apart from the research pages. */
+/** Settings (the owner's) or the account page (a member's) sits at the foot of the sidebar, apart from the research pages. */
 export function SettingsLink() {
   const path = usePathname();
-  return <SideLink item={SETTINGS} path={path} alerts={null} />;
+  return (
+    <>
+      <div className="owner-only">
+        <SideLink item={SETTINGS} path={path} alerts={null} />
+      </div>
+      <div className="member-only">
+        <SideLink item={ACCOUNT} path={path} alerts={null} />
+      </div>
+    </>
+  );
 }
 
 /** Phone tab bar: the four pages used most and More (which carries a dot while alerts are unread). */
 export function TabBar({ alerts = null }: { alerts?: number | null }) {
   const path = usePathname();
-  const tabs = TABS.map((href) => NAV.find((n) => n.href === href)!);
+  // A member's bar swaps the owner's tabs for others (globals.css hides the reader's other set).
+  const tabs = TABS.flatMap((href, i) => {
+    const owner = NAV.find((n) => n.href === href)!;
+    if (MEMBER_TABS[i] === href) return [{ item: owner, cls: "" }];
+    return [
+      { item: owner, cls: "owner-only" },
+      { item: NAV.find((n) => n.href === MEMBER_TABS[i])!, cls: "member-only" },
+    ];
+  });
   // More is lit on its own page and on the pages it lists; a stock page belongs to no tab.
-  const inMore = path === "/more" || NAV.some((n) => !TABS.includes(n.href) && active(path, n.href));
+  const inMore = path === "/more" || NAV.some((n) => !TABS.includes(n.href) && !MEMBER_TABS.includes(n.href) && active(path, n.href));
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
       <ul className="grid grid-cols-5">
-        {tabs.map((t) => {
+        {tabs.map(({ item: t, cls }) => {
           const on = active(path, t.href);
           return (
-            <li key={t.href}>
+            <li key={t.href} className={cls}>
               <Link href={t.href} aria-current={on ? "page" : undefined} className={`flex flex-col items-center gap-1 pt-2 pb-1.5 text-[11.5px] ${on ? "text-gold" : "text-ink-3"}`}>
                 <NavIcon name={t.icon} size={22} />
                 {t.short}

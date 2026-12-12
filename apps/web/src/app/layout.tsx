@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
-import { THEME_BAR, THEME_SCRIPT } from "@/lib/theme";
+import { ROLE_SCRIPT, THEME_BAR, THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 /** Subsets made for this app; how and why is in fonts/README.md. */
@@ -43,6 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en-IN" data-theme="dark" className={`${text.variable} ${display.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: ROLE_SCRIPT }} />
       </head>
       <body className="antialiased">{children}</body>
     </html>

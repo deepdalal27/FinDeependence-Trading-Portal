@@ -730,3 +730,38 @@ export const oauthConnections = pgTable("oauth_connections", {
   problem: text("problem"),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------- invited members
+//
+// The portal is invite-only. The owner signs in with PORTAL_PASSWORD (no row here); the people the owner invites get
+// a row in `members` once they open their invite link and choose a password. Members read the research pages only:
+// portfolio, watchlists, alerts, settings and the StockScans connection stay the owner's. The web app's role reads
+// and writes both tables (migration 0011); rows are never deleted, so a removed member stays on record as disabled.
+
+/** One invited person with an account. `email` is stored lower-case. */
+export const members = pgTable("members", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  /** scrypt, with its parameters and salt: "scrypt$N$r$p$salt$hash" (apps/web/src/lib/passwords.ts). */
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  /** Sessions started before this are refused: set when the password changes or the owner signs the member out. */
+  sessionsFrom: timestamp("sessions_from", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true, mode: "string" }),
+  /** Set when the owner removes access; the member can no longer sign in. */
+  disabledAt: timestamp("disabled_at", { withTimezone: true, mode: "string" }),
+});
+
+/** An invite link. Only the SHA-256 of its secret is kept, so the link itself is shown once, when it is made. */
+export const memberInvites = pgTable("member_invites", {
+  id: serial("id").primaryKey(),
+  tokenHash: text("token_hash").notNull().unique(),
+  email: text("email").notNull(),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true, mode: "string" }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "string" }),
+  memberId: integer("member_id").references(() => members.id),
+});

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authConfig } from "@/lib/auth";
 import { getDb } from "@/lib/server/db";
 import { sameOrigin } from "@/lib/server/request";
-import { hasSession } from "@/lib/server/session";
+import { isOwner } from "@/lib/server/session";
 import { readStockScansCompany } from "@/lib/server/stockscans";
 import type { StockScansAnswer } from "@/lib/stockscans";
 
@@ -22,7 +22,7 @@ const answer = (body: StockScansAnswer, status = 200) => NextResponse.json(body,
  */
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return new NextResponse("Cross-site request refused", { status: 403 });
-  if (!(await hasSession())) return answer({ ok: false, problem: "signed_out", message: "Sign in again to read StockScans." }, 401);
+  if (!(await isOwner())) return answer({ ok: false, problem: "signed_out", message: "Sign in again to read StockScans." }, 401);
   let symbol = "";
   try {
     symbol = String(((await req.json()) as { symbol?: unknown }).symbol ?? "").trim().toUpperCase();

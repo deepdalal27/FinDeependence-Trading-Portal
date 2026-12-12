@@ -1,15 +1,19 @@
 "use server";
 
 import { refresh, revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import * as a from "./alerts";
 import { getDb } from "./db";
-import { hasSession } from "./session";
+import { forgetMember } from "./member-gate";
+import * as m from "./members";
+import { currentSession } from "./session";
 import type { Db } from "./types";
 import * as u from "./userdata";
 
 /**
- * The forms' server actions. Each one checks the session itself (an action can be called by a direct POST, so the
- * sign-in wall in front of the pages is not enough), validates what was sent, and returns the outcome in words.
+ * The forms' server actions, all the owner's (portfolio, watchlists, alerts, settings and people). Each one checks the
+ * session itself (an action can be called by a direct POST, so the sign-in wall in front of the pages is not enough):
+ * an invited member's session is refused. Each validates what was sent and returns the outcome in words.
  */
 
 export type FormState = {
@@ -19,6 +23,8 @@ export type FormState = {
   done: number;
   /** On failure, what was typed, so nothing is lost. */
   values?: Record<string, string>;
+  /** A new invite's link, shown once. */
+  link?: string;
 } | null;
 
 const text = (fd: FormData, key: string): string | undefined => {
@@ -43,17 +49,20 @@ function pgCode(e: unknown): string | undefined {
 function explain(e: unknown): string {
   const code = pgCode(e);
   if (code === "42P01") return "The tables for this are not in the database yet. The next daily data load adds them.";
+  if (code === "23505") return "That was saved a moment ago already. Reload the page.";
   if (code === "42501") return "The site's database login may not save this yet. The daily data load allows it when it adds the tables: run the load once more.";
   const cause = (e as { cause?: { message?: unknown } } | null)?.cause?.message;
   console.error("[actions] write failed:", code ?? "", typeof cause === "string" ? cause : e instanceof Error ? e.name : "");
   return "The database did not save this. Try again in a minute.";
 }
 
-async function run(prev: FormState, fd: FormData, keys: readonly string[], fn: (db: Db) => Promise<u.Result>): Promise<FormState> {
+async function run(prev: FormState, fd: FormData, keys: readonly string[], fn: (db: Db) => Promise<u.Result | { ok: true; message: string; link: string }>): Promise<FormState> {
   const values = Object.fromEntries(keys.map((k) => [k, (text(fd, k) ?? "").slice(0, 300)]));
   const done = prev?.done ?? 0;
   const fail = (message: string): FormState => ({ ok: false, message, done, values });
-  if (!(await hasSession())) return fail("You are signed out. Sign in again, then repeat this.");
+  const session = await currentSession();
+  if (!session) return fail("You are signed out. Sign in again, then repeat this.");
+  if (session.kind !== "owner") return fail("Only the portal's owner can change this.");
   const db = getDb();
   if (!db) return fail("The database is not connected.");
   let result: u.Result;
@@ -64,7 +73,8 @@ async function run(prev: FormState, fd: FormData, keys: readonly string[], fn: (
   }
   if (!result.ok) return fail(result.message);
   refresh();
-  return { ok: true, message: result.message, done: done + 1 };
+  const link = "link" in result && typeof result.link === "string" ? result.link : undefined;
+  return { ok: true, message: result.message, done: done + 1, ...(link ? { link } : {}) };
 }
 
 const invalid = (message: string): u.Result => ({ ok: false, message });
@@ -152,5 +162,40 @@ export async function saveAlertSettingsAction(prev: FormState, fd: FormData): Pr
   return run(prev, fd, a.ALERT_FIELDS, async (db) => {
     const p = a.alertSettingsInput.safeParse(fields(fd, a.ALERT_FIELDS));
     return p.success ? a.saveAlertSettings(db, p.data) : invalid(u.firstIssue(p.error));
+  });
+}
+
+// ---------------------------------------------------------------- people (invite-only access)
+
+/** This site's address as the browser reached it, for invite links. */
+async function siteOrigin(): Promise<string> {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+export async function createInviteAction(prev: FormState, fd: FormData): Promise<FormState> {
+  return run(prev, fd, ["name", "email"], async (db) => {
+    const r = await m.createInvite(db, { name: text(fd, "name"), email: text(fd, "email") });
+    if (!r.ok) return r;
+    return { ok: true, message: `${r.message} Copy the link and send it to ${r.invite.name} yourself: it is shown only now and works once, for ${m.INVITE_DAYS} days.`, link: `${await siteOrigin()}/invite/${r.token}` };
+  });
+}
+
+export async function cancelInviteAction(prev: FormState, fd: FormData): Promise<FormState> {
+  return run(prev, fd, [], (db) => {
+    const n = id(fd, "id");
+    return Number.isNaN(n) ? Promise.resolve(invalid("That invite was not found.")) : m.cancelInvite(db, n);
+  });
+}
+
+export async function setMemberAccessAction(prev: FormState, fd: FormData): Promise<FormState> {
+  return run(prev, fd, [], async (db) => {
+    const n = id(fd, "id");
+    if (Number.isNaN(n)) return invalid("That person was not found.");
+    const r = await m.setMemberAccess(db, n, text(fd, "enabled") === "1");
+    forgetMember(n);
+    return r;
   });
 }

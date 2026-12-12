@@ -4,6 +4,9 @@ import { useActionState, useEffect, useId, useState, type ReactNode } from "reac
 import {
   addToWatchlistAction,
   addTradeAction,
+  cancelInviteAction,
+  createInviteAction,
+  setMemberAccessAction,
   createWatchlistAction,
   markAllAlertsReadAction,
   renameWatchlistAction,
@@ -402,5 +405,64 @@ export function AlertSettingsForm({
         <Outcome state={state} />
       </div>
     </form>
+  );
+}
+
+// ---------------------------------------------------------------- people (invite-only access)
+
+/** Makes an invite and shows its link once, with a button to copy it. */
+export function InviteForm() {
+  const [state, action, pending] = useActionState(createInviteAction, null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [state?.link]);
+  const copy = async () => {
+    if (!state?.link) return;
+    try {
+      await navigator.clipboard.writeText(state.link);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <form action={action} className="space-y-4">
+      <div key={state?.done ?? 0} className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+        <Field label="Name" hint="As they will see it on their account page.">
+          <input name="name" required maxLength={80} autoComplete="off" defaultValue={typed(state, "name")} className={inputClass} />
+        </Field>
+        <Field label="Email" hint="They sign in with this address. The portal sends no email: you send the link.">
+          <input name="email" type="email" required maxLength={200} autoComplete="off" defaultValue={typed(state, "email")} className={inputClass} />
+        </Field>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Submit pending={pending} busy="Making the link…">
+          Make invite link
+        </Submit>
+        <Outcome state={state} />
+      </div>
+      {state?.ok && state.link ? (
+        <div className="rounded-panel border border-gold/45 bg-raised/50 p-3.5">
+          <p className="mb-2 text-xs font-medium text-ink-2">Invite link</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input readOnly value={state.link} onFocus={(e) => e.currentTarget.select()} aria-label="Invite link" className={`${inputClass} min-w-0 flex-1 text-xs`} />
+            <button type="button" onClick={copy} className="btn btn-quiet">
+              {copied ? "Copied" : "Copy link"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+export function CancelInviteButton({ id }: { id: number }) {
+  return <ConfirmButton action={cancelInviteAction} hidden={{ id }} label="Cancel invite" confirm="Tap again to cancel it" />;
+}
+
+export function MemberAccessButton({ id, enabled }: { id: number; enabled: boolean }) {
+  return enabled ? (
+    <ConfirmButton action={setMemberAccessAction} hidden={{ id, enabled: 0 }} label="Remove access" confirm="Tap again to remove access" />
+  ) : (
+    <ConfirmButton action={setMemberAccessAction} hidden={{ id, enabled: 1 }} label="Give access again" confirm="Tap again to give access" />
   );
 }

@@ -25,6 +25,15 @@ export const isThemeChoice = (v: unknown): v is ThemeChoice => v === "dark" || v
  */
 export const THEME_SCRIPT = `(function(){try{var c=localStorage.getItem(${JSON.stringify(THEME_KEY)}),t=c==="light"||(c==="system"&&matchMedia("(prefers-color-scheme: light)").matches)?"light":"dark",m=document.querySelector('meta[name="theme-color"]');document.documentElement.setAttribute("data-theme",t);if(m)m.setAttribute("content",t==="light"?${JSON.stringify(THEME_BAR.light)}:${JSON.stringify(THEME_BAR.dark)})}catch(e){}})()`;
 
+/**
+ * Marks an invited member's page (<html data-role="member">) from the role cookie before the first paint, so menus
+ * hide the owner's tools without a flash (lib/auth.ts, ROLE_COOKIE). Display only: access is checked on the server.
+ */
+export const ROLE_SCRIPT = `(function(){try{if(/(?:^|;\\s*)fd_role=member(?:;|$)/.test(document.cookie))document.documentElement.setAttribute("data-role","member")}catch(e){}})()`;
+
+/** Whether this page is an invited member's (browser only). */
+export const isMemberPage = () => typeof document !== "undefined" && document.documentElement.getAttribute("data-role") === "member";
+
 /** The choices as the theme menu and Settings offer them. */
 export const THEME_OPTIONS: Array<{ value: ThemeChoice; label: string; hint: string }> = [
   { value: "dark", label: "Dark", hint: "Easier on the eyes in dim rooms and at night." },

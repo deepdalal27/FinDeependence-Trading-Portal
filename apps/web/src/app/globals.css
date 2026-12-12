@@ -409,3 +409,12 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Who sees what: the head script marks <html data-role="member"> for an invited member before the first paint, so the
+   owner's menus never flash. It only hides links: every owner-only page and action checks the signed session. */
+html[data-role="member"] .owner-only {
+  display: none !important;
+}
+html:not([data-role="member"]) .member-only {
+  display: none !important;
+}

@@ -53,6 +53,11 @@ export class TtlCache<V> {
     while (this.entries.size > max) this.entries.delete(this.entries.keys().next().value!);
   }
 
+  /** Forgets `key`, so the next `get` loads it again. */
+  delete(key: string) {
+    this.entries.delete(key);
+  }
+
   get size() {
     return this.entries.size;
   }

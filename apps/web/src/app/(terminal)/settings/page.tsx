@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DEFAULT_ALERT_SETTINGS, DEFAULT_RISK_SETTINGS, VOLUME_MULTIPLE_RANGE, type AlertSettings, type RiskSettings } from "@fd/quant";
-import { AlertSettingsForm, ResetRiskButton, RiskSettingsForm, type AlertSwitch, type RiskField } from "@/components/forms";
+import { AlertSettingsForm, CancelInviteButton, InviteForm, MemberAccessButton, ResetRiskButton, RiskSettingsForm, type AlertSwitch, type RiskField } from "@/components/forms";
 import { PageHeader, Panel } from "@/components/Panel";
 import { ConnectStockScans } from "@/components/stockscans";
 import { NoDatabase, UserTablesMissing } from "@/components/states";
@@ -9,6 +9,8 @@ import { ThemeChoices } from "@/components/ThemeMenu";
 import { formatIstTime } from "@/lib/format";
 import { getAlertRuns, getAlertSettings, type AlertRuns } from "@/lib/server/alerts";
 import { getDb } from "@/lib/server/db";
+import { listPeople } from "@/lib/server/members";
+import type { Db } from "@/lib/server/types";
 import { stockScansStatus, type ConnectionStatus } from "@/lib/server/stockscans";
 import { getRiskSettings, userTablesReady } from "@/lib/server/userdata";
 import { CONNECT_OUTCOMES, isConnectOutcome } from "@/lib/stockscans";
@@ -79,6 +81,17 @@ const STOCKSCANS_ASIDE: Record<ConnectionStatus["state"], string> = {
   not_ready: "Not available yet",
 };
 
+/** The people with access and the open invites, or null while the tables are not in the database yet. */
+async function people(db: Db) {
+  try {
+    return await listPeople(db);
+  } catch (e) {
+    const code = (e as { code?: unknown; cause?: { code?: unknown } } | null)?.cause?.code ?? (e as { code?: unknown } | null)?.code;
+    if (code === "42P01") return null;
+    throw e;
+  }
+}
+
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const db = getDb();
   if (!db) return <NoDatabase />;
@@ -86,13 +99,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const sp = await searchParams;
   const outcome = isConnectOutcome(sp.stockscans) ? sp.stockscans : null;
   const [{ settings, saved }, alerts, runs, stockscans] = await Promise.all([getRiskSettings(db), getAlertSettings(db), getAlertRuns(db), stockScansStatus(db)]);
+  const circle = await people(db);
   const fields: RiskField[] = FIELDS.map((f) => ({ ...f, value: settings[f.name], fallback: DEFAULT_RISK_SETTINGS[f.name] }));
   const on = (name: Switch) => alerts.settings[name];
   const switches: AlertSwitch[] = SWITCHES.map((sw) => ({ ...sw, on: on(sw.name) }));
 
   return (
     <div className="max-w-5xl space-y-4 lg:space-y-5">
-      <PageHeader title="Settings" lede="How the portal looks, your capital, the limits your portfolio is checked against, which alerts you get, and your StockScans connection." />
+      <PageHeader title="Settings" lede="How the portal looks, your capital, the limits your portfolio is checked against, which alerts you get, who you have invited, and your StockScans connection." />
       <Panel
         id="appearance"
         className="scroll-mt-20"
@@ -147,6 +161,64 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             live={{ name: "duringSession", label: "Check during market hours too", hint: liveHint(runs), on: on("duringSession") }}
             telegram={{ name: "telegram", label: "Send them to Telegram too", hint: telegramHint(runs), on: on("telegram") }}
           />
+        </div>
+      </Panel>
+      <Panel
+        id="people"
+        className="scroll-mt-20"
+        title="People"
+        lede="Invite someone to read the portal. They see the research pages: today, ideas, scanner, markets, stock pages, backtests and the guides."
+        aside={circle ? `${circle.members.filter((p) => !p.disabledAt).length} with access` : undefined}
+        source="Your portfolio, watchlists, alerts, settings and StockScans stay yours alone. Invites are free and paid plans are not offered: selling research calls needs SEBI registration as a research analyst."
+      >
+        <div className="space-y-5 px-4 pb-5 sm:px-5">
+          {circle ? (
+            <>
+              <InviteForm />
+              {circle.invites.length ? (
+                <div>
+                  <h3 className="mb-2 text-sm text-ink">Waiting to be used</h3>
+                  <ul className="divide-y divide-line rounded-panel border border-line">
+                    {circle.invites.map((i) => (
+                      <li key={i.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3.5 py-2.5 text-sm">
+                        <span className="min-w-0">
+                          <span className="text-ink">{i.name}</span> <span className="text-ink-3">{i.email}</span>
+                          <span className="block text-2xs text-ink-3">Link works until {formatIstTime(i.expiresAt, true)}</span>
+                        </span>
+                        <CancelInviteButton id={i.id} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <div>
+                <h3 className="mb-2 text-sm text-ink">People with an account</h3>
+                {circle.members.length ? (
+                  <ul className="divide-y divide-line rounded-panel border border-line">
+                    {circle.members.map((p) => (
+                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3.5 py-2.5 text-sm">
+                        <span className="min-w-0">
+                          <span className={p.disabledAt ? "text-ink-3 line-through" : "text-ink"}>{p.name}</span> <span className="text-ink-3">{p.email}</span>
+                          <span className="block text-2xs text-ink-3">
+                            {p.disabledAt
+                              ? `Access removed ${formatIstTime(p.disabledAt, true)}`
+                              : p.lastSignInAt
+                                ? `Last signed in ${formatIstTime(p.lastSignInAt, true)}`
+                                : `Joined ${formatIstTime(p.createdAt, true)}`}
+                          </span>
+                        </span>
+                        <MemberAccessButton id={p.id} enabled={!p.disabledAt} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-ink-3">Nobody yet. An invite becomes an account when its link is opened and a password is chosen.</p>
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="text-sm leading-6 text-ink-2">The tables for invites are added by the next daily data load (weekdays at 8:47 PM IST). Inviting works after that.</p>
+          )}
         </div>
       </Panel>
       <Panel

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authConfig } from "@/lib/auth";
 import { getDb } from "@/lib/server/db";
-import { hasSession } from "@/lib/server/session";
+import { isOwner } from "@/lib/server/session";
 import { PENDING_COOKIE, PENDING_COOKIE_PATH, finishConnect } from "@/lib/server/stockscans";
 import type { ConnectOutcome } from "@/lib/stockscans";
 
@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     res.cookies.set(PENDING_COOKIE, "", { path: PENDING_COOKIE_PATH, maxAge: 0 });
     return res;
   };
-  if (!(await hasSession())) return NextResponse.redirect(new URL("/login?next=%2Fsettings", req.nextUrl), 303);
+  if (!(await isOwner())) return NextResponse.redirect(new URL("/login?next=%2Fsettings", req.nextUrl), 303);
   const cfg = authConfig();
   const db = getDb();
   if (!cfg || !db) return done("unavailable");

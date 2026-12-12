@@ -1,6 +1,6 @@
 # Web app (Phases 7 and 8)
 
-`apps/web` is the portal's terminal: a private Next.js app over the database that the daily jobs fill. It computes
+`apps/web` is the portal's terminal: a private, invite-only Next.js app over the database that the daily jobs fill. It computes
 no market figure of its own: every score, call, plan and backtest figure is read from the tables written by
 `apps/ingest` (analytics, forward record, backtest), and every page says where its numbers come from and how old
 they are. The one thing it writes is the owner's own data (Phase 8): trades, stops and targets for holdings,
@@ -248,13 +248,40 @@ Ltd" fixture in `packages/data/src/__fixtures__/stockscans-demo.ts`) and start t
 pointing at it and `NO_PROXY=127.0.0.1,localhost`. Tests: `apps/web/src/lib/server/stockscans.test.ts` runs the whole
 flow against `packages/data/src/__fixtures__/fake-oauth.ts` on an in-memory database.
 
+## Invite-only access
+
+The portal is free and invite-only (decided 12 December 2026: no paid plans, since selling calls needs SEBI
+research-analyst registration and the data is licensed for private use).
+
+- Public pages: `/welcome` (what the portal is and is not; signed-out visitors to `/` land here), `/plans` (who can
+  open what: visitor, invited member, owner; all free) and `/invite/<link>`. Both static pages carry the disclosure.
+- The owner invites someone in **Settings → People** (name and email). The portal sends no email: the link is shown
+  once, to copy and send. It works once, for 7 days; only its SHA-256 is stored (`member_invites`). Opening it asks
+  for a password (10+ characters, scrypt N=2^15, `src/lib/passwords.ts`) and makes a row in `members`.
+- Members sign in on `/login` with their email and password; the owner leaves the email empty. A member can open the
+  research pages (Today, ideas, scanner, markets, stock pages, backtests, guide, methodology, live prices) and
+  `/account` (theme, password). Portfolio, watchlists, alerts, settings, the StockScans reader and every server
+  action stay the owner's: the proxy sends members away from those pages (403 for `/api/stockscans`), and each
+  action and endpoint checks the session again.
+- Menus hide the owner's items for a member by a role cookie (`fd_role`) read by a head script before the first
+  paint (`html[data-role="member"] .owner-only`); it decides nothing. Cached pages are the same for everyone, so a
+  page may only hold what a member may see.
+- Removing access (Settings → People) or a password change ends the member's other sessions: the proxy checks the
+  member's row (`disabled_at`, `sessions_from`) at most once a minute per server instance, so it takes effect within
+  a minute. Rows are never deleted; access can be given back.
+- Migration 0011 adds both tables and grants the web role SELECT, INSERT and UPDATE on them. Until the daily load
+  applies it, Settings says so and only the owner can sign in.
+
 ## Sign-in and security
 
-- One password for the whole portal (`PORTAL_PASSWORD`, at least 12 characters) and a signing secret
+- The owner's password for the portal (`PORTAL_PASSWORD`, at least 12 characters) and a signing secret
   (`SESSION_SECRET`, at least 32). Without both, nobody can sign in: the app fails closed.
-- `src/proxy.ts` checks the session before anything is served, cached pages included; only the sign-in page, the
-  sign-in endpoint, the revalidation hook (which checks its own secret), the logo files under `/brand`, the app
-  icons, `/api/version` (the build's commit id, for the reload notice) and static files are open.
+- Members' sessions are `m1.<id>.<issued>.<expiry>.<signature>`, signed with a key derived from the secret alone;
+  the signature is not enough on its own (see "Invite-only access").
+- `src/proxy.ts` checks the session before anything is served, cached pages included; only the public pages
+  (welcome, plans, invite links, sign-in), the sign-in and invite endpoints, the revalidation hook (which checks its
+  own secret), the logo files under `/brand`, the app icons, `/api/version` (the build's commit id, for the reload
+  notice) and static files are open.
 - The session is a cookie (`fd_session`: HttpOnly, SameSite=Lax, Secure in production) holding an expiry and an
   HMAC-SHA256 signature, valid 30 days. The signing key is derived from both the secret and the password, so
   changing either signs every device out. Signing out deletes the cookie on that device only.

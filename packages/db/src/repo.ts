@@ -54,8 +54,13 @@ async function inBatches<T>(rows: readonly T[], fn: (batch: T[]) => Promise<unkn
 
 // ---------- lineage ----------
 
-export async function startRun(db: Db, kind: string, params: Record<string, unknown>): Promise<string> {
-  const [row] = await db.insert(ingestionRuns).values({ kind, status: "RUNNING", params }).returning({ id: ingestionRuns.id });
+/** `startedAt` (ISO) defaults to the database's clock; a job with an injected clock passes its own, so the run's
+ * start agrees with the dates the job works out from that clock (e.g. which credits were spent "today"). */
+export async function startRun(db: Db, kind: string, params: Record<string, unknown>, startedAt?: string): Promise<string> {
+  const [row] = await db
+    .insert(ingestionRuns)
+    .values({ kind, status: "RUNNING", params, ...(startedAt ? { startedAt } : {}) })
+    .returning({ id: ingestionRuns.id });
   return row!.id;
 }
 

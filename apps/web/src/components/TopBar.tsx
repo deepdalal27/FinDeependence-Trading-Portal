@@ -90,7 +90,7 @@ export function TopBar({ status, regime, builtAt, alerts = null }: { status: Sta
           </div>
           <Link
             href="/alerts"
-            className="relative order-6 grid h-10 w-10 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-raised hover:text-ink"
+            className="owner-only relative order-6 grid h-10 w-10 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-raised hover:text-ink"
             aria-label={alerts ? `Alerts: ${alerts} new` : "Alerts"}
           >
             <NavIcon name="alerts" size={21} />

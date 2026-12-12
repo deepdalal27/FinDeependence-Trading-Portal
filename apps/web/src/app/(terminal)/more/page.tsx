@@ -3,14 +3,14 @@ import Link from "next/link";
 import { LogoRound } from "@/components/Logo";
 import { NavIcon } from "@/components/icons";
 import { PageHeader } from "@/components/Panel";
-import { NAV_GROUPS, SETTINGS, TABS, badge, type NavItem } from "@/lib/nav";
+import { ACCOUNT, MEMBER_TABS, NAV_GROUPS, SETTINGS, TABS, audienceClass, badge, type NavItem } from "@/lib/nav";
 import { loadUnreadAlerts } from "@/lib/server/data";
 
 export const metadata: Metadata = { title: "More" };
 
 function Row({ item, unread }: { item: NavItem; unread?: number | null }) {
   return (
-    <li className="border-t border-line first:border-t-0">
+    <li className={`border-t border-line first:border-t-0 ${audienceClass(item.audience)}`}>
       <Link href={item.href} className="flex items-start gap-3.5 px-4 py-3.5 transition-colors hover:bg-raised/50 sm:px-5">
         <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-control border border-line bg-raised/60 text-ink-2">
           <NavIcon name={item.icon} size={19} />
@@ -34,7 +34,14 @@ function Row({ item, unread }: { item: NavItem; unread?: number | null }) {
  */
 export default async function MorePage() {
   const unread = await loadUnreadAlerts();
-  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !TABS.includes(i.href)) })).filter((g) => g.items.length);
+  // A page in a member's tab bar but not the owner's (the Scanner) is an owner's row here; Row hides each row from the
+  // other audience, and a group with nothing left for a member is hidden whole.
+  const groups = NAV_GROUPS.map((g) => {
+    const items = g.items
+      .filter((i) => !TABS.includes(i.href))
+      .map((i): NavItem => (MEMBER_TABS.includes(i.href) ? { ...i, audience: "owner" } : i));
+    return { ...g, items, audience: g.audience ?? (items.every((i) => i.audience === "owner") ? ("owner" as const) : undefined) };
+  }).filter((g) => g.items.length);
   return (
     <div className="max-w-xl space-y-5">
       <div className="flex justify-center pt-1 lg:hidden">
@@ -42,7 +49,7 @@ export default async function MorePage() {
       </div>
       <PageHeader title="More" lede="Every page of the portal that is not in the tab bar." />
       {groups.map((g) => (
-        <section key={g.title ?? "main"} aria-label={g.title ?? "Market pages"}>
+        <section key={g.title ?? "main"} aria-label={g.title ?? "Market pages"} className={audienceClass(g.audience)}>
           {g.title ? <h2 className="mb-2 px-1 text-sm text-ink-3">{g.title}</h2> : null}
           <ul className="panel overflow-hidden">
             {g.items.map((i) => (
@@ -53,6 +60,7 @@ export default async function MorePage() {
       ))}
       <ul className="panel overflow-hidden">
         <Row item={SETTINGS} />
+        <Row item={ACCOUNT} />
         <li className="border-t border-line">
           <form method="post" action="/api/session">
             <input type="hidden" name="intent" value="logout" />

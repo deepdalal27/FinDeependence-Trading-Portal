@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, schema, type DbHandle } from "@fd/db";
-import { createSessionToken } from "@/lib/auth";
+import { createMemberToken, createSessionToken } from "@/lib/auth";
 import * as actions from "./actions";
 import type { FormState } from "./actions";
 
@@ -17,6 +17,7 @@ const ctx = vi.hoisted(() => {
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (name === "fd_session" && ctx.cookie ? { name, value: ctx.cookie } : undefined) }),
+  headers: async () => new Headers({ host: "portal.test", "x-forwarded-proto": "https" }),
 }));
 vi.mock("next/cache", () => ({
   refresh: () => void ctx.refreshed++,
@@ -161,5 +162,33 @@ describe("server actions", () => {
     const bad = await actions.saveAlertSettingsAction(saved, form({ unusualVolume: "on", volumeMultiple: "20" }));
     expect(bad).toMatchObject({ ok: false, message: "The volume multiple must be between 1.5 and 10.", done: 1 });
     expect(bad?.values).toMatchObject({ unusualVolume: "on", volumeMultiple: "20", telegram: "" });
+  });
+});
+
+describe("invited members", () => {
+  const cfg = () => ({ password: process.env.PORTAL_PASSWORD!, secret: process.env.SESSION_SECRET! });
+
+  it("may not use the owner's actions", async () => {
+    await h.db.execute("insert into members (id, email, name, password_hash) values (900, 'm@example.in', 'Member', 'scrypt$x')");
+    ctx.cookie = createMemberToken(cfg(), 900, Date.now() + 2_000);
+    const before = await count();
+    expect(await actions.addTradeAction(null, form(TRADE))).toMatchObject({ ok: false, message: "Only the portal's owner can change this." });
+    expect(await actions.createInviteAction(null, form({ name: "X", email: "x@example.in" }))).toMatchObject({ ok: false, message: "Only the portal's owner can change this." });
+    expect(await actions.setMemberAccessAction(null, form({ id: "900", enabled: "0" }))).toMatchObject({ ok: false });
+    expect(await count()).toBe(before);
+    // an unknown member is signed out, not let in
+    ctx.cookie = createMemberToken(cfg(), 901);
+    expect(await actions.addTradeAction(null, form(TRADE))).toMatchObject({ ok: false, message: "You are signed out. Sign in again, then repeat this." });
+  });
+
+  it("are invited, listed and turned off by the owner", async () => {
+    ctx.cookie = session();
+    const made = await actions.createInviteAction(null, form({ name: "Neha", email: "neha@example.in" }));
+    expect(made).toMatchObject({ ok: true, done: 1 });
+    expect(made?.link).toMatch(/^https:\/\/portal\.test\/invite\/[A-Za-z0-9_-]{43}$/);
+    const r = (await h.db.execute("select id from member_invites where email = 'neha@example.in'")) as unknown as { rows: Array<{ id: number }> };
+    expect(await actions.cancelInviteAction(null, form({ id: String(r.rows[0]!.id) }))).toMatchObject({ ok: true, message: "Invite for Neha cancelled." });
+    expect(await actions.setMemberAccessAction(null, form({ id: "900", enabled: "0" }))).toMatchObject({ ok: true, message: "Member can no longer sign in, and was signed out." });
+    expect(await actions.setMemberAccessAction(null, form({ id: "x", enabled: "1" }))).toMatchObject({ ok: false, message: "That person was not found." });
   });
 });

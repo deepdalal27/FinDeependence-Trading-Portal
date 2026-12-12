@@ -59,7 +59,7 @@ export async function inRun(
   params: Record<string, unknown>,
   body: (runId: string, stats: Record<string, number>, issues: DataQualityIssue[], meta: RunMeta) => Promise<void>,
 ): Promise<JobStats> {
-  const runId = await startRun(deps.db, kind, params);
+  const runId = await startRun(deps.db, kind, params, deps.now?.().toISOString());
   const stats: Record<string, number> = { failures: 0 };
   const issues: DataQualityIssue[] = [];
   const meta: RunMeta = {};

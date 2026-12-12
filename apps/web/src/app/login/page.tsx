@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { LogoRound } from "@/components/Logo";
 import { authConfig, safeNextPath } from "@/lib/auth";
 
@@ -6,7 +7,10 @@ export const metadata: Metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
 
 const MESSAGES: Record<string, string> = {
-  password: "That password is not right. Try again.",
+  password: "That email and password do not match. Try again.",
+  disabled: "Your access to the portal has been turned off. Ask the owner if you think this is a mistake.",
+  ended: "You were signed out: your password was changed or your access ended. Sign in again.",
+  unavailable: "The portal could not check your account just now. Try again in a minute.",
   config: "Sign-in is not set up on this server: PORTAL_PASSWORD (12 characters or more) and SESSION_SECRET (32 or more) must be set.",
 };
 
@@ -31,11 +35,25 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <input type="hidden" name="next" value={next} />
           <div>
             <h1 className="text-[20px] leading-7 text-ink">Sign in</h1>
-            <p className="text-sm text-ink-3">Your private Indian equity research terminal.</p>
+            <p className="text-sm text-ink-3">Indian equity research, by invitation.</p>
           </div>
           <label className="block">
+            <span className="mb-1.5 block text-sm text-ink-2">Email</span>
+            <input
+              type="email"
+              name="email"
+              maxLength={200}
+              autoComplete="username"
+              defaultValue={one(sp.email) ?? ""}
+              autoFocus={!one(sp.email)}
+              disabled={!configured}
+              className="field disabled:opacity-50"
+            />
+            <span className="mt-1.5 block text-2xs text-ink-3">The email your invite was sent to. The owner can leave it empty.</span>
+          </label>
+          <label className="block">
             <span className="mb-1.5 block text-sm text-ink-2">Password</span>
-            <input type="password" name="password" required autoComplete="current-password" autoFocus disabled={!configured} className="field disabled:opacity-50" />
+            <input type="password" name="password" required autoComplete="current-password" autoFocus={!!one(sp.email)} disabled={!configured} className="field disabled:opacity-50" />
           </label>
           {error ? (
             <p role="alert" className="text-sm text-down">
@@ -48,8 +66,17 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             Sign in
           </button>
         </form>
-        <p className="mt-6 text-center text-xs leading-5 text-ink-3">
-          Private research and paper trading only. Nothing here is investment advice, and no orders are placed.
+        <p className="mt-5 text-center text-sm text-ink-3">
+          No account?{" "}
+          <Link href="/plans" className="link">
+            See how access works
+          </Link>
+        </p>
+        <p className="mt-4 text-center text-xs leading-5 text-ink-3">
+          Private research and paper trading only. Nothing here is investment advice, and no orders are placed.{" "}
+          <Link href="/welcome" className="link">
+            About FinDeependence
+          </Link>
         </p>
       </div>
     </main>

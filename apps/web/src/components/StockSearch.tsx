@@ -1,10 +1,10 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
-import { NAV, type NavItem } from "@/lib/nav";
-import type { ThemeChoice } from "@/lib/theme";
+import { NAV, visibleTo, type NavItem } from "@/lib/nav";
+import { isMemberPage, type ThemeChoice } from "@/lib/theme";
 import { saveThemeChoice, useThemeChoice } from "@/lib/theme-client";
 import { NavIcon, type IconName } from "./icons";
 import { SHORTCUTS_EVENT } from "./Shortcuts";
@@ -25,18 +25,20 @@ interface Action {
   theme?: ThemeChoice;
   /** Only where there is a keyboard to use it. */
   keyboard?: boolean;
+  /** The owner's tools (portfolio, watchlists, settings): not offered to an invited member. */
+  owner?: boolean;
 }
 
 type Hit = { kind: "stock"; s: Sym } | { kind: "page"; p: NavItem } | { kind: "action"; a: Action };
 
 const ACTIONS: Action[] = [
-  { id: "trade", label: "Add a trade", hint: "A buy or a sell from your contract note, on the Portfolio page.", icon: "plus", words: "add record buy sell bought sold log transaction contract note holding", href: "/portfolio#add-trade" as Route },
-  { id: "list", label: "Create a watchlist", hint: "Name a list, then add the stocks you want to follow.", icon: "watchlists", words: "new start list follow track watch star", href: "/watchlists#new-list" as Route },
+  { id: "trade", label: "Add a trade", hint: "A buy or a sell from your contract note, on the Portfolio page.", icon: "plus", words: "add record buy sell bought sold log transaction contract note holding", href: "/portfolio#add-trade" as Route, owner: true },
+  { id: "list", label: "Create a watchlist", hint: "Name a list, then add the stocks you want to follow.", icon: "watchlists", words: "new start list follow track watch star", href: "/watchlists#new-list" as Route, owner: true },
   { id: "light", label: "Switch to the light theme", hint: "Easier to read in bright rooms and daylight.", icon: "sun", words: "light theme day bright white appearance mode colours colors", run: () => saveThemeChoice("light"), theme: "light" },
   { id: "dark", label: "Switch to the dark theme", hint: "Easier on the eyes in dim rooms and at night.", icon: "moon", words: "dark theme night black appearance mode colours colors", run: () => saveThemeChoice("dark"), theme: "dark" },
   { id: "system", label: "Match my device's theme", hint: "Light or dark as your phone or computer is set.", icon: "device", words: "theme system device auto automatic appearance mode", run: () => saveThemeChoice("system"), theme: "system" },
-  { id: "alerts", label: "Choose your alerts", hint: "What the daily check looks for, and Telegram messages.", icon: "alerts", words: "alerts notifications telegram messages settings switch", href: "/settings#alerts" as Route },
-  { id: "risk", label: "Set your capital and risk limits", hint: "Trading capital, largest position, loss and drawdown limits.", icon: "settings", words: "capital money risk limits settings drawdown loss position sector", href: "/settings#risk" as Route },
+  { id: "alerts", label: "Choose your alerts", hint: "What the daily check looks for, and Telegram messages.", icon: "alerts", words: "alerts notifications telegram messages settings switch", href: "/settings#alerts" as Route, owner: true },
+  { id: "risk", label: "Set your capital and risk limits", hint: "Trading capital, largest position, loss and drawdown limits.", icon: "settings", words: "capital money risk limits settings drawdown loss position sector", href: "/settings#risk" as Route, owner: true },
   { id: "keys", label: "Keyboard shortcuts", hint: "Every key that moves around the portal.", icon: "keyboard", words: "keys shortcuts hotkeys keyboard help", run: () => window.dispatchEvent(new Event(SHORTCUTS_EVENT)), keyboard: true },
 ];
 
@@ -47,6 +49,8 @@ const matchesAction = (q: string, a: Action) => {
   const words = `${a.label} ${a.words}`.toUpperCase().split(/[\s']+/);
   return q.split(/\s+/).every((part) => words.some((w) => w.startsWith(part)));
 };
+
+const noSubscribe = () => () => {};
 
 const RECENT_KEY = "fd:recent-stocks";
 const MAX_STOCKS = 10;
@@ -143,9 +147,11 @@ export function StockSearch() {
     return () => window.removeEventListener("keydown", onKey);
   }, [show]);
 
+  // the page's role mark is set before the first paint and never changes while the page is open
+  const member = useSyncExternalStore(noSubscribe, isMemberPage, () => false);
   const actions = useMemo(
-    () => ACTIONS.filter((a) => (a.theme ? a.theme !== themeChoice : true) && (a.keyboard ? hasKeyboard : true)),
-    [themeChoice, hasKeyboard],
+    () => ACTIONS.filter((a) => (a.theme ? a.theme !== themeChoice : true) && (a.keyboard ? hasKeyboard : true) && !(member && a.owner)),
+    [themeChoice, hasKeyboard, member],
   );
 
   const hits: Hit[] = useMemo(() => {
@@ -160,7 +166,8 @@ export function StockSearch() {
       .sort((a, b) => a.r - b.r || a.s[0].length - b.s[0].length || a.s[0].localeCompare(b.s[0]))
       .slice(0, MAX_STOCKS)
       .map(({ s }) => ({ kind: "stock" as const, s }));
-    const pages = NAV.filter((p) => p.label.toUpperCase().split(/\s+/).some((w) => w.startsWith(query)) || p.label.toUpperCase().startsWith(query))
+    const pages = NAV.filter((p) => visibleTo(p, member))
+      .filter((p) => p.label.toUpperCase().split(/\s+/).some((w) => w.startsWith(query)) || p.label.toUpperCase().startsWith(query))
       .slice(0, 3)
       .map((p) => ({ kind: "page" as const, p }));
     const acts = actions
@@ -168,7 +175,7 @@ export function StockSearch() {
       .slice(0, 4)
       .map((a) => ({ kind: "action" as const, a }));
     return [...stocks, ...pages, ...acts];
-  }, [q, list, recent, actions]);
+  }, [q, list, recent, actions, member]);
 
   const go = (h: Hit) => {
     if (h.kind === "stock") {

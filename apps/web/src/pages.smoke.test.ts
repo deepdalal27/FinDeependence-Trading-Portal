@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from "node:crypto";
+import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 
 /**
@@ -76,7 +78,7 @@ describe.skipIf(!base)("web app smoke test", () => {
     for (const [path] of [...PAGES, ["/backtests/1"], ["/api/symbols"], ["/no-such-page"]]) {
       const res = await get(path!);
       expect(res.status, path).toBe(307);
-      expect(location(res), path).toBe(path === "/" ? "/login" : `/login?next=${encodeURIComponent(path!)}`);
+      expect(location(res), path).toBe(path === "/" ? "/welcome" : `/login?next=${encodeURIComponent(path!)}`);
     }
   });
 
@@ -371,5 +373,82 @@ describe.skipIf(!base)("web app smoke test", () => {
     const set = sessionCookie(res);
     expect(set).toBeDefined();
     expect(set).toMatch(/^fd_session=;|Max-Age=0|Expires=Thu, 01 Jan 1970/i);
+  });
+
+  it("shows the welcome and plans pages to anyone, with links to sign in", async () => {
+    for (const [path, text] of [
+      ["/welcome", "Indian equity research you can check line by line"],
+      ["/plans", ">Plans and access</h1>"],
+    ] as const) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+      const body = await res.text();
+      expect(body, path).toContain(text);
+      expect(body, path).toContain('href="/login"');
+      expect(body, path).not.toContain("data-unread");
+    }
+  });
+
+  it("turns an invite into a member who can read the research pages but not the owner's", async () => {
+    const db = new pg.Client({ connectionString: env("DATABASE_URL") });
+    await db.connect();
+    const token = randomBytes(32).toString("base64url");
+    const email = `smoke-${Date.now()}@example.test`;
+    try {
+      await db.query("insert into member_invites (token_hash, email, name, expires_at) values ($1, $2, 'Smoke Member', now() + interval '1 day')", [
+        createHash("sha256").update(token).digest("hex"),
+        email,
+      ]);
+      const page = await get(`/invite/${token}`);
+      expect(page.status).toBe(200);
+      const invitePage = await page.text();
+      expect(invitePage).toContain("You are invited to FinDeependence");
+      // a no-referrer policy would make browsers post the form with "Origin: null", which is refused as cross-site
+      expect(invitePage).not.toContain('content="no-referrer"');
+
+      expect(location(await post("/api/invite", { token, name: "Smoke Member", password: "short", confirm: "short" }))).toBe(`/invite/${token}?error=short`);
+      const made = await post("/api/invite", { token, name: "Smoke Member", password: "smoke member password", confirm: "smoke member password" });
+      expect(made.status).toBe(303);
+      expect(location(made)).toBe("/");
+      const set = sessionCookie(made);
+      expect(set).toMatch(/^fd_session=m1\./);
+      expect(made.headers.getSetCookie().some((c) => c.startsWith("fd_role=member"))).toBe(true);
+      const member = set!.split(";")[0]!;
+      expect(await (await get(`/invite/${token}`)).text()).toContain("This invite has been used");
+
+      for (const [path, text] of [
+        ["/", ">Risks</h2>"],
+        ["/ideas", ">Trade ideas</h1>"],
+        ["/stock/DEVIT03", ">DEVIT03</h1>"],
+        ["/account", ">Your account</h1>"],
+      ] as const) {
+        const res = await get(path, member);
+        expect(res.status, path).toBe(200);
+        expect(await res.text(), path).toContain(text);
+      }
+      for (const [path, to] of [
+        ["/portfolio", "/"],
+        ["/watchlists", "/"],
+        ["/alerts", "/"],
+        ["/settings", "/account"],
+      ] as const) {
+        const res = await get(path, member);
+        expect(res.status, path).toBe(307);
+        expect(location(res), path).toBe(to);
+      }
+      expect((await fetch(new URL("/api/stockscans/company", base), { method: "POST", redirect: "manual", headers: { cookie: member, origin } })).status).toBe(403);
+
+      // signing in later with the email and password
+      const again = await post("/api/session", { email: email.toUpperCase(), password: "smoke member password", next: "/scanner" });
+      expect(location(again)).toBe("/scanner");
+      expect(sessionCookie(again)).toMatch(/^fd_session=m1\./);
+      const wrong = await post("/api/session", { email, password: "not the password" });
+      expect(location(wrong)).toBe(`/login?error=password&email=${encodeURIComponent(email)}`);
+      // the owner signs in from the same form with the email left empty
+      expect(sessionCookie(await post("/api/session", { email: "", password: env("PORTAL_PASSWORD") }))).toMatch(/^fd_session=v1\./);
+    } finally {
+      await db.query("update members set disabled_at = now(), sessions_from = now() where email = $1", [email]).catch(() => undefined);
+      await db.end();
+    }
   });
 });

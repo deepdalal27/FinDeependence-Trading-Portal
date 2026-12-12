@@ -25,7 +25,8 @@ export type IconName =
   | "plus"
   | "check"
   | "help"
-  | "refresh";
+  | "refresh"
+  | "account";
 
 const PATHS: Record<IconName, ReactNode> = {
   today: (
@@ -87,6 +88,12 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M3.6 10a6.4 6.4 0 1 0 1.9-4.6" />
       <path d="M3.2 3.4v3.4h3.4" />
       <path d="M10 6.6V10l2.6 1.6" />
+    </>
+  ),
+  account: (
+    <>
+      <circle cx="10" cy="7" r="3.2" />
+      <path d="M3.8 16.6a6.2 6.2 0 0 1 12.4 0" />
     </>
   ),
   settings: (

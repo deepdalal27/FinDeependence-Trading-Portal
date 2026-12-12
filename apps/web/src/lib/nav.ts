@@ -10,10 +10,15 @@ export interface NavItem {
   icon: IconName;
   /** What the page is for, in a line (the phone's More page and the search box show it). */
   blurb: string;
+  /** Who sees it in the menus: the owner only, an invited member only, or everyone (unset). */
+  audience?: "owner" | "member";
 }
 
+/** The class that hides an item from the other audience (globals.css, "Who sees what"). */
+export const audienceClass = (a: NavItem["audience"]) => (a === "owner" ? "owner-only" : a === "member" ? "member-only" : "");
+
 /** The pages, in the groups the sidebar shows them. */
-export const NAV_GROUPS: Array<{ title: string | null; items: NavItem[] }> = [
+export const NAV_GROUPS: Array<{ title: string | null; items: NavItem[]; audience?: NavItem["audience"] }> = [
   {
     title: null,
     items: [
@@ -25,10 +30,11 @@ export const NAV_GROUPS: Array<{ title: string | null; items: NavItem[] }> = [
   },
   {
     title: "Your money",
+    audience: "owner",
     items: [
-      { href: "/portfolio", label: "Portfolio", short: "Portfolio", icon: "portfolio", blurb: "Your holdings from the trades you enter: profit, allocation and risk." },
-      { href: "/watchlists", label: "Watchlists", short: "Watchlists", icon: "watchlists", blurb: "Stocks you follow, with their calls and your price alerts." },
-      { href: "/alerts", label: "Alerts", short: "Alerts", icon: "alerts", blurb: "What changed at the close for your stocks and the market." },
+      { href: "/portfolio", label: "Portfolio", short: "Portfolio", icon: "portfolio", blurb: "Your holdings from the trades you enter: profit, allocation and risk.", audience: "owner" },
+      { href: "/watchlists", label: "Watchlists", short: "Watchlists", icon: "watchlists", blurb: "Stocks you follow, with their calls and your price alerts.", audience: "owner" },
+      { href: "/alerts", label: "Alerts", short: "Alerts", icon: "alerts", blurb: "What changed at the close for your stocks and the market.", audience: "owner" },
     ],
   },
   {
@@ -46,13 +52,28 @@ export const SETTINGS: NavItem = {
   label: "Settings",
   short: "Settings",
   icon: "settings",
-  blurb: "Light or dark theme, your capital, risk limits and which alerts you get.",
+  blurb: "Light or dark theme, your capital, risk limits, alerts and the people you invite.",
+  audience: "owner",
 };
 
-export const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS];
+/** An invited member's own page (in place of Settings). */
+export const ACCOUNT: NavItem = {
+  href: "/account",
+  label: "Your account",
+  short: "Account",
+  icon: "account",
+  blurb: "Your name and email, the theme, and your password.",
+  audience: "member",
+};
 
-/** The phone's tab bar: the pages used most; the rest are under More. */
+export const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS, ACCOUNT];
+
+/** The phone's tab bar: the pages used most; the rest are under More. A member gets the Scanner for Portfolio. */
 export const TABS: Route[] = ["/", "/ideas", "/markets", "/portfolio"];
+export const MEMBER_TABS: Route[] = ["/", "/ideas", "/markets", "/scanner"];
+
+/** Whether the page is in the menus of the reader whose role the page's root carries ("member" or none). */
+export const visibleTo = (item: NavItem, member: boolean) => (member ? item.audience !== "owner" : item.audience !== "member");
 
 /** An unread count as a badge shows it: at most "99+". */
 export const badge = (n: number) => (n > 99 ? "99+" : String(n));

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authConfig } from "@/lib/auth";
 import { getDb } from "@/lib/server/db";
 import { sameOrigin } from "@/lib/server/request";
-import { hasSession } from "@/lib/server/session";
+import { isOwner } from "@/lib/server/session";
 import { PENDING_COOKIE, PENDING_COOKIE_PATH, PENDING_MAX_AGE_S, StockScansError, beginConnect } from "@/lib/server/stockscans";
 import type { ConnectStart } from "@/lib/stockscans";
 
@@ -17,7 +17,7 @@ const answer = (body: ConnectStart, status = 200) => NextResponse.json(body, { s
  */
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return answer({ outcome: "failed" }, 403);
-  if (!(await hasSession())) return answer({ outcome: "signed_out" }, 401);
+  if (!(await isOwner())) return answer({ outcome: "signed_out" }, 401);
   const cfg = authConfig();
   const db = getDb();
   if (!cfg || !db) return answer({ outcome: "unavailable" }, 503);

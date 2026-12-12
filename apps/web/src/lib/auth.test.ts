@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SESSION_DAYS, authConfig, createSessionToken, passwordMatches, safeNextPath, verifySessionToken } from "./auth";
+import { SESSION_DAYS, authConfig, createMemberToken, createSessionToken, passwordMatches, readSession, safeNextPath, verifySessionToken } from "./auth";
 
 const cfg = { password: "correct horse battery", secret: "s".repeat(40) };
 const NOW = Date.UTC(2026, 11, 8, 10, 0, 0);
@@ -58,5 +58,39 @@ describe("safeNextPath", () => {
     for (const bad of [null, undefined, "", "stock", "//evil.example", "/\\evil.example", "https://evil.example", "/ok\tpath", "/ok\npath", `/${"a".repeat(400)}`]) {
       expect(safeNextPath(bad)).toBe("/");
     }
+  });
+});
+
+describe("member sessions", () => {
+  it("name the member and when the session began", () => {
+    const token = createMemberToken(cfg, 7, NOW);
+    expect(token).toMatch(/^m1\.7\.\d+\.\d+\.[A-Za-z0-9_-]+$/);
+    expect(readSession(cfg, token, NOW)).toEqual({ kind: "member", memberId: 7, issuedAt: NOW / 1000 });
+    expect(readSession(cfg, createSessionToken(cfg, NOW), NOW)).toEqual({ kind: "owner" });
+    expect(readSession(cfg, null, NOW)).toBeNull();
+  });
+
+  it("expire, and refuse a changed member, start, expiry or signature", () => {
+    const token = createMemberToken(cfg, 7, NOW);
+    const [v, id, iat, exp, sig] = token.split(".");
+    expect(readSession(cfg, token, NOW + SESSION_DAYS * 86_400 * 1000)).toBeNull();
+    expect(readSession(cfg, [v, 8, iat, exp, sig].join("."), NOW)).toBeNull();
+    expect(readSession(cfg, [v, id, Number(iat) + 60, exp, sig].join("."), NOW)).toBeNull();
+    expect(readSession(cfg, [v, id, iat, Number(exp) + 86_400, sig].join("."), NOW)).toBeNull();
+    expect(readSession(cfg, [v, id, iat, exp, `${sig!.slice(0, -2)}AA`].join("."), NOW)).toBeNull();
+    expect(readSession(cfg, ["v1", id, iat, exp, sig].join("."), NOW)).toBeNull();
+    expect(readSession({ ...cfg, secret: "t".repeat(40) }, token, NOW)).toBeNull();
+  });
+
+  it("do not let a member's token pass as the owner's, or the other way round", () => {
+    const member = createMemberToken(cfg, 1, NOW);
+    expect(verifySessionToken(cfg, member, NOW)).toBe(false);
+    const owner = createSessionToken(cfg, NOW);
+    expect(readSession(cfg, `m1.1.${owner.split(".")[1]}.${owner.split(".")[1]}.${owner.split(".")[2]}`, NOW)).toBeNull();
+  });
+
+  it("refuse a member id that is not a positive whole number", () => {
+    expect(() => createMemberToken(cfg, 0, NOW)).toThrow();
+    expect(() => createMemberToken(cfg, 1.5, NOW)).toThrow();
   });
 });

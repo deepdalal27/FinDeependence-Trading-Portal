@@ -27,7 +27,7 @@ import type { FundamentalsSource } from "@/lib/server/queries";
 import { verdictFor } from "@/lib/verdict";
 
 const BUNDLE_SOURCE: Record<string, string> = {
-  STOCKSCANS_MCP: "StockScans, through your own login",
+  STOCKSCANS_MCP: "StockScans, through the owner's login",
   UPSTOX_API: "Upstox's fundamentals API",
   DALALOS_API: "DalalOS, which reads the company's exchange filings",
   NSE_FILINGS: "the company's NSE filings (stored before 9 December 2026)",
@@ -261,7 +261,7 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
                 ? "Quality and valuation are scored from the company's reported results: each rule and its reading are under \"What the score is made of\". A critical red flag blocks every call."
                 : sc.components.fundamentalQuality.note?.startsWith("fundamentals insufficient")
                   ? `The company's reported figures are not enough for a score (${sc.components.fundamentalQuality.note.replace(/^fundamentals insufficient: /, "")}), so the investment call is insufficient data and no call here rests on fundamentals.`
-                  : "The calls here do not use fundamentals yet: quality and valuation are left out and the investment call is insufficient data. StockScans' figures can be read below, through your login."}
+                  : "The calls here do not use fundamentals yet: quality and valuation are left out and the investment call is insufficient data. The owner can read StockScans' figures further down."}
             </p>
           </Panel>
         </div>
@@ -269,7 +269,7 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
 
       <Panel
         id="stockscans"
-        className="scroll-mt-20"
+        className="owner-only scroll-mt-20"
         title="Results and fundamentals"
         lede="The latest quarterly result, corporate actions and the company's statements, from StockScans when you ask."
         source={

@@ -1,9 +1,9 @@
 import { decodeBundlePayload, type ToolCaller } from "@fd/data";
-import { DEMO_DALALOS_KEY, fakeDalalosFetch } from "@fd/data/fixtures/dalalos";
+import { DEMO_DALALOS_KEY, fakeDalalosFetch, fakeDalalosMcp, type FakeDalalosMcpOptions } from "@fd/data/fixtures/dalalos";
 import { openDb, readFundamentalReads, schema, type BundleMeta, type DbHandle, type FundamentalRead } from "@fd/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  creditBudget, dalalosDue, dalalosOrder, DALALOS_READER_VERSION, DALALOS_RUN_KIND, DALALOS_SOURCE, freshElsewhere, istMonthStart, runDalalosFundamentals, stockScansPace,
+  creditBudget, dalalosDue, dalalosOrder, DALALOS_READER_VERSION, DALALOS_RUN_KIND, DALALOS_SOURCE, istMonthStart, newerResultsDue, runDalalosFundamentals,
 } from "./fundamentals-dalalos.js";
 import type { JobDeps } from "./jobs.js";
 import { coveredElsewhere } from "./stockscans-sync.js";
@@ -32,42 +32,50 @@ describe("DalalOS credits", () => {
     expect(creditBudget([run("2026-12-05T15:00:00Z", 40)], new Date("2026-12-31T15:00:00Z"), 50).allowance).toBe(10);
   });
 
-  it("measures the StockScans sync's pace", () => {
-    expect(stockScansPace([])).toBe(0);
-    expect(stockScansPace([{ stats: { stored: 60, unchanged: 5, kept: 2, noData: 3 } }, { stats: { stored: 70 } }])).toBe(20);
+  it("counts the MCP and REST allowances apart", () => {
+    const runs = [run("2026-12-05T15:00:00Z", 50, { mcpCredits: 60, quotaExhausted: 1 })];
+    expect(creditBudget(runs, NOW, 50)).toMatchObject({ allowance: 0, exhausted: true });
+    expect(creditBudget(runs, NOW, 500, "mcp")).toMatchObject({ allowance: 20, spentThisMonth: 60, exhausted: false }); // 440 / 22
   });
 });
 
 describe("which companies DalalOS reads", () => {
-  it("follows its refresh rules", () => {
-    expect(dalalosDue(undefined, NOW)).toBe(true);
-    expect(dalalosDue(read("X", "stored", 59), NOW)).toBe(false);
-    expect(dalalosDue(read("X", "stored", 60), NOW)).toBe(true);
-    expect(dalalosDue(read("X", "no_data", 29), NOW)).toBe(false);
-    expect(dalalosDue(read("X", "failed", 1), NOW)).toBe(true);
-    expect(dalalosDue(read("X", "stored", 1, 0), NOW)).toBe(true);
+  it("knows when the next quarter's results should be out", () => {
+    expect(newerResultsDue("2026-09-30", "2026-12-10")).toBe(false); // the December quarter: 1 March 2027
+    expect(newerResultsDue("2026-09-30", "2027-02-28")).toBe(false);
+    expect(newerResultsDue("2026-09-30", "2027-03-01")).toBe(true);
+    expect(newerResultsDue("2026-06-30", "2026-12-10")).toBe(true); // the September quarter: 29 November
+    expect(newerResultsDue("2025-12-31", "2026-05-29")).toBe(false); // the March quarter: 30 May
+    expect(newerResultsDue("2025-12-31", "2026-05-30")).toBe(true);
+    expect(newerResultsDue(null, "2026-12-10")).toBe(true);
   });
 
-  it("skips companies another source has fresh results for", () => {
-    expect(freshElsewhere(meta("STOCKSCANS_MCP", "2026-09-30"), "2026-12-10")).toBe(true);
-    expect(freshElsewhere(meta("STOCKSCANS_MCP", "2025-12-31"), "2026-12-10")).toBe(false);
-    expect(freshElsewhere(meta(DALALOS_SOURCE, "2026-09-30"), "2026-12-10")).toBe(false);
-    expect(freshElsewhere(undefined, "2026-12-10")).toBe(false);
+  it("reads a company that has no results or outdated ones, whichever source they came from", () => {
+    expect(dalalosDue(undefined, undefined, NOW)).toBe(true);
+    expect(dalalosDue(undefined, meta("STOCKSCANS_MCP", "2026-09-30"), NOW)).toBe(false);
+    expect(dalalosDue(undefined, meta("STOCKSCANS_MCP", "2026-06-30"), NOW)).toBe(true);
+    expect(dalalosDue(read("X", "stored", 90), meta(DALALOS_SOURCE, "2026-09-30"), NOW)).toBe(false);
+    expect(dalalosDue(read("X", "stored", 90), meta(DALALOS_SOURCE, "2026-06-30"), NOW)).toBe(true);
+    // its next results were not there at the last look
+    expect(dalalosDue(read("X", "stored", 29), meta(DALALOS_SOURCE, "2026-06-30"), NOW)).toBe(false);
+    expect(dalalosDue(read("X", "no_data", 29), undefined, NOW)).toBe(false);
+    expect(dalalosDue(read("X", "no_data", 30), undefined, NOW)).toBe(true);
+    expect(dalalosDue(read("X", "failed", 1), undefined, NOW)).toBe(true);
+    expect(dalalosDue(read("X", "stored", 1, 0), meta(DALALOS_SOURCE, "2026-09-30"), NOW)).toBe(true);
   });
 
-  it("reads the focus list first, leaves the next companies to StockScans, and refreshes its own bundles", () => {
+  it("reads the focus list first, then the most traded, new companies and outdated ones alike", () => {
     const universe = ["A", "B", "C", "D", "E", "F", "G"];
     const bundles = new Map([
-      ["A", meta("STOCKSCANS_MCP", "2026-09-30")], // fresh elsewhere: never
-      ["F", meta(DALALOS_SOURCE, "2026-06-30", 70)],
+      ["A", meta("STOCKSCANS_MCP", "2026-09-30")],
+      ["C", meta(DALALOS_SOURCE, "2026-06-30", 70)],
       ["G", meta(DALALOS_SOURCE, "2026-09-30", 10)],
     ]);
-    const reads = new Map([["F", read("F", "stored", 70)], ["G", read("G", "stored", 10)]]);
-    expect(dalalosOrder(universe, ["E", "A"], reads, bundles, NOW, 2)).toEqual(["E", "D", "F", "B", "C"]);
-    expect(dalalosOrder(universe, [], reads, bundles, NOW, 0)).toEqual(["B", "C", "D", "E", "F"]);
+    const reads = new Map([["C", read("C", "stored", 70)], ["G", read("G", "stored", 10)]]);
+    expect(dalalosOrder(universe, ["E", "A"], reads, bundles, NOW)).toEqual(["E", "B", "C", "D", "F"]);
     // a bundle from an older reader comes first
     const old = new Map([...reads, ["G", read("G", "stored", 10, DALALOS_READER_VERSION - 1)]]);
-    expect(dalalosOrder(universe, [], old, bundles, NOW, 0)[0]).toBe("G");
+    expect(dalalosOrder(universe, [], old, bundles, NOW)[0]).toBe("G");
   });
 
   it("the StockScans sync leaves alone companies another source stored lately", () => {
@@ -100,7 +108,7 @@ describe("the DalalOS job", () => {
     await h.db.delete(schema.ingestionRuns);
   });
   const go = (opts: Partial<Parameters<typeof runDalalosFundamentals>[1]> = {}, fetchOpts: Parameters<typeof fakeDalalosFetch>[0] = {}) =>
-    runDalalosFundamentals(deps, { apiKey: DEMO_DALALOS_KEY, fetchFn: fakeDalalosFetch(fetchOpts), minIntervalMs: 0, sleep, ...opts });
+    runDalalosFundamentals(deps, { apiKey: DEMO_DALALOS_KEY, monthlyMcpCredits: 0, fetchFn: fakeDalalosFetch(fetchOpts), minIntervalMs: 0, sleep, ...opts });
 
   it("does nothing without a key", async () => {
     expect(await runDalalosFundamentals(deps, { apiKey: null })).toMatchObject({ skipped: "no key" });
@@ -135,16 +143,52 @@ describe("the DalalOS job", () => {
   it("stops for the month when DalalOS says the credits are used up", async () => {
     const r = await go({ symbols: ["DEMOCAB"] }, { failWith: { status: 402, reasonCode: "quota_exceeded" } });
     expect(r).toMatchObject({ quotaExhausted: 1, stored: 0 });
-    const later = await runDalalosFundamentals({ ...deps, now: () => new Date("2026-12-12T15:00:00Z") }, { apiKey: DEMO_DALALOS_KEY, fetchFn: fakeDalalosFetch(), minIntervalMs: 0, sleep, symbols: ["DEMOCAB"] });
+    const later = await runDalalosFundamentals({ ...deps, now: () => new Date("2026-12-12T15:00:00Z") }, { apiKey: DEMO_DALALOS_KEY, monthlyMcpCredits: 0, fetchFn: fakeDalalosFetch(), minIntervalMs: 0, sleep, symbols: ["DEMOCAB"] });
     expect(later).toMatchObject({ allowance: 0, tried: 0 });
     const runs = await h.db.select().from(schema.ingestionRuns);
     expect(runs.every((x) => x.kind === DALALOS_RUN_KIND)).toBe(true);
   });
 
   it("stops and raises an alert when DalalOS refuses the key", async () => {
-    const r = await runDalalosFundamentals(deps, { apiKey: "isk_wrong", fetchFn: fakeDalalosFetch(), minIntervalMs: 0, sleep, symbols: ["DEMOCAB"] });
+    const r = await runDalalosFundamentals(deps, { apiKey: "isk_wrong", mcpCaller: fakeDalalosMcp({ failStatus: 401 }), fetchFn: fakeDalalosFetch(), minIntervalMs: 0, sleep, symbols: ["DEMOCAB"] });
     expect(r).toMatchObject({ status: "PARTIAL", stopReason: "SOURCE_UNAVAILABLE", stored: 0 });
     const alerts = await h.db.select().from(schema.alertEvents);
     expect(alerts.map((a) => a.title)).toEqual(["DalalOS refused the API key"]);
+  });
+
+  describe("with the MCP allowance", () => {
+    const both = (mcp: FakeDalalosMcpOptions, opts: Partial<Parameters<typeof runDalalosFundamentals>[1]> = {}) =>
+      go({ monthlyMcpCredits: 500, mcpCaller: fakeDalalosMcp(mcp), symbols: ["NOPE", "DEMOCAB", "DEMOTWO"], ...opts }, { unknown: ["NOPE"] });
+
+    it("reads through MCP first and records its credits apart", async () => {
+      // ceil(500 / 22) = 23 credits today
+      expect(await both({ unknown: ["NOPE"] })).toMatchObject({ status: "SUCCEEDED", mcpAllowance: 23, mcpCredits: 4, credits: 0, stored: 2, noData: 1, tried: 3 });
+    });
+
+    it("keeps to the day's share at the price the answers state", async () => {
+      // 9 credits today, 4 a company: the third company is left for tomorrow
+      const r = await both({ charged: 2 }, { monthlyMcpCredits: 9 * 22, monthlyCredits: 1, symbols: ["DEMOCAB", "DEMOTWO", "NOPE"] });
+      expect(r).toMatchObject({ mcpAllowance: 9, mcpCredits: 8, credits: 0, tried: 2, stored: 2 });
+    });
+
+    it("goes on with REST when MCP is refused or used up, without an alert", async () => {
+      expect(await both({ failStatus: 403 })).toMatchObject({ status: "SUCCEEDED", mcpCredits: 0, credits: 2, stored: 1, alerts: 0 });
+      await h.db.delete(schema.ingestionRuns);
+      await h.db.delete(schema.fundamentalBundles);
+      await h.db.delete(schema.fundamentalReads);
+      expect(await both({ failReason: "quota_exceeded" })).toMatchObject({ mcpQuotaExhausted: 1, credits: 2, stored: 1 });
+    });
+
+    it("counts a company whose answer cannot be read as failed, never as having no data", async () => {
+      const r = await both({ text: "not json" }, { monthlyCredits: 1 });
+      expect(r).toMatchObject({ status: "PARTIAL", stopReason: "SOURCE_UNAVAILABLE", failures: 3, noData: 0, stored: 0 });
+      expect([...(await readFundamentalReads(h.db, DALALOS_SOURCE)).values()].map((x) => x.outcome)).toEqual(["failed", "failed", "failed"]);
+    });
+
+    it("an outage on one company does not stop the next day at the same place", async () => {
+      const r = await both({ failStatus: 503 }, { symbols: ["DEMOCAB", "DEMOTWO"] });
+      expect(r).toMatchObject({ failures: 1, stored: 1, credits: 2 });
+      expect((await readFundamentalReads(h.db, DALALOS_SOURCE)).get("DEMOCAB")?.outcome).toBe("failed");
+    });
   });
 });

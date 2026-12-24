@@ -61,8 +61,8 @@ metrics that mean something for it (below).
 StockScans is reached with the owner's own sign-in. StockScans refuses the hosted portal but lets an app on the
 owner's computer connect, so a sync there reads the bundles each evening and stores them in the portal's database
 (source STOCKSCANS_MCP), where the daily calls use them ([DATA_PIPELINE.md](DATA_PIPELINE.md#stockscans-sync-on-the-owners-computer)).
-DalalOS's REST API is a second source on its free plan (source DALALOS_API, mapped in `packages/data/src/dalalos`:
-about 25 companies a month, 3 years of history, no shareholding; see
+DalalOS is a second source on its free plan (source DALALOS_API, mapped in `packages/data/src/dalalos`:
+about 275 companies a month, 3 years of history, no shareholding; see
 [DATA_PIPELINE.md](DATA_PIPELINE.md#dalalos-fundamentals-free-plan)). With three years, growth over five years and
 the five-year quality checks say "not enough history" for its companies.
 Upstox's fundamentals API is an optional third source (source UPSTOX_API, mapped in `packages/data/src/upstox`:
@@ -336,7 +336,7 @@ not carry. The engine does not pretend to have checked them.
 ## Known limits
 
 - Fundamentals reach the daily calls only for companies the StockScans sync (on the owner's computer), DalalOS
-  (about 25 a month on its free plan) or Upstox has read: the exchange filings are no longer collected automatically (NSE's website terms). On StockScans' free
+  (about 275 a month on its free plan, most traded first) or Upstox has read: the exchange filings are no longer collected automatically (NSE's website terms). On StockScans' free
   plan the day's usage ran out after about 100 calls (10 December 2026), so the sync reads about 15 to 20 companies
   a day: holdings, watchlists and the latest BUY calls first, then the most traded. The whole universe takes months.
 - From filings: no foreign or domestic institutional holding yet, no dividend per share, no NIM or CASA for banks,

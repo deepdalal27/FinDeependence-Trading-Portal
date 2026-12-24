@@ -22,7 +22,8 @@
  *                                                 # does nothing without the token (also a step of `daily`)
  *   pnpm ingest dalalos [--symbols A,B] [--max-companies N] [--force]
  *                                                 # company results from DalalOS (DALALOS_API_KEY) within the month's credits
- *                                                 # (DALALOS_MONTHLY_CREDITS, default 50: the free plan); also a step of `daily`
+ *                                                 # (the free plan's 500 MCP + 50 REST; DALALOS_MONTHLY_MCP_CREDITS and
+ *                                                 # DALALOS_MONTHLY_CREDITS change them); also a step of `daily`
  *   pnpm ingest macro                             # rupee, Brent, US yields, India's repo rate and inflation (open data, no key)
  *   pnpm ingest news                              # headlines that name a listed company or are about the economy (GDELT)
  *   pnpm ingest stockscans-sync --sign-in         # ON THE OWNER'S COMPUTER, once: connect StockScans (click Allow in the browser)
@@ -199,7 +200,7 @@ async function main() {
           // Company results from Upstox before the analytics use them; does nothing without the token.
           ["fundamentals (Upstox)", () => runUpstoxFundamentals(deps, { token: process.env.UPSTOX_ANALYTICS_TOKEN || null, maxMinutes: 25 }), true],
           // Company results from DalalOS, within the free plan's monthly credits; does nothing without the key.
-          ["fundamentals (DalalOS)", () => runDalalosFundamentals(deps, { apiKey: process.env.DALALOS_API_KEY || null, monthlyCredits: positiveArg(process.env.DALALOS_MONTHLY_CREDITS) }), true],
+          ["fundamentals (DalalOS)", () => runDalalosFundamentals(deps, { apiKey: process.env.DALALOS_API_KEY || null, monthlyCredits: positiveArg(process.env.DALALOS_MONTHLY_CREDITS), monthlyMcpCredits: positiveArg(process.env.DALALOS_MONTHLY_MCP_CREDITS) }), true],
           // Open data (free to reuse with attribution): macro readings, and headlines before the analytics check them.
           ["macro readings", () => runMacro(deps), true],
           ["news headlines", () => runNews(deps), true],
@@ -258,7 +259,7 @@ async function main() {
         break;
       case "dalalos":
         console.log(JSON.stringify(await runDalalosFundamentals(deps, {
-          apiKey: process.env.DALALOS_API_KEY || null, monthlyCredits: positiveArg(process.env.DALALOS_MONTHLY_CREDITS),
+          apiKey: process.env.DALALOS_API_KEY || null, monthlyCredits: positiveArg(process.env.DALALOS_MONTHLY_CREDITS), monthlyMcpCredits: positiveArg(process.env.DALALOS_MONTHLY_MCP_CREDITS),
           maxCompanies: positiveArg(values["max-companies"]), symbols: symbolsArg, force: values.force,
         }), null, 2));
         break;

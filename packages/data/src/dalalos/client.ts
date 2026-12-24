@@ -50,7 +50,23 @@ export interface DalalosClientOptions {
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-function reasonCodeOf(body: unknown): string | null {
+/** The periods DalalOS serves. */
+export type DalalosPeriodType = "annual" | "quarterly";
+
+/** One of DalalOS's two doors (REST or MCP) as the company reader uses it. Each has its own monthly credits. */
+export interface DalalosReader {
+  calls: number;
+  /** Credits these requests may have used. */
+  credits: number;
+  /** The remaining-credits count from the latest answer that carried one, or null. */
+  creditsLeft: number | null;
+  /** The `data` of the financials answer for one company, by NSE symbol. */
+  financials(symbol: string, periodType: DalalosPeriodType, limit: number): Promise<unknown>;
+  close?(): Promise<void>;
+}
+
+/** DalalOS's own reason_code of an answer, or null. */
+export function reasonCodeOf(body: unknown): string | null {
   const c = (body as { reason_code?: unknown } | null)?.reason_code;
   return typeof c === "string" && /^[a-z_]{2,40}$/.test(c) ? c : null;
 }
@@ -67,10 +83,17 @@ function creditsLeftHeader(res: Response): number | null {
   return out;
 }
 
-export class DalalosClient {
+/** What DalalOS says a request cost (X-DalalOS-Credits-Charged), or null. */
+function creditsChargedHeader(res: Response): number | null {
+  const v = res.headers.get("x-dalalos-credits-charged");
+  const n = v != null && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export class DalalosClient implements DalalosReader {
   /** Requests sent (retries included). */
   calls = 0;
-  /** Credits these requests may have used: every answer the server gave except a 404 (an upper bound). */
+  /** Credits these requests may have used: what the answers say they cost, else one for every answer except a 404 (an upper bound). */
   credits = 0;
   /** The remaining-credits count from the latest answer that carried one, or null. */
   creditsLeft: number | null = null;
@@ -92,6 +115,10 @@ export class DalalosClient {
     this.timeoutMs = opts.timeoutMs ?? 30_000;
     this.sleep = opts.sleep ?? defaultSleep;
     this.now = opts.now ?? (() => Date.now());
+  }
+
+  financials(symbol: string, periodType: DalalosPeriodType, limit: number): Promise<unknown> {
+    return this.get(`/stocks/${encodeURIComponent(symbol)}/financials`, { period_type: periodType, limit: String(limit) });
   }
 
   /** GET a path (under /v1) and return the `data` of DalalOS's success envelope. One retry after a network error or a 5xx. */
@@ -126,7 +153,7 @@ export class DalalosClient {
       throw new DalalosError("unavailable", `request failed (${(e as Error).name})`);
     }
     const s = res.status;
-    if (s !== 404) this.credits++;
+    this.credits += creditsChargedHeader(res) ?? (s === 404 ? 0 : 1);
     const left = creditsLeftHeader(res);
     if (left != null) this.creditsLeft = left;
     const text = await res.text().catch(() => "");

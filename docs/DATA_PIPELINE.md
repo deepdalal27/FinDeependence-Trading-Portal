@@ -11,8 +11,8 @@ classification, index-archive and company-filings steps left the daily load, and
 the backtest's archive universe were removed. What those steps stored before stays in the database as of that day
 (the stock classification, index history from December 2020, the filings of the first 26 companies). The code that
 read them stays in the repository, unused. Company fundamentals come from StockScans through the owner's own login,
-by a sync on the owner's computer ([StockScans sync](#stockscans-sync-on-the-owners-computer)), from DalalOS's
-REST API on its free plan ([DalalOS](#dalalos-fundamentals-free-plan)), and optionally from Upstox's fundamentals
+by a sync on the owner's computer ([StockScans sync](#stockscans-sync-on-the-owners-computer)), from DalalOS
+on its free plan ([DalalOS](#dalalos-fundamentals-free-plan)), and optionally from Upstox's fundamentals
 API ([Upstox](#upstox-fundamentals-optional)). The sections below on NSE's files
 describe how those steps worked.
 
@@ -50,22 +50,23 @@ this repository or the public Actions logs.
 ## DalalOS fundamentals (free plan)
 
 DalalOS ([dalalos.in](https://dalalos.in), run by BeyondNow, Bengaluru) reads companies' exchange filings (BSE XBRL)
-and serves them as statements over a REST API. With the repository secret `DALALOS_API_KEY` (a key the owner makes
-at dalalos.in, Dashboard, Keys), the daily load's `fundamentals (DalalOS)` step reads the annual periods and the
-last 12 quarters of `GET /v1/stocks/{symbol}/financials` (`packages/data/src/dalalos/`,
-`apps/ingest/src/fundamentals-dalalos.ts`) and stores each company's bundle (source DALALOS_API). Without the key
-it does nothing.
+and serves them as statements over an MCP server and a REST API. With the repository secret `DALALOS_API_KEY` (a key
+the owner makes at dalalos.in, Dashboard, Keys), the daily load's `fundamentals (DalalOS)` step reads each company's
+annual periods and last 12 quarters (the MCP tool `get_financials`, or `GET /v1/stocks/{symbol}/financials`, which
+answers the same; `packages/data/src/dalalos/`, `apps/ingest/src/fundamentals-dalalos.ts`) and stores its bundle
+(source DALALOS_API). Without the key it does nothing.
 
-- **Credits.** The free plan (checked 10 December 2026): 50 REST credits a month, reset on the 1st; 3 years of
-  history; 10 requests a minute, 2 at a time. One financials request is one credit; a company DalalOS does not
-  know costs none. A company costs 2, so the step spreads the month's credits evenly over the days left (each day
-  may use what is left this month ÷ days left, rounded up), counted from the credits its runs record in
-  `ingestion_runs.stats.credits`: about one company a day, 25 a month. `DALALOS_MONTHLY_CREDITS` changes the
-  allowance (a paid plan). When DalalOS answers 402 (credits used up) no run reads again until the 1st.
-- **Which companies.** Only companies without a fresh bundle from another source (none, or a latest period more
-  than about six months old): holdings, watchlists and the latest BUY calls first, then the most traded, but past
-  the companies the StockScans sync will reach within a month at its pace over the last 7 days; then DalalOS's own
-  bundles again after 60 days. At most 12 companies are tried a run.
+- **Credits.** The free plan (checked 24 December 2026) counts two allowances apart, both reset on the 1st: 500 MCP
+  credits a month (30 calls a minute) and 50 REST credits (10 a minute), with 3 years of history. A company costs 2
+  (annual + quarterly), one DalalOS does not know costs none: about 275 companies a month. The step uses the MCP
+  allowance first, then the REST one, and spreads each evenly over the month's days left, counted from what its runs
+  record in `ingestion_runs.stats` (`mcpCredits`, `credits`) and from what the answers say they cost.
+  `DALALOS_MONTHLY_MCP_CREDITS` and `DALALOS_MONTHLY_CREDITS` change the allowances (a paid plan). An allowance
+  DalalOS says is used up rests until the 1st; the other goes on.
+- **Which companies.** Holdings, watchlists and the latest BUY calls first, then the most traded. A company is due
+  when no source has its results, or when the quarter after its stored results should be out (60 days after that
+  quarter's end); one whose results were not there yet is looked at again after 30 days. So the credits first bring
+  in the most traded companies, then keep about 800 of them current each quarter.
 - **Mapping.** Rupees become ₹ crore. `ebitda` (before other income) is the operating profit; capex and dividends
   paid are stored as outflows. For lenders (banks, NBFCs) interest income is the revenue and interest expense
   or finance costs the interest expended; their borrowings and EBITDA are not used. The share count is DalalOS's
@@ -74,9 +75,11 @@ it does nothing.
   share count still disagrees with the latest period's by more than half. Quarters on another basis than the annual
   periods are left out. Shareholding (a third credit) is not read. Fields the mapping does not know are kept as
   reported, and their names (never values) are listed in the log.
-- **Refusals.** A refused key (401) or a plan that does not allow the API (403) stops the step and raises an alert
-  in the portal; a 429 waits a minute once.
-- **Terms.** DalalOS allows internal use on every plan; showing its data to the public needs a paid plan. The
+- **Refusals.** A refused key (401) or a plan that does not allow the read (403) closes that allowance for the run;
+  when neither is left, an alert in the portal says so. A 429 waits a minute once. An answer in an unknown shape is a
+  failure, never "no data".
+- **Terms.** DalalOS allows internal use on every plan, calls from one's own scripts within the plan's limits, and
+  keeping the statements read; showing its data to the public needs a paid plan. The
   portal is private; DalalOS's data never goes into this repository or the public Actions logs (counts only).
 
 `pnpm ingest dalalos [--symbols A,B] [--force]` runs it alone (it still keeps to the day's credits).

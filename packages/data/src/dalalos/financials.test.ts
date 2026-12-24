@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DalalosClient, DalalosError } from "./client.js";
 import { assembleDalalosBundle, dalalosDate, dalalosNumber, layoutFromCompanyType, readDalalosCompany, type DalalosCompanyRaw } from "./financials.js";
-import { DEMO_DALALOS_BONUS, DEMO_DALALOS_KEY, DEMO_DALALOS_SYMBOL, demoDalalosAnnual, demoDalalosQuarterly, fakeDalalosFetch, type FakeDalalosOptions } from "./__fixtures__.js";
+import { DalalosMcpClient } from "./mcp-client.js";
+import { DEMO_DALALOS_BONUS, DEMO_DALALOS_KEY, DEMO_DALALOS_SYMBOL, demoDalalosAnnual, demoDalalosQuarterly, fakeDalalosFetch, fakeDalalosMcp, type FakeDalalosMcpOptions, type FakeDalalosOptions } from "./__fixtures__.js";
 
 const noWait = { minIntervalMs: 0, sleep: async () => {} };
 const client = (opts: FakeDalalosOptions = {}, apiKey = DEMO_DALALOS_KEY) => new DalalosClient({ apiKey, fetchFn: fakeDalalosFetch(opts), ...noWait });
@@ -62,6 +63,53 @@ describe("DalalOS client", () => {
     const fetchFn = async () => new Response(JSON.stringify({ status: "success", data: null, reason_code: "no_data" }), { status: 200 });
     const c = new DalalosClient({ apiKey: DEMO_DALALOS_KEY, fetchFn, ...noWait });
     expect(await readDalalosCompany(c, DEMO_DALALOS_SYMBOL)).toBeNull();
+  });
+});
+
+describe("DalalOS MCP client", () => {
+  const mcp = (opts: FakeDalalosMcpOptions = {}) => new DalalosMcpClient({ apiKey: DEMO_DALALOS_KEY, caller: fakeDalalosMcp(opts), ...noWait });
+
+  it("reads the same statements as the REST API", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const c = mcp({ seen });
+    expect(await readDalalosCompany(c, DEMO_DALALOS_SYMBOL)).toEqual(await readDalalosCompany(client(), DEMO_DALALOS_SYMBOL));
+    expect(seen).toEqual([
+      { tool: "get_financials", query: "DEMOCAB", period_type: "annual", limit: 20 },
+      { tool: "get_financials", query: "DEMOCAB", period_type: "quarterly", limit: 12 },
+    ]);
+    expect([c.calls, c.credits]).toEqual([2, 2]);
+  });
+
+  it("counts what an answer says it cost", async () => {
+    const c = mcp({ charged: 2 });
+    await readDalalosCompany(c, DEMO_DALALOS_SYMBOL);
+    expect(c.credits).toBe(4);
+  });
+
+  it("an unknown company costs nothing and reads as nothing", async () => {
+    const c = mcp({ unknown: ["NOPE"] });
+    expect(await readDalalosCompany(c, "NOPE")).toBeNull();
+    expect(c.credits).toBe(0);
+  });
+
+  it("names each refusal, and never takes an unfamiliar answer for no data", async () => {
+    const problem = async (opts: FakeDalalosMcpOptions) => {
+      try {
+        await readDalalosCompany(mcp(opts), DEMO_DALALOS_SYMBOL);
+        return null;
+      } catch (e) {
+        return e instanceof DalalosError ? e.problem : "other";
+      }
+    };
+    expect(await problem({ failStatus: 401 })).toBe("unauthorized");
+    expect(await problem({ failStatus: 402 })).toBe("quota_exceeded");
+    expect(await problem({ failReason: "quota_exceeded" })).toBe("quota_exceeded");
+    expect(await problem({ failReason: "surface_not_in_plan" })).toBe("not_in_plan");
+    expect(await problem({ failStatus: 429 })).toBe("rate_limited");
+    expect(await problem({ failStatus: 503 })).toBe("unavailable");
+    expect(await problem({ failReason: "something_new" })).toBe("bad_response");
+    expect(await problem({ text: "Demo Cables: revenue 2,400" })).toBe("bad_response");
+    expect(await problem({ text: JSON.stringify({ status: "success", data: { rows: [] } }) })).toBe("bad_response");
   });
 });
 

@@ -7,6 +7,7 @@
  * ex-date 2025-08-20, so FY24 and FY25 EPS (filed before it) are on the old basis of 10 crore shares and the
  * quarters filed after it on the new basis of 20 crore shares.
  */
+import { McpToolError, type ToolCaller } from "../mcp/types.js";
 import type { FetchFn } from "../stockscans/oauth.js";
 
 export const DEMO_DALALOS_SYMBOL = "DEMOCAB";
@@ -122,5 +123,37 @@ export function fakeDalalosFetch(opts: FakeDalalosOptions = {}): FetchFn {
     if (type === "quarterly" && opts.quarterlyStatus) return json(opts.quarterlyStatus, { status: "error", error: "refused", reason_code: "rate_limited" }, headers);
     const data = type === "quarterly" ? { ...demoDalalosQuarterly, ...(opts.quarterlyBasis ? { statement_type: opts.quarterlyBasis } : {}) } : demoDalalosAnnual;
     return json(200, { status: "success", data: { ...data, nse_symbol: symbol }, freshness: { reason_text: "synthetic" } }, headers);
+  };
+}
+
+export interface FakeDalalosMcpOptions {
+  /** An HTTP status for every call. */
+  failStatus?: number;
+  /** The reason_code of an error envelope for every call. */
+  failReason?: string;
+  /** Text to answer with instead of the envelope. */
+  text?: string;
+  /** Symbols with nothing. */
+  unknown?: readonly string[];
+  /** What each answer says it cost (left out: it does not say). */
+  charged?: number;
+  /** Records each call's arguments. */
+  seen?: Array<Record<string, unknown>>;
+}
+
+/** DalalOS's MCP server for the same made-up company. */
+export function fakeDalalosMcp(opts: FakeDalalosMcpOptions = {}): ToolCaller {
+  return {
+    serverId: "dalalos",
+    callTool: async (tool, args) => {
+      opts.seen?.push({ tool, ...args });
+      if (opts.failStatus) throw new McpToolError("dalalos", tool, "refused", false, opts.failStatus);
+      if (opts.text != null) return { text: opts.text, isError: false };
+      const refusal = opts.failReason ?? (opts.unknown?.includes(String(args.query)) ? "not_found" : null);
+      if (refusal) return { text: JSON.stringify({ status: "error", error: "refused", reason_code: refusal }), isError: true };
+      const data = args.period_type === "quarterly" ? demoDalalosQuarterly : demoDalalosAnnual;
+      const meta = opts.charged != null ? { meta: { credits_charged: opts.charged } } : {};
+      return { text: JSON.stringify({ status: "success", data: { ...data, nse_symbol: args.query }, ...meta }), isError: false };
+    },
   };
 }

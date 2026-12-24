@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { openDb, schema, type DbHandle } from "@fd/db";
-import { getBacktestCurve, getBacktestRun, getBacktestRuns, getBacktestVerdicts, getBacktestYearEnds, getFundamentalsSource, getIndexTable } from "./queries";
+import { finishRun, openDb, schema, startRun, storeNews, upsertMacroPoints, type DbHandle } from "@fd/db";
+import { getBacktestCurve, getBacktestRun, getBacktestRuns, getBacktestVerdicts, getBacktestYearEnds, getFundamentalsSource, getIndexTable, getMacro, getMacroNews, getNewsFor, getNewsStatus, getStockNews } from "./queries";
 import type { Db } from "./types";
 
 /** `n` weekdays from `start` (holidays do not matter here). */
@@ -141,5 +141,47 @@ describe("fundamentals source", () => {
     });
     expect(await getFundamentalsSource(db, "DEMOCAB")).toEqual({ source: "STOCKSCANS_MCP", assembledAt: "2026-12-10T03:20:00Z", latestPeriod: "2026-09-30", basis: "CONSOLIDATED" });
     expect(await getFundamentalsSource(db, "NOSUCH")).toBeNull();
+  });
+});
+
+describe("macro readings and news", () => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+  it("gives each series' latest reading with the one a month before and since when it holds", async () => {
+    const runId = await startRun(h.db, "macro", {});
+    const p = (series: string, date: string, value: number) => ({ series, date, value, source: "BIS", tool: "test" });
+    await upsertMacroPoints(h.db, [
+      p("INDIA_REPO_RATE", "2026-08-01", 6), p("INDIA_REPO_RATE", "2026-10-01", 5.5), p("INDIA_REPO_RATE", "2026-11-01", 5.5), p("INDIA_REPO_RATE", "2026-12-01", 5.5),
+      p("USDINR", "2026-12-01", 88),
+    ], ago(1), runId);
+    const rows = await getMacro(db);
+    expect(rows.find((r) => r.series === "INDIA_REPO_RATE")).toMatchObject({ date: "2026-12-01", value: 5.5, before: 5.5, beforeDate: "2026-11-01", since: "2026-10-01" });
+    expect(rows.find((r) => r.series === "USDINR")).toMatchObject({ value: 88, before: null, beforeDate: null });
+  });
+
+  it("lists headlines newest first, a story carried by several sites once, and only for the stock they name", async () => {
+    expect(await getNewsStatus(db)).toBeNull();
+    const runId = await startRun(h.db, "news", {});
+    const n = (id: number, title: string, hours: number, symbols: string[], macro = false, adverse: string | null = null) => ({
+      url: `https://example.com/${id}`, domain: "example.com", outlet: "Example", title, publishedAt: ago(hours), macro, mentions: symbols.map((symbol) => ({ symbol, adverse })),
+    });
+    const items = [
+      n(1, "Demo Cables wins an order worth a lot from a utility", 5, ["DEMOCAB"]),
+      n(2, "Demo Cables wins an order worth a lot from a utility!", 4, ["DEMOCAB"]),
+      n(3, "Demo Cables defaults", 30, ["DEMOCAB"], false, "DEFAULT"),
+      n(4, "Rupee ends flat", 2, [], true),
+      n(5, "Other Ltd opens an office", 3, ["OTHER"]),
+      n(6, "Demo Cables a long time ago", 24 * 100, ["DEMOCAB"]),
+    ];
+    const from = { source: "GDELT", tool: "test", retrievedAt: ago(0), runId };
+    expect(await storeNews(h.db, items, from)).toBe(6);
+    expect(await storeNews(h.db, items, from)).toBe(0);
+    await finishRun(h.db, runId, "SUCCEEDED", { throughMs: Date.parse("2026-12-24T07:00:00Z") });
+
+    expect((await getStockNews(db, "DEMOCAB")).map((x) => [x.title, x.adverse])).toEqual([["Demo Cables wins an order worth a lot from a utility!", null], ["Demo Cables defaults", "DEFAULT"]]);
+    expect((await getMacroNews(db)).map((x) => x.title)).toEqual(["Rupee ends flat"]);
+    expect((await getNewsFor(db, ["DEMOCAB", "OTHER", "NOSUCH"])).map((x) => x.symbol)).toEqual(["OTHER", "DEMOCAB"]);
+    expect(await getNewsFor(db, [])).toEqual([]);
+    expect(await getNewsStatus(db)).toBe("2026-12-24T07:00:00Z");
   });
 });

@@ -13,7 +13,6 @@
  *    restates a period's EPS only in later filings, which are not read for that period).
  *  - The share count is paid-up equity capital ÷ face value from the latest filing, restated likewise.
  */
-import { gunzipSync, gzipSync } from "node:zlib";
 import {
   addDays, addMonths, emptyStatementValues, istDate, perShareBasisFactor, STATEMENT_FIELDS,
   type AssetQualityQuarter, type CompanyLayout, type CompanySnapshot, type CompanyStatements, type FundamentalsBundle, type IsoDate,
@@ -337,29 +336,4 @@ function lastDayOfMonth(index: number, day?: number): IsoDate {
   return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-// ------------------------------------------------------------------ storage
-
-/** A month-end close as traded (not adjusted), for the stock's own P/E history. */
-export interface MonthEndClose {
-  date: IsoDate;
-  close: number;
-}
-
-export interface BundlePayload {
-  v: 1;
-  bundle: FundamentalsBundle;
-  /** Unadjusted month-end closes up to assembly: the reader adjusts them for splits and bonus issues. */
-  monthEnds: MonthEndClose[];
-}
-
-/** gzip-compressed JSON in base64: about a quarter of the JSON's size, and plain text in the database. */
-export function encodeBundlePayload(bundle: FundamentalsBundle, monthEnds: readonly MonthEndClose[]): string {
-  const payload: BundlePayload = { v: 1, bundle, monthEnds: [...monthEnds] };
-  return gzipSync(Buffer.from(JSON.stringify(payload)), { level: 9 }).toString("base64");
-}
-
-export function decodeBundlePayload(text: string): BundlePayload {
-  const payload = JSON.parse(gunzipSync(Buffer.from(text, "base64")).toString("utf8")) as BundlePayload;
-  if (payload?.v !== 1 || !payload.bundle) throw new Error("not a fundamentals bundle payload (version 1)");
-  return payload;
-}
+export { decodeBundlePayload, encodeBundlePayload, type BundlePayload, type MonthEndClose } from "../../bundle.js";

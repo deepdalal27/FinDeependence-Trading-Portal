@@ -18,6 +18,11 @@ export const DataSource = z.enum([
   "NSE_FILINGS", // company filings NSE publishes: results and integrated filings (XBRL), shareholding, pledges
   "UPSTOX_API", // Upstox's developer API (fundamentals), read with the account holder's own read-only token
   "DALALOS_API", // DalalOS's REST API (company financials from exchange filings), read with the owner's own API key
+  "ECB", // European Central Bank reference rates (rupee and dollar per euro)
+  "US_TREASURY", // US Treasury daily par yield curve
+  "EIA", // US Energy Information Administration: Brent spot price
+  "BIS", // Bank for International Settlements: policy rate and consumer prices, as national authorities report them
+  "GDELT", // GDELT Project's article list: news headlines with their links
   "DERIVED", // computed in this application from the sources above
 ]);
 export type DataSource = z.infer<typeof DataSource>;

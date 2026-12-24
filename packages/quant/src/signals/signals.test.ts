@@ -105,6 +105,19 @@ describe("recommendations", () => {
     expect(s.explanation.facts[0]).toMatch(/not live/);
   });
 
+  it("one report of adverse news caps a strong buy and is named beside any call", () => {
+    const withCaution = (composite: number) => {
+      const s = fakeScore({ composite });
+      return { ...s, filters: [...s.filters, { code: "ADVERSE_EVENTS" as const, label: "News", status: "PASS" as const, detail: "d", caution: "One Site reported a default" }] };
+    };
+    const strong = signalFor(withCaution(82), "SWING", ctx());
+    expect(strong.recommendation).toBe("BUY");
+    expect(strong.reasons.join(" ")).toContain("One Site reported a default");
+    const hold = signalFor(withCaution(50), "SWING", ctx());
+    expect(hold.recommendation).toBe(signalFor(fakeScore({ composite: 50 }), "SWING", ctx()).recommendation);
+    expect(hold.reasons.join(" ")).toContain("Caution: One Site reported a default");
+  });
+
   it("the market comes first: bearish caps a buy at hold, sideways or unknown caps it at buy", () => {
     const bear = signalFor(fakeScore({ composite: 82 }), "SWING", ctx({ regime: regime("BEARISH", 25) }));
     expect(bear.recommendation).toBe("HOLD");

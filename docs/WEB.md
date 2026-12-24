@@ -11,10 +11,10 @@ watchlists, risk limits, which alerts to get, and which alerts have been read. T
 
 | Page | What it shows |
 |---|---|
-| Today (`/`) | Market regime and its components, breadth, indices, leading and lagging sectors, the top swing and positional ideas, unusual volume, recent changes of call, the hard filters in force and the risks of the day (including the backtest verdict of each horizon) |
+| Today (`/`) | Market regime and its components, breadth, indices, leading and lagging sectors, the top swing and positional ideas, the economy (rupee, oil, yields, repo rate, inflation) and its headlines with those on the day's ideas, unusual volume, recent changes of call, the hard filters in force and the risks of the day (including the backtest verdict of each horizon) |
 | Trade ideas (`/ideas`) | Buy candidates by horizon with entry zone, stop, two targets, risk/reward, confidence and the backtest verdict beside each horizon |
 | Scanner (`/scanner`) | Every scored stock: search, filters for sector, size, swing and positional call, risk level and hard filters, sorting by any column, 50 rows at a time (the data is sent once, compactly, and filtered in the browser) |
-| Stock (`/stock/[symbol]`) | Candles adjusted for splits and bonuses (stored prices stay unadjusted) with moving averages and volume; the call and plan of each horizon on a price ladder; the score and its components; risk; supports, resistances and returns; fundamentals where stored; the signal log and the paper record |
+| Stock (`/stock/[symbol]`) | Candles adjusted for splits and bonuses (stored prices stay unadjusted) with moving averages and volume; a row of findings, one per subject, each opening its tab; then the tabs: Calls (the plan of each horizon on a price ladder), Technicals (the score, its components, risk, supports, resistances and returns), Fundamentals (how the stored results score; the figures themselves for the owner only, through `/api/company/fundamentals`), Corporate actions, News, and History (the signal log and the paper record). Links to `#news`, `#horizon-swing` and the like open the right tab |
 | Markets (`/markets`) | Broad indices over a session, a month, a quarter and a year; trend scores; a year of breadth; the session's biggest rises and falls; sector rotation against Nifty 50 for NSE sector and thematic indices and for equal-weight composites of each sector's stocks |
 | Backtests (`/backtests`, `/backtests/[id]`) | Each horizon's latest point-in-time run against Nifty 50, every stored run, and one run in full: trade statistics with intervals, the portfolio against Nifty 50 with drawdowns and calendar years, quarterly folds, calibration of confidence, splits by regime, size, entry and call, costs and known biases |
 | How it works (`/methodology`) | Data sources and delays, how scores, calls and plans are made (weights and thresholds read from the code's defaults), how backtests work, and the portal's limits |
@@ -360,7 +360,7 @@ database, which keeps the database reads fast.
 - Position sizes on the trade plans from the risk per trade and the traded value (the signals compute them; the
   pages do not show them yet).
 - Pages the brief lists that are not built: a fundamental research page and investment calls on the trade-ideas
-  page (the calls do not use company fundamentals yet; stock pages read them from StockScans on request), a
+  page (investment calls exist only for the companies whose results have been read), a
   multi-timeframe technical page, per-index and
   per-sector pages with constituents, the research desk, and a backtest builder (backtests run on GitHub from the
   command line; the app shows their results).

@@ -403,6 +403,53 @@ export interface HardFilter {
   label: string;
   status: FilterStatus;
   detail: string;
+  /** Something found that is not enough to block, but keeps a call from being a strong buy. */
+  caution?: string;
+}
+
+/**
+ * Headlines naming each company over the last days, from the stored news (GDELT). Only what the headlines say: the
+ * company's own exchange filings are not read.
+ */
+export interface NewsEvents {
+  /** The first day covered. */
+  since: string;
+  days: number;
+  /** Companies whose name can be looked for: for any other, no headline proves nothing. */
+  covered: ReadonlySet<string>;
+  bySymbol: ReadonlyMap<string, { headlines: number; adverse: ReadonlyArray<{ tag: string; domain: string; outlet: string }> }>;
+}
+
+/** Outlets that must report a seriously adverse event before it blocks every call; one alone is a caution. */
+export const ADVERSE_OUTLETS_TO_BLOCK = 2;
+
+const ADVERSE_WORDS: Record<string, string> = {
+  FRAUD: "fraud or accounting irregularities", INSOLVENCY: "insolvency proceedings", DEFAULT: "a default on debt", AUDITOR: "its auditor leaving or refusing to sign",
+  REGULATOR: "a SEBI bar", RAID: "a search or arrest by an enforcement agency", SUSPENSION: "trading being suspended",
+};
+
+/** The adverse-news filter of one stock. */
+export function adverseEventsFilter(symbol: string, news: NewsEvents | null | undefined): HardFilter {
+  const base = { code: "ADVERSE_EVENTS" as const, label: "No seriously adverse news reported" };
+  if (!news) return { ...base, status: "NOT_ASSESSED", detail: "no recent news load: events are not checked" };
+  if (!news.covered.has(symbol)) return { ...base, status: "NOT_ASSESSED", detail: "the company's name is not known here, so headlines cannot be matched to it" };
+  const own = news.bySymbol.get(symbol);
+  const window = `the last ${news.days} days`;
+  // The event most outlets report, so two unrelated single reports do not add up to a block.
+  const byTag = new Map<string, Map<string, string>>();
+  for (const a of own?.adverse ?? []) byTag.set(a.tag, (byTag.get(a.tag) ?? new Map<string, string>()).set(a.domain, a.outlet));
+  const worst = [...byTag].sort((a, b) => b[1].size - a[1].size)[0];
+  if (!worst) {
+    return {
+      ...base, status: "PASS",
+      detail: own?.headlines ? `none among ${own.headlines} headline${own.headlines === 1 ? "" : "s"} in ${window}; exchange filings are not read` : `no headline named the company in ${window}; exchange filings are not read`,
+    };
+  }
+  const outlets = [...worst[1].values()];
+  const what = ADVERSE_WORDS[worst[0]] ?? "an adverse event";
+  const said = `${outlets.slice(0, 3).join(", ")}${outlets.length > 3 ? ` and ${outlets.length - 3} more` : ""} reported ${what} in ${window}`;
+  if (outlets.length >= ADVERSE_OUTLETS_TO_BLOCK) return { ...base, status: "FAIL", detail: `${said}; read the headlines before acting` };
+  return { ...base, status: "PASS", detail: `${said}; one outlet alone does not block a call`, caution: said };
 }
 
 export interface HorizonScore {
@@ -451,6 +498,8 @@ export interface ScoringContext {
   /** Strength of each sector (normally the equal-weight composites), by sector name. */
   sectors?: ReadonlyMap<string, SectorStrength>;
   fundamentals?: ReadonlyMap<string, FundamentalScores>;
+  /** Recent headlines per company, when the news load is current. */
+  news?: NewsEvents | null;
   config?: Partial<ScoringConfig>;
 }
 
@@ -557,10 +606,7 @@ export function scoreStocks(features: readonly StockFeatures[], ctx: ScoringCont
         status: !fund ? "NOT_ASSESSED" : fund.criticalFlags.length ? "FAIL" : "PASS",
         detail: !fund ? "fundamentals not available" : fund.criticalFlags.length ? fund.criticalFlags.join("; ") : "none",
       },
-      {
-        code: "ADVERSE_EVENTS", label: "No adverse corporate event or announcement",
-        status: "NOT_ASSESSED", detail: "no announcement feed is connected: events are not checked",
-      },
+      adverseEventsFilter(f.symbol, ctx.news),
     ];
     const failed = filters.filter((x) => x.status === "FAIL");
 

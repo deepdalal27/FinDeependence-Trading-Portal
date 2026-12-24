@@ -3,11 +3,11 @@
  * Derived rows carry the run that computed them; they can always be recomputed from the stored market data.
  */
 import { addDays, type IsoDate, type MarketCapCategory, type Provenance } from "@fd/core";
-import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import { excluded } from "./repo.js";
 import {
-  corporateActions, dailyBars, fundamentalBundles, indexBars, instrumentClassifications, instruments, marketBreadth, marketRegime, sectorStrength, stockScores, universeBreadth,
+  corporateActions, dailyBars, fundamentalBundles, indexBars, instrumentClassifications, instruments, marketBreadth, marketRegime, newsMentions, sectorStrength, stockScores, universeBreadth,
 } from "./schema.js";
 
 const BATCH = 500;
@@ -171,6 +171,8 @@ export async function analyticsInputs(db: Db, benchmark: string, lookbackDays: n
     corporateActions: await agg(db.select({ ...fields, at: sql<string | null>`max(${corporateActions.retrievedAt})::text` }).from(corporateActions)),
     classifications: await agg(db.select({ ...fields, at: sql<string | null>`max(${instrumentClassifications.retrievedAt})::text` }).from(instrumentClassifications)),
     exchangeBreadth: await agg(db.select({ ...fields, at: sql<string | null>`max(${marketBreadth.retrievedAt})::text` }).from(marketBreadth)),
+    // Only adverse headlines change a score's outcome; counting the others would undo the skip on every news load.
+    news: await agg(db.select({ ...fields, at: sql<string | null>`max(${newsMentions.newsId})::text` }).from(newsMentions).where(isNotNull(newsMentions.adverse))),
     fundamentals: await agg(db.select({ ...fields, at: sql<string | null>`max(${fundamentalBundles.assembledAt})::text` }).from(fundamentalBundles)),
   };
 }

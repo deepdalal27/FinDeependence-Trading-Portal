@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { Horizon } from "@fd/quant";
 import { BreadthBlock, ForwardRecord, IndexBoard, MarketMood, RiskList, SectorList } from "@/components/market";
+import { MacroTable, NewsList, NewsSource } from "@/components/news";
 import { Empty, Panel } from "@/components/Panel";
 import { ChangeItem, IdeaItem, UnusualItem } from "@/components/signals";
 import { StartHere } from "@/components/StartHere";
@@ -19,6 +20,10 @@ import {
   loadFilterCounts,
   loadIdeas,
   loadIndexSeries,
+  loadMacro,
+  loadMacroNews,
+  loadNewsFor,
+  loadNewsStatus,
   loadOutcomeSummary,
   loadRegime,
   loadRegimeHistory,
@@ -41,7 +46,7 @@ export default async function Today() {
   const status = await loadStatus();
   if (!status) return <NoDatabase />;
   if (!status.session) return <NoSession />;
-  const [regime, history, breadth, exchange, indices, sectors, swing, positional, changes, unusual, filters, outcomes, verdicts, counts] =
+  const [regime, history, breadth, exchange, indices, sectors, swing, positional, changes, unusual, filters, outcomes, verdicts, counts, macro, macroNews, newsThrough] =
     await Promise.all([
       loadRegime(),
       loadRegimeHistory(366),
@@ -57,7 +62,11 @@ export default async function Today() {
       loadOutcomeSummary(),
       loadBacktestVerdicts(),
       loadCallCounts(),
+      loadMacro(),
+      loadMacroNews(7),
+      loadNewsStatus(),
     ]);
+  const ideaNews = await loadNewsFor([...new Set([...(swing ?? []), ...(positional ?? [])].map((i) => i.symbol))], 4);
   const now = new Date();
   const session = status.session;
   const risks = buildRisks({ session, now, regime, breadth: breadth?.at(-1), filters: filters ?? [], verdicts: verdicts ?? [] });
@@ -144,6 +153,25 @@ export default async function Today() {
           source="From the market mood, participation, the hard filters and the latest backtest of each holding period."
         >
           <RiskList items={risks} />
+        </Panel>
+
+        <Panel
+          className="lg:col-span-4"
+          title="Economy"
+          lede="The rupee, oil, interest rates and inflation: what the whole market has to live with."
+          source="European Central Bank, US Treasury, US Energy Information Administration and Bank for International Settlements. The rupee rate is worked out from the ECB's euro rates. Daily or monthly readings, not live, and not part of the scores."
+        >
+          {macro?.length ? <MacroTable rows={macro} /> : <Empty>No readings loaded yet: the next daily update brings them.</Empty>}
+        </Panel>
+
+        <Panel className="lg:col-span-8" title="News" lede="The economy and the market, then the companies in today's best ideas." source={<NewsSource through={newsThrough} />}>
+          {macroNews?.length ? <NewsList items={macroNews} /> : <Empty>{newsThrough ? "No headline about the economy in the last week." : "No headlines loaded yet: the next daily update brings them."}</Empty>}
+          {ideaNews?.length ? (
+            <div className="border-t border-line">
+              <h3 className="px-4 pt-3 pb-1 text-[15px] text-ink sm:px-5">Today&apos;s ideas in the news</h3>
+              <NewsList items={ideaNews} showSymbol />
+            </div>
+          ) : null}
         </Panel>
 
         <Panel

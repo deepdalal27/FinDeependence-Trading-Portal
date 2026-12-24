@@ -85,6 +85,13 @@
       "when": 1797058652517,
       "tag": "0011_members",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798096765388,
+      "tag": "0012_macro_news",
+      "breakpoints": true
     }
   ]
 }

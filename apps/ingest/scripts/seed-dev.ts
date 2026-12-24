@@ -11,7 +11,7 @@
 import type { CorporateAction, DailyBar, IndexBar } from "@fd/core";
 import { CONSTITUENT_LISTS, EQUITY_LIST_URL, type ToolCaller } from "@fd/data";
 import { sql } from "drizzle-orm";
-import { openDb, schema, upsertCorporateActions, upsertDailyBars, upsertIndexBars } from "@fd/db";
+import { finishRun, openDb, schema, startRun, storeNews, upsertCorporateActions, upsertDailyBars, upsertIndexBars, upsertMacroPoints } from "@fd/db";
 import { runAlerts } from "../src/alerts.js";
 import { runAnalytics } from "../src/analytics.js";
 import { runBacktest } from "../src/backtest.js";
@@ -166,6 +166,7 @@ try {
   await runAnalytics({ ...deps, now: () => new Date(`${ds.at(-2)}T15:00:00Z`) });
   await upsertIndexBars(h.db, indices.filter((b) => b.date === last));
   await upsertDailyBars(h.db, bars.filter((b) => b.date === last));
+  await seedOpenData();
   const a = await runAnalytics(deps);
   log(`analytics: ${a.status}, latest ${a.result.latest}, regime ${a.result.regime?.label}`);
   const f = await runForward(deps);
@@ -179,6 +180,52 @@ try {
   log(`alerts: ${al.status}, ${al.newAlerts} new on ${al.session}`);
 } finally {
   await h.close();
+}
+
+/**
+ * Made-up macro readings and headlines ("Dev data …", from made-up outlets on example.com). DEVIT03 has ordinary news
+ * and a dividend; one outlet reports a raid at DEVFIN00 (a caution) and two report a default at DEVMET00 (a block).
+ */
+async function seedOpenData() {
+  const at = Date.parse(`${ds.at(-1)}T14:00:00Z`);
+  const iso = (hoursBefore: number) => new Date(at - hoursBefore * 3_600_000).toISOString();
+  const row = (symbol: string, exDate: string, purpose: string): CorporateAction => ({ symbol, exDate, actionType: "DIVIDEND", purpose, adjustmentFactor: 1, provenance });
+  await upsertCorporateActions(h.db, [row("DEVIT00", ds[N - 200]!, "Dividend - Rs 4 Per Share"), row("DEVIT00", ds[N - 15]!, "Interim Dividend - Rs 6.50 Per Share"), row("DEVIT03", ds[N - 15]!, "Dividend - Rs 2 Per Share")]);
+  await h.db.execute(sql`truncate macro_points, news_mentions, news_items restart identity cascade`);
+  const macroRun = await startRun(h.db, "macro", {}, iso(0));
+  const daily = (series: string, source: string, seed: number, start: number, vol: number) =>
+    walk(seed, start, 0, vol).map((v, t) => ({ series, date: ds[t]!, value: round2(v), source, tool: "dev-seed" }));
+  const months = [...new Set(ds.map((d) => `${d.slice(0, 7)}-01`))];
+  const points = [
+    ...daily("USDINR", "ECB", 501, 80, 0.002),
+    ...daily("BRENT_USD", "EIA", 502, 75, 0.012),
+    ...daily("US_10Y", "US_TREASURY", 503, 4, 0.006),
+    ...daily("US_2Y", "US_TREASURY", 504, 4, 0.006),
+    ...ds.map((date, t) => ({ series: "INDIA_REPO_RATE", date, value: t < 150 ? 6 : 5.5, source: "BIS", tool: "dev-seed" })),
+    ...months.map((date, i) => ({ series: "INDIA_CPI_YOY", date, value: round2(4 + Math.sin(i)), source: "BIS", tool: "dev-seed" })),
+  ];
+  const macroRows = await upsertMacroPoints(h.db, points, iso(0), macroRun);
+  await finishRun(h.db, macroRun, "SUCCEEDED", { written: macroRows });
+
+  const newsRun = await startRun(h.db, "news", {}, iso(0));
+  const item = (n: number, outlet: string, hoursBefore: number, title: string, symbol: string | null, adverse: string | null = null) => ({
+    url: `https://news${outlet.at(-1)!.toLowerCase()}.example.com/${n}`, domain: `news${outlet.at(-1)!.toLowerCase()}.example.com`, outlet, title,
+    publishedAt: iso(hoursBefore), macro: symbol == null, mentions: symbol ? [{ symbol, adverse }] : [],
+  });
+  const items = [
+    item(1, "Dev outlet A", 2, "Dev data: the rupee ends little changed (made-up headline)", null),
+    item(2, "Dev outlet B", 5, "Dev data: inflation eases for a second month (made-up headline)", null),
+    item(3, "Dev outlet A", 9, "Dev data: crude oil slips as supply grows (made-up headline)", null),
+    item(4, "Dev outlet A", 4, "Dev data IT 4 wins a large order (made-up headline)", "DEVIT03"),
+    item(5, "Dev outlet B", 30, "Dev data IT 4 to open a new office (made-up headline)", "DEVIT03"),
+    item(6, "Dev outlet A", 20, "Tax search at Dev data FIN 1 (made-up headline)", "DEVFIN00", "RAID"),
+    item(7, "Dev outlet A", 22, "Dev data MET 1 defaults on a loan (made-up headline)", "DEVMET00", "DEFAULT"),
+    item(8, "Dev outlet B", 21, "Lenders say Dev data MET 1 missed a payment (made-up headline)", "DEVMET00", "DEFAULT"),
+    ...stocks.filter((_, i) => i % 4 === 0).map((s, i) => item(100 + i, "Dev outlet B", 6 + i, `${s.name} reports its quarter (made-up headline)`, s.symbol)),
+  ];
+  const stored = await storeNews(h.db, items, { source: "GDELT", tool: "dev-seed", retrievedAt: iso(0), runId: newsRun });
+  await finishRun(h.db, newsRun, "SUCCEEDED", { stored, throughMs: at });
+  log(`open data: ${macroRows} macro readings, ${stored} headlines`);
 }
 
 /**

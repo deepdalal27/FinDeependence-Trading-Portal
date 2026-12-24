@@ -98,7 +98,14 @@ weight spread over the rest, and labelled so). Swing composites do not use funda
 | EXTREME_VOLATILITY | 20-session volatility over 80% a year, or ATR over 7% of price | BLOCKED |
 | TRADE_FOR_TRADE | the stock trades in series BE or BZ (no intraday netting) | BLOCKED |
 | CRITICAL_RED_FLAG | a critical fundamental red flag, such as negative net worth or a quarter of the promoters' shares pledged (*not assessed* until the company's filings are read) | BLOCKED, every horizon |
-| ADVERSE_EVENTS | always *not assessed*: no corporate-announcement feed is connected | shown as not checked |
+| ADVERSE_EVENTS | at least two news sites report the same serious event about the company in the last 10 days (below); *not assessed* without a news load in the last days or without the company's name | BLOCKED, every horizon; one site alone is a caution (no STRONG BUY) |
+
+The serious events are fraud or accounting trouble, insolvency, a default, auditor trouble, a SEBI bar, a search or
+arrest, and a trading suspension. `packages/data/src/open/match.ts` finds them in headlines by fixed wording, for the
+company the headline names; denials, dismissals and settlements do not count. Two sites are required because one
+headline can be wrong or misread. The rule is a safety check, not a tested source of return: no headlines older than
+the first load are stored, so it cannot be backtested, and the backtest runs without it. Macro readings (rupee, oil,
+yields, repo rate, inflation) are shown but are not part of any score.
 
 NSE's surveillance lists (ASM, GSM) are not available from the connected sources, so they are not checked; the
 filter detail says so.
@@ -139,8 +146,8 @@ the stored bars. A dated history of scores is not kept; every change of signal i
 
 - **Unvalidated.** Weights and thresholds are hypotheses until Phase 6's out-of-sample tests; no probability or
   win rate is attached to any score.
-- **Fundamentals only where a company's filings have been read** (above); no delivery data, no announcement feed, no
-  surveillance lists.
+- **Fundamentals only where a company's filings have been read** (above); no delivery data, no exchange
+  announcements (news headlines only), no surveillance lists.
 - **Benchmark history.** The MCP's index history covers two years; NSE's daily index files extend it back to
   December 2020 once loaded (see [DATA_PIPELINE.md](DATA_PIPELINE.md)), so one-year beta, Mansfield strength and
   the regime have their full warm-up.

@@ -8,7 +8,7 @@
  * for the latest session only and always use the same window of bars, so a full and an incremental run agree.
  */
 import { addDays, type DataQualityIssue, type IsoDate } from "@fd/core";
-import { adjustPriceBars, decodeBundlePayload, type MonthEndClose } from "@fd/data";
+import { adjustPriceBars, decodeBundlePayload, priceHistory } from "@fd/data";
 import { isDeepStrictEqual } from "node:util";
 import {
   analyticsInputs, applySignals, lastFinishedRun, listSymbolsWithBars, readBundlePayloads, readClassificationsNearest, readEquityBars, readExchangeAdvanceDecline, readIndexBars,
@@ -18,9 +18,10 @@ import {
 import {
   analyzeFundamentals, BreadthAccumulator, describeChange, EqualWeightComposites, fundamentalScores, generateSignals, regimeSeries, scoreStocks, sectorStrength,
   stockFeatures, type BreadthPoint, type ClosePoint, type FundamentalScores, type Horizon, type IndexBarLike, type Recommendation, type ReferencePrice,
-  type RegimeReport, type SectorReport, type ShareAction, type Signal, type SignalSnapshot, type StockFeatures, type StockScore,
+  type RegimeReport, type SectorReport, type Signal, type SignalSnapshot, type StockFeatures, type StockScore,
 } from "@fd/quant";
 import { BENCHMARK_INDEX, TRACKED_INDICES } from "./indices.js";
+import { recentNews } from "./open-data.js";
 import { inRun, type JobDeps, type JobStats } from "./jobs.js";
 
 /** Calendar days of bars read before the first session computed: covers 252 sessions plus holidays. */
@@ -260,6 +261,11 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
     }
     stats.fundamentals = fundamentals.size;
 
+    // ---- news: headlines that name each company, for the adverse-event filter ----
+    const news = await recentNews(deps);
+    if (!news) note("news", "NO_RECENT_NEWS", "No news load in the last days: adverse events not checked", "INFO");
+    stats.newsCompanies = news?.bySymbol.size ?? 0;
+
     // ---- composite scores for the latest session ----
     const scores = scoreStocks(features, {
       asOf: latest,
@@ -268,6 +274,7 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
       capCategoryOf: (s) => capOf.get(s) ?? null,
       sectors: new Map((result.sectorComposites?.sectors ?? []).map((s) => [s.name, s])),
       fundamentals,
+      news,
     });
     stats.scores = await upsertStockScores(db, scores.map((s) => scoreRow(latest, s)), runId);
     result.scores = scores;
@@ -302,16 +309,6 @@ export async function runAnalytics(deps: JobDeps, opts: AnalyticsOptions = {}): 
     );
   });
   return { ...stats, result };
-}
-
-/**
- * Closes for a stock's own P/E history: the month-end closes stored with its fundamentals (as traded, adjusted here
- * for later splits and bonus issues), then the daily closes of the analytics window (already adjusted).
- */
-export function priceHistory(monthEnds: readonly MonthEndClose[], recent: readonly ClosePoint[], actions: readonly ShareAction[]): ClosePoint[] {
-  const first = recent[0]?.date ?? null;
-  const older = monthEnds.filter((m) => first == null || m.date < first).map((m) => ({ date: m.date, open: m.close, high: m.close, low: m.close, close: m.close, volume: 0 }));
-  return [...adjustPriceBars(older, actions).map((b) => ({ date: b.date, close: b.close })), ...recent];
 }
 
 /** The entry part of a plan: none for a hold or reduce, whose plan is the stop and levels for holders. */

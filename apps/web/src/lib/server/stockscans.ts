@@ -401,7 +401,7 @@ function makeCaller(d: StockScansDeps, token: string): ToolCaller {
   });
 }
 
-interface StoredPrices {
+export interface StoredPrices {
   /** NSE's latest stored close, as traded. */
   price: { close: number; date: string } | null;
   /** Month-end closes adjusted for later splits and bonus issues, for the stock's own P/E history. */
@@ -410,7 +410,7 @@ interface StoredPrices {
 }
 
 /** The portal's own stored prices for the valuation: about 70 month-end rows and the stock's share actions. */
-async function storedPrices(db: Db, symbol: string): Promise<StoredPrices> {
+export async function storedPrices(db: Db, symbol: string): Promise<StoredPrices> {
   const [closes, acts] = await Promise.all([
     rows<{ date: string; close: number }>(db, sql`
       select date::text as "date", close from (

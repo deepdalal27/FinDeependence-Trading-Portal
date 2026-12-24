@@ -26,3 +26,7 @@ export * from "./upstox/instruments.js";
 export * from "./upstox/fundamentals.js";
 export * from "./dalalos/client.js";
 export * from "./dalalos/financials.js";
+export { priceHistory } from "./bundle.js";
+export * from "./open/macro.js";
+export * from "./open/gdelt.js";
+export * from "./open/match.js";

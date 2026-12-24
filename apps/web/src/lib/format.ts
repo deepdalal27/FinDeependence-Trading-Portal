@@ -96,7 +96,7 @@ export const FILTER_LABEL: Record<string, string> = {
   LIQUIDITY: "Too thinly traded",
   EXTREME_VOLATILITY: "Extreme volatility",
   TRADE_FOR_TRADE: "Trade-for-trade segment",
-  ADVERSE_EVENTS: "Adverse event",
+  ADVERSE_EVENTS: "Adverse news",
   CRITICAL_RED_FLAG: "Critical financial red flag",
   STALE_DATA: "No close on the latest session",
 };

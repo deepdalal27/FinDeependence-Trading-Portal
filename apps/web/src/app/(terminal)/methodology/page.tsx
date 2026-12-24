@@ -148,9 +148,11 @@ export default async function MethodologyPage() {
           traded value) sets no part of the composite: it can only hold a call back and size a position.{" "}
           <span className="text-ink">Hard filters</span> rule a stock out whatever its score: a median daily traded value under ₹
           {s.minMedianTradedValueCr} crore, 20-day volatility over {s.maxHv20Pct}% a year or a daily range over {s.maxAtrPct}% of the price,
-          the trade-for-trade segment, no close on the latest session, and (once fundamentals are connected) critical financial red flags.
-          Corporate announcements are not checked, because no announcement feed is connected, and neither are NSE&apos;s surveillance lists
-          (ASM, GSM). Details: <Doc file="SCORING.md">scoring</Doc>.
+          the trade-for-trade segment, no close on the latest session, critical financial red flags where the company&apos;s results have been read, and seriously adverse news.
+          The news check reads headlines, not filings: when at least two news sites report the same serious event about a company in ten days
+          (fraud, insolvency, a default, auditor trouble, a SEBI bar, a raid or arrest, a suspension), its calls are blocked; one site alone only
+          stops a strong buy. It is matched by name, can miss events and can be wrong, and it could not be tested on past prices, because old
+          headlines are not stored. Company filings to the exchanges and NSE&apos;s surveillance lists (ASM, GSM) are not checked. Details: <Doc file="SCORING.md">scoring</Doc>.
         </p>
       </Section>
 

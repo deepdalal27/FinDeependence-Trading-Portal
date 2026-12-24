@@ -379,6 +379,12 @@ export function signalFor(score: StockScore, horizon: Horizon, ctx: SignalContex
   }
   if (score.risk.level === "HIGH" || score.risk.level === "EXTREME") cap("BUY", `risk is ${score.risk.level.toLowerCase()} (${f0(score.risk.score ?? 0)} of 100)`);
 
+  const caution = score.filters.find((x) => x.caution)?.caution;
+  if (caution) {
+    cap("BUY", caution);
+    if (call !== "STRONG_BUY" && !reasons.some((r) => r.includes(caution))) reasons.push(`Caution: ${caution}`);
+  }
+
   const entryPlan = tradePlan(score, h, cfg);
   const holdingPlan = tradePlan(score, h, cfg, { holding: true });
   if (!entryPlan || !holdingPlan) {

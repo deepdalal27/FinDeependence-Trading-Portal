@@ -55,7 +55,7 @@ const MARKET_WORD =
 const NEXT_WORD =
   /^(?:'s|’s)?\s+(?:ltd|limited|shares?|share price|stocks?|scrip|q[1-4]|board|net|profits?|revenue|results?|earnings|dividend|bags|wins|gets|secures|receives|to (?:acquire|raise|buy|invest|consider|set up)|acquires?|approves|declares|posts|reports|sales|promoters?|m-?cap|market cap|ipo|buyback|stake|arm|subsidiary|signs|inks|launches|plans|jumps?|surges?|falls?|drops?|slips?|gains?|rallies|tanks|rises|climbs|sinks|slumps|plunges|soars|hits)\b/i;
 
-const FIRM = /\s+(?:limited|ltd\.?|corporation limited|company limited)$/i;
+const FIRM = /\s+(?:limited|ltd\.?)$/i;
 
 /** The company's registered name as a headline would write it: no "Limited", no "(India)". */
 export function baseName(name: string): string {
@@ -116,7 +116,8 @@ export function createHeadlineMatcher(companies: readonly CompanyName[]): Headli
     // "Tata Steel Industries" is written "Tata Steel": a last word that only says what kind of firm it is may go, when
     // two words are left; it then needs a market word, because what is left may name something else.
     const short = text.replace(/\s+(?:industries|enterprises?|india|international|technologies|laboratories|pharmaceuticals?|company|corporation|corp)$/i, "");
-    if (short !== text && short.split(" ").length >= 2) add({ symbol: c.symbol, text: short, needs: "market" });
+    // ("Bank of India" without "India", and "Birla Corporation" without "Corporation", would name half the market)
+    if (short !== text && short.split(" ").length >= 2 && !/\s(?:of|and|&)$/i.test(short)) add({ symbol: c.symbol, text: short, needs: "market" });
   }
   for (const text of NOT_THE_COMPANY) byText.set(text.toLowerCase(), { symbol: null, text, needs: "any" });
   const aliases = [...byText.values()].filter((a): a is Alias => a != null).sort((a, b) => b.text.length - a.text.length);
@@ -165,26 +166,46 @@ export const NEWS_TAG_LABEL: Record<NewsTag, string> = {
   REGULATOR: "a SEBI bar", RAID: "a search or arrest by an enforcement agency", SUSPENSION: "trading being suspended",
 };
 
+/** An agency that raids and arrests, with what it does, as headlines write it. */
+const AGENCY = String.raw`(?:ed|enforcement directorate|cbi|sfio|eow|income[ -]tax|i-t|it)(?: dept| department)?`;
+/** The company's own people or places: a raid there is a raid on the company. */
+const RAID_BEFORE = new RegExp(String.raw`\b${AGENCY} (?:conducts )?(?:raids?|searches|search|arrests)(?: at| on| against)?:?\s+(?:(?:premises|offices?|headquarters)\s+(?:of|linked to)\s+)?$`);
+const RAID_AFTER = [
+  new RegExp(String.raw`\b(?:after|amid|on|as|following)\s+${AGENCY} (?:conducts )?(?:raids?|searches|search)\b`),
+  /^(?:'s)?\s+(?:offices?\s+|premises\s+)?raided\b/,
+  /^(?:'s)?\s+(?:md|ceo|cfo|chairman|chairperson|promoters?|director|managing director|founder|co-founder)(?:\s+[\w.]+){0,3}\s+(?:is\s+|was\s+)?arrested\b/,
+];
+
 /**
  * What seriously adverse event a headline reports about the company named at `at`, or null. Narrow on purpose: the
- * company must be on the receiving end. A bank that files an insolvency plea, a buyer of an insolvent firm, a denial
- * and a cleared case are not adverse to it.
+ * company must be on the receiving end, right beside the words that say so. A bank that files an insolvency plea or was
+ * itself defrauded, a victim of a crime whose suspects are arrested, a buyer of an insolvent firm, a denial and a cleared
+ * case are not adverse to it.
  */
 export function adverseTag(raw: string, at: { start: number; end: number }): NewsTag | null {
   const t = norm(raw).toLowerCase();
   const before = t.slice(0, at.start);
   const after = t.slice(at.end);
-  if (/\b(denies|refutes|rejects|clean chit|clears|cleared|quash|quashes|dismiss(?:es|ed)|withdraw[ns]?|settle[sd]?|no evidence|fake|cyber|exits? insolvency|acquire|acquires|bids?|bidders?|resolution plan|wins)\b/.test(t)) return null;
+  if (/\b(den(?:y|ies|ied|ying)|refutes?|rejects|rumou?rs?|baseless|clean chit|clears|cleared|quash|quashes|dismiss(?:es|ed)|withdraw[ns]?|settle[sd]?|no evidence|fake|cyber\w*|hack(?:ed|ers?|ing)|heist|exits? insolvency|acquire|acquires|bids?|bidders?|resolution plan|wins)\b/.test(t)) return null;
   const against = /\bagainst\s+(?:[\w.&'-]+\s+){0,2}$/.test(before);
   if (/\binsolvency\b|\bbankruptcy\b|\bcirp\b/.test(t) && (against || /^\s*(?:admitted|faces|slips into|dragged|under|files for)\b/.test(after))) return "INSOLVENCY";
   if (/^(?:'s)?\s+(?:default(?:s|ed)\b|misses (?:debt|loan|bond|coupon|interest))/.test(after)) return "DEFAULT";
   if (/\bauditors?\b/.test(after) && /\b(resign(?:s|ed|ation)?|quits?|disclaimer of opinion|adverse opinion)\b/.test(t)) return "AUDITOR";
-  if (/\bsebi (?:bars|bans|debars)\b/.test(before) || /^\s*(?:barred|banned|debarred) (?:by sebi|from)/.test(after)) return "REGULATOR";
-  if (/\b(?:ed|cbi|sfio|income tax|i-t|it) (?:dept |department )?(?:raids?|searches|arrests|conducts searches)\b/.test(before) || /^(?:'s)?\s+(?:[\w-]+\s+){0,3}(?:raided|arrested)\b/.test(after)) return "RAID";
+  if (/\bsebi (?:bars|bans|debars)\s+$/.test(before) || /^\s*(?:barred|banned|debarred) (?:by sebi|from)/.test(after)) return "REGULATOR";
+  if (RAID_BEFORE.test(before) || RAID_AFTER.some((re) => re.test(after))) return "RAID";
   if (/^(?:'s)?\s+(?:[\w-]+\s+){0,2}(?:trading suspended|delisted)\b/.test(after) || /\bsuspends? trading in\s+(?:shares of\s+)?$/.test(before)) return "SUSPENSION";
-  if (/\b(?:accounting (?:fraud|irregularities|lapses|discrepanc(?:y|ies))|forensic audit|falsif\w+|siphon\w*|fund diversion|diversion of funds)\b/.test(t) || (/\bclassif(?:y|ies|ied)\b/.test(t) && /\bfraud\b/.test(after))) return "FRAUD";
+  const books = String.raw`(?:accounting (?:fraud|irregularities|lapses|discrepanc(?:y|ies))|forensic audit|falsif\w+|fund diversion|diversion of funds)`;
+  if (new RegExp(String.raw`^(?:'s)?\s+(?:[^\s:;|]+\s+){0,6}${books}\b`).test(after) || new RegExp(String.raw`\b${books} (?:at|of|in|by)\s+$`).test(before)) return "FRAUD";
+  if (/\bclassif(?:y|ies|ied)\b/.test(t) && /\bfraud\b/.test(after)) return "FRAUD";
   return null;
 }
+
+/** Pages that list a price or a forum rather than report anything; GDELT lists them as articles. */
+const NOT_NEWS = /\bforum discussion on\b|\bstock price, share price\b|\bshare price today\s*,|\bshare price nse, bse\b|\blive (?:nse\/bse|bse\/nse)\b|\bbids offers\b/i;
+export const isPricePage = (title: string) => NOT_NEWS.test(title);
+
+/** Raise when the rules above change: the next news load then applies them to the headlines already stored. */
+export const MATCHER_VERSION = 2;
 
 /** Words of a headline about the wider economy or the market as a whole. */
 const MACRO =

@@ -109,7 +109,8 @@ Two steps of the daily load, before analytics, read free public files (`packages
 - **News** (`news_items`, `news_mentions`): GDELT publishes a file of the articles it saw for each minute. The step
   reads the ones since the last run (ten days on the first), keeps those from a fixed list of Indian outlets that name a covered
   company or the economy, and stores title, link, outlet and time only, never the article. Companies are matched
-  by name with fixed rules, so some headlines are missed.
+  by name with fixed rules, so some headlines are missed. Share-price and forum pages are not kept. When the rules change
+  (`MATCHER_VERSION`), the next load applies them to the headlines already stored.
 - NSE's, SEBI's and RBI's own sites are not read: their terms forbid collection or need written permission.
 - Neither step can fail the load, and only seriously adverse headlines count as a changed input for analytics.
 

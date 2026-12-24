@@ -80,6 +80,21 @@ describe("open data jobs", () => {
     expect(second.asked.length).toBe(4 * 60); // three hours on, one hour again
   });
 
+  it("applies changed matching rules to the headlines already stored, once", async () => {
+    await runNews(deps, { get: newsGet([row("1", "Demo Cables shares jump on order win"), row("2", "Orbit Mills Q3 profit rises"), row("3", "RBI holds repo rate, rupee steady")]).get });
+    // as older rules would have left it: a wrong company, a wrong tag, and no note of which rules were used
+    const items = await h.db.select().from(schema.newsItems);
+    const id = (t: string) => items.find((i) => i.title.startsWith(t))!.id;
+    await h.db.insert(schema.newsMentions).values([{ newsId: id("Demo"), symbol: "ORBIT", adverse: "RAID" }, { newsId: id("RBI"), symbol: "DEMOCAB", adverse: null }]);
+    await h.db.update(schema.ingestionRuns).set({ stats: { throughMs: NOW.getTime() - 20 * 60_000 } });
+    const later = { ...deps, now: () => new Date(NOW.getTime() + 3 * 3_600_000) };
+    expect(await runNews(later, { get: newsGet([], "202601081501").get })).toMatchObject({ rematched: 2 });
+    expect((await h.db.select().from(schema.newsMentions)).map((x) => [x.newsId, x.symbol, x.adverse]).sort()).toEqual([[id("Demo"), "DEMOCAB", null], [id("Orbit"), "ORBIT", null]].sort());
+    expect(await h.db.select().from(schema.newsItems)).toHaveLength(3); // no headline is removed
+    const third = await runNews({ ...deps, now: () => new Date(NOW.getTime() + 4 * 3_600_000) }, { get: newsGet([], "202601081601").get });
+    expect(third).not.toHaveProperty("rematched");
+  });
+
   it("no file at all is a failure, not a quiet day, and the next run starts from the same place", async () => {
     await expect(runNews(deps, { get: newsGet([], "none").get })).rejects.toThrow(/no article list/);
     expect(await recentNews(deps)).toBeNull();

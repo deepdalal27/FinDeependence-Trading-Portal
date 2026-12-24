@@ -70,6 +70,39 @@ export async function storeNews(db: Db, rows: readonly NewsRow[], from: { source
   return stored;
 }
 
+/**
+ * Applies changed matching rules to the headlines already stored since `since`: `judge` says again which companies each
+ * names. Only the matches are rewritten (they follow from the title); the headlines stay. Returns how many changed.
+ */
+export async function rematchNews(db: Db, since: string, judge: (n: { title: string; domain: string }) => { macro: boolean; mentions: NewsRow["mentions"] }): Promise<number> {
+  const items = await db.select({ id: newsItems.id, title: newsItems.title, domain: newsItems.domain, macro: newsItems.macro }).from(newsItems).where(gte(newsItems.publishedAt, since));
+  const had = new Map<number, string[]>();
+  const key = (m: { symbol: string; adverse: string | null }) => `${m.symbol}|${m.adverse ?? ""}`;
+  for (const m of await db
+    .select({ id: newsMentions.newsId, symbol: newsMentions.symbol, adverse: newsMentions.adverse })
+    .from(newsMentions)
+    .innerJoin(newsItems, eq(newsItems.id, newsMentions.newsId))
+    .where(gte(newsItems.publishedAt, since))) had.set(m.id, [...(had.get(m.id) ?? []), key(m)]);
+  const changed = items.flatMap((n) => {
+    const now = judge(n);
+    const same = n.macro === now.macro && (had.get(n.id) ?? []).sort().join() === now.mentions.map(key).sort().join();
+    return same ? [] : [{ id: n.id, ...now }];
+  });
+  for (let i = 0; i < changed.length; i += BATCH) {
+    const batch = changed.slice(i, i + BATCH);
+    await db.transaction(async (tx) => {
+      await tx.delete(newsMentions).where(inArray(newsMentions.newsId, batch.map((c) => c.id)));
+      for (const macro of [true, false]) {
+        const ids = batch.filter((c) => c.macro === macro).map((c) => c.id);
+        if (ids.length) await tx.update(newsItems).set({ macro }).where(inArray(newsItems.id, ids));
+      }
+      const mentions = batch.flatMap((c) => c.mentions.map((m) => ({ newsId: c.id, ...m })));
+      for (let j = 0; j < mentions.length; j += BATCH) await tx.insert(newsMentions).values(mentions.slice(j, j + BATCH));
+    });
+  }
+  return changed.length;
+}
+
 export interface CompanyNews {
   /** Headlines naming the company in the window. */
   headlines: number;

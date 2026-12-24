@@ -1,5 +1,6 @@
 /**
- * DalalOS's company financials (GET /v1/stocks/{symbol}/financials) into the provider-independent bundle the engine in
+ * DalalOS's company financials (REST's GET /v1/stocks/{symbol}/financials, or the MCP tool get_financials, which answers
+ * the same) into the provider-independent bundle the engine in
  * @fd/quant reads.
  *
  * What DalalOS gives (dalalos.in/data-api/company-financials), per company by NSE symbol, newest period first, up to
@@ -12,8 +13,8 @@
  *
  * Choices (each one is applied where it is made):
  *  - Two credits a company: the annual periods, then the quarters (skipped when DalalOS has no annual periods).
- *    Shareholding costs a third credit and is not read: on the free plan's 50 credits a month the statements come
- *    first.
+ *    Shareholding costs a third credit and is not read: on the free plan's credits the statements of more companies
+ *    come first.
  *  - Amounts become ₹ crore (÷ 1e7). Field names are matched against the lists below; a field that matches none is
  *    kept as reported only, and its name (never its value) is counted in the run's log.
  *  - EBITDA: DalalOS's `ebitda` is before other income (its ebitda_margin is ebitda ÷ revenue from operations, and
@@ -38,7 +39,7 @@ import {
   type StatementBasis, type StatementField, type StatementPeriod, type StatementValues,
 } from "@fd/core";
 import { BUNDLE_QUARTERS, BUNDLE_YEARS, fiscalYearLabel, quarterLabel } from "../nse/filings/assemble.js";
-import { DalalosError, type DalalosClient } from "./client.js";
+import { DalalosError, type DalalosPeriodType, type DalalosReader } from "./client.js";
 
 /** DalalOS's answers for one company, as received (the `data` of each envelope; null when DalalOS had nothing). */
 export interface DalalosCompanyRaw {
@@ -54,11 +55,10 @@ export const DALALOS_QUARTER_LIMIT = 12;
  * Reads one company: the annual periods, then the quarters. Null when DalalOS has nothing for the company (a 404 or
  * no_data costs no credit). A refused key, a used-up month, a 429 and an outage are thrown.
  */
-export async function readDalalosCompany(client: DalalosClient, symbol: string): Promise<DalalosCompanyRaw | null> {
-  const path = `/stocks/${encodeURIComponent(symbol)}/financials`;
-  const part = async (period_type: string, limit: number): Promise<unknown> => {
+export async function readDalalosCompany(client: DalalosReader, symbol: string): Promise<DalalosCompanyRaw | null> {
+  const part = async (periodType: DalalosPeriodType, limit: number): Promise<unknown> => {
     try {
-      return await client.get(path, { period_type, limit: String(limit) });
+      return await client.financials(symbol, periodType, limit);
     } catch (e) {
       if (e instanceof DalalosError && e.problem === "not_found") return null;
       throw e;

@@ -1,0 +1,36 @@
+# Temporary: shows the shape of the open data sources before their readers are written. Removed before the merge.
+name: Open data probe
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/open-data-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          UA="FinDeependence-portal/1.0"
+          get() { echo "== $1"; curl -sSL -A "$UA" -o /tmp/o -w 'HTTP %{http_code} %{content_type} %{size_download}b %{time_total}s\n' --max-time 60 "$1" || true; }
+          get "https://data-api.ecb.europa.eu/service/data/EXR/D.INR+USD.EUR.SP00.A?lastNObservations=2&format=csvdata"; head -c 1500 /tmp/o; echo
+          get "https://stats.bis.org/api/v1/data/WS_CBPOL/D.IN+US?lastNObservations=2&format=csv"; head -c 1200 /tmp/o; echo
+          get "https://stats.bis.org/api/v1/data/WS_LONG_CPI/M.IN+US?lastNObservations=2&format=csv"; head -c 2500 /tmp/o; echo
+          get "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value_month=202612"; head -c 2200 /tmp/o; echo; tail -c 1200 /tmp/o; echo
+          get "https://raw.githubusercontent.com/datasets/oil-prices/main/data/brent-daily.csv"; tail -2 /tmp/o; echo
+          cat > /tmp/s.py <<'P'
+          import json,collections
+          try:
+              a=json.load(open('/tmp/o')).get('articles',[])
+              print('n',len(a),collections.Counter(x['domain'] for x in a).most_common(15),collections.Counter(x['sourcecountry'] for x in a))
+              print(min(x['seendate'] for x in a),max(x['seendate'] for x in a))
+          except Exception as e:
+              print('ERR',e)
+          P
+          gd() { sleep 8; echo "== $1 | $2"; curl -sS -A "$UA" -G "https://api.gdeltproject.org/api/v2/doc/doc" --data-urlencode "query=$1" -d mode=artlist -d format=json -d maxrecords=250 -d "timespan=$2" -o /tmp/o -w 'HTTP %{http_code} %{content_type} %{size_download}b %{time_total}s\n' --max-time 60 || true; head -c 600 /tmp/o; echo; python3 /tmp/s.py; }
+          gd '(shares OR stock OR profit OR results OR dividend) sourcecountry:IN sourcelang:english' 1d
+          gd '(shares OR stock OR profit OR results OR dividend) sourcecountry:IN sourcelang:english' 2h
+          gd '(domainis:economictimes.indiatimes.com OR domainis:livemint.com OR domainis:moneycontrol.com OR domainis:business-standard.com OR domainis:thehindubusinessline.com)' 1d
+          gd '"Tata Consultancy" sourcecountry:IN' 7d
+          gd '("Reserve Bank of India" OR "repo rate" OR rupee OR inflation) sourcecountry:IN sourcelang:english' 1d

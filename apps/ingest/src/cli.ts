@@ -29,6 +29,7 @@
  *   pnpm ingest stockscans-sync [--symbols A,B] [--max-companies N] [--force]
  *                                                 # ON THE OWNER'S COMPUTER: company results from StockScans into the portal's
  *                                                 # database (DATABASE_URL in .env); see docs/DATA_PIPELINE.md, "StockScans sync"
+ *   pnpm ingest macro-study --trades backtest.json # would macro readings have improved a backtest's calls? (reads only)
  *
  * Budgets (any command): --max-minutes N stops starting new work after N minutes; --max-db-mb N (or MAX_DB_MB)
  * stops once the database reaches N MB. Either way the run ends PARTIAL and the next run resumes.
@@ -51,7 +52,7 @@ import { addMonths } from "@fd/core";
 import { createNseCallers, NseHistoricalProvider, NseLiveProvider, type ToolCaller } from "@fd/data";
 import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, readSignalOutcomes, schema, summarizeIssues } from "@fd/db";
 import { desc } from "drizzle-orm";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { runAlerts, runNotify, sendTelegram, TEST_MESSAGE, telegramFromEnv } from "./alerts.js";
 import { runAnalytics, summarizeSignals } from "./analytics.js";
 import { runBacktest } from "./backtest.js";
@@ -61,6 +62,7 @@ import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, t
 import { runDalalosFundamentals } from "./fundamentals-dalalos.js";
 import { runUpstoxFundamentals } from "./fundamentals-upstox.js";
 import { liveSessionToday, runLiveAlerts } from "./live-alerts.js";
+import { runMacroStudy } from "./macro-study.js";
 import { runMacro, runNews } from "./open-data.js";
 import { connectionFile, runStockScansSync, signInToStockScans } from "./stockscans-sync.js";
 
@@ -81,6 +83,7 @@ const { positionals, values } = parseArgs({
     to: { type: "string" },
     every: { type: "string" },
     out: { type: "string" },
+    trades: { type: "string" },
     test: { type: "boolean", default: false },
     "sign-in": { type: "boolean", default: false },
     "max-companies": { type: "string" },
@@ -270,6 +273,10 @@ async function main() {
         break;
       case "news":
         console.log(JSON.stringify(await runNews(deps), null, 2));
+        break;
+      case "macro-study":
+        if (!values.trades) throw new Error("macro-study needs --trades <the backtest's result file>");
+        console.log(JSON.stringify(await runMacroStudy(handle.db, JSON.parse(readFileSync(values.trades, "utf8"))), null, 2));
         break;
       case "alerts":
         console.log(JSON.stringify(await runAlerts(deps), null, 2));

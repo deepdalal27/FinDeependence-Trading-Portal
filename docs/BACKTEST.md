@@ -406,6 +406,23 @@ separately, in the last 40%, both with a 95% interval above zero. The interval r
 positional calls), because trades of the same weeks move together. Until a rule passes, macro readings are shown and
 not scored.
 
+**Result, 24 December 2026: none of the six passed**, for swing (19,012 trades) or positional calls (8,302), on the
+point-in-time runs of 8 December (September 2021 to December 2026, split in early November 2024). The gain is the mean net
+return, in percentage points per trade, from skipping the trades made under the condition, with its 95% interval.
+
+| Condition | Swing, early | Swing, late | Positional, early | Positional, late |
+|---|---|---|---|---|
+| Rupee falling | -0.15 (-1.58 to 1.49) | -0.26 (-1.34 to 1.01) | 0.65 (-2.13 to 3.02) | -0.36 (-2.05 to 1.84) |
+| US yields rising | 1.23 (-0.05 to 2.43) | 0.04 (-3.08 to 3.23) | 2.34 (0.04 to 4.82) | -1.11 (-6.08 to 3.62) |
+| Oil rising | 0.00 (-1.76 to 2.41) | -0.61 (-1.53 to 0.39) | 0.11 (-4.06 to 4.14) | 0.50 (-1.72 to 2.61) |
+| Two of the three | -0.01 (-1.38 to 1.89) | -0.16 (-2.16 to 3.08) | 1.47 (-1.28 to 4.49) | -0.51 (-2.96 to 4.87) |
+| RBI raising rates | too few | 1.42 (-1.84 to 5.45) | too few | too few (5.79) |
+| Inflation above 6% | 0.57 (-0.97 to 2.04) | 0.72 (-3.65 to 3.21) | 2.17 (-0.88 to 5.23) | too few (5.59) |
+
+Rising US yields looked useful for positional calls in the early period and did not hold up in the later one, which is
+what the second period is there to catch. So macro readings stay out of the scores. The readings start in December
+2021, so the first months' trades are left out.
+
 ## Where the code is
 
 | Part | File |

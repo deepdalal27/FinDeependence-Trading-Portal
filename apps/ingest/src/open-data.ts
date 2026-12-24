@@ -9,11 +9,11 @@
  */
 import { addDays, addMonths, istDate, type IsoDate } from "@fd/core";
 import {
-  adverseTag, BUSINESS_OUTLETS, createOpenFileFetcher, createHeadlineMatcher, fetchMacro, isMacroHeadline, MACRO_SERIES, readArticleLists,
+  adverseTag, BUSINESS_OUTLETS, createOpenFileFetcher, createHeadlineMatcher, fetchMacro, isMacroHeadline, isPricePage, MATCHER_VERSION, MACRO_SERIES, readArticleLists,
   type CompanyName, type FetchOpenFile, type HeadlineMatcher, type MacroSeriesId, type NewsArticle,
 } from "@fd/data";
 import {
-  extendWatermark, getWatermark, lastFinishedRun, latestMacroDates, readClassificationsNearest, readCompanyNews, schema, storeNews, upsertMacroPoints, type Db, type NewsRow,
+  extendWatermark, getWatermark, lastFinishedRun, latestMacroDates, readClassificationsNearest, readCompanyNews, schema, rematchNews, storeNews, upsertMacroPoints, type Db, type NewsRow,
 } from "@fd/db";
 import type { NewsEvents } from "@fd/quant";
 import { isNotNull } from "drizzle-orm";
@@ -74,13 +74,19 @@ async function companyNames(db: Db, today: IsoDate): Promise<CompanyName[]> {
   return [...names].map(([symbol, name]) => ({ symbol, name }));
 }
 
-/** What is kept of an article, or null when it names no listed company and is not about the economy. */
-export function toNewsRow(a: NewsArticle, matcher: HeadlineMatcher): NewsRow | null {
+/** Which companies a headline names, and whether it is about the economy. */
+export function judgeHeadline(a: { title: string; domain: string }, matcher: HeadlineMatcher): Pick<NewsRow, "macro" | "mentions"> {
+  if (isPricePage(a.title)) return { macro: false, mentions: [] };
   const mentions = matcher.match(a.title).map((m) => ({ symbol: m.symbol, adverse: adverseTag(a.title, m) }));
   const macro = BUSINESS_OUTLETS.has(a.domain) && isMacroHeadline(a.title);
   // A long list of names is a market round-up: it says nothing about any one of them.
-  if (mentions.length > 4) return macro ? { ...a, macro, mentions: [] } : null;
-  return mentions.length || macro ? { ...a, macro, mentions } : null;
+  return { macro, mentions: mentions.length > 4 ? [] : mentions };
+}
+
+/** What is kept of an article, or null when it names no listed company and is not about the economy. */
+export function toNewsRow(a: NewsArticle, matcher: HeadlineMatcher): NewsRow | null {
+  const j = judgeHeadline(a, matcher);
+  return j.mentions.length || j.macro ? { ...a, ...j } : null;
 }
 
 export async function runNews(deps: JobDeps, opts: { get?: FetchOpenFile } = {}): Promise<JobStats> {
@@ -94,6 +100,8 @@ export async function runNews(deps: JobDeps, opts: { get?: FetchOpenFile } = {})
     const to = new Date(now.getTime() - NEWS_DELAY_MIN * 60_000);
     // kept whatever happens below, so a stopped or failed run is taken up from the same place
     if (Number.isFinite(lastThrough)) stats.throughMs = lastThrough;
+    const lastRules = (last?.stats as { matcher?: unknown } | null)?.matcher;
+    if (typeof lastRules === "number") stats.matcher = lastRules;
     const stop = await budgetStop(deps, 0);
     if (stop) {
       markStopped(deps, "news", meta, stats, stop, 1, 1);
@@ -101,6 +109,8 @@ export async function runNews(deps: JobDeps, opts: { get?: FetchOpenFile } = {})
     }
     const matcher = createHeadlineMatcher(await companyNames(deps.db, istDate(now)));
     stats.companies = matcher.symbols.size;
+    if (last && lastRules !== MATCHER_VERSION) stats.rematched = await rematchNews(deps.db, new Date(now.getTime() - 90 * 86_400_000).toISOString(), (n) => judgeHeadline(n, matcher));
+    stats.matcher = MATCHER_VERSION;
     const got = await readArticleLists(from, to, get, { stop: () => deps.budget?.deadline != null && Date.now() >= deps.budget.deadline });
     Object.assign(stats, { files: got.files, read: got.read, fromOutlets: got.articles.length, unreadable: got.unreadable });
     if (!got.files) throw new Error(`GDELT: no article list between ${from.toISOString()} and ${to.toISOString()} (${got.failed} failed)`);

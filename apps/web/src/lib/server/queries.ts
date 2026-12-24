@@ -536,7 +536,8 @@ function onceEach(items: NewsItem[], limit: number): NewsItem[] {
     const key = i.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 9).join(" ");
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(i);
+    // some sites end every title with their own name, which stands beside it anyway
+    out.push({ ...i, title: i.title.replace(/\s*-\s*(?:Moneycontrol\.com|BusinessToday)\s*$/, "") });
     if (out.length >= limit) break;
   }
   return out;

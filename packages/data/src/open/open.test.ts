@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { writeZip } from "../zip.js";
 import { cleanTitle, cleanUrl, galUrl, outletOf, parseArticleList, readArticleLists } from "./gdelt.js";
 import { csvCells, createOpenFileFetcher, fetchMacro, OpenDataError, parseBisCpi, parseBisRepoRate, parseBrent, parseEcbUsdInr, parseTreasuryYields, zippedLines } from "./macro.js";
-import { adverseTag, baseName, createHeadlineMatcher, isMacroHeadline } from "./match.js";
+import { adverseTag, baseName, createHeadlineMatcher, isMacroHeadline, isPricePage } from "./match.js";
 
 const ECB = [
   "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS,TITLE_COMPL",
@@ -184,6 +184,41 @@ describe("which company a headline names", () => {
     expect(tag("Demo Cables shares crash after forensic audit finds fund diversion")).toBe("FRAUD");
     expect(tag("Demo Cables denies accounting fraud allegations")).toBeNull();
     expect(tag("Demo Cables shares fall 5% as profit drops")).toBeNull();
+  });
+
+  it("a raid or an arrest counts only when it is the company's own", () => {
+    expect(tag("ED raids Demo Cables in money laundering probe")).toBe("RAID");
+    expect(tag("ED searches premises linked to Demo Cables")).toBe("RAID");
+    expect(tag("Demo Cables shares crash after ED raids its offices")).toBe("RAID");
+    expect(tag("Demo Cables MD A. Person arrested by CBI")).toBe("RAID");
+    expect(tag("Two arrested after firing outside Demo Cables office")).toBeNull();
+    expect(tag("Demo Cables firing case: main accused arrested")).toBeNull();
+    expect(tag("ED raids a tycoon: inside the ₹900 crore Demo Cables loan fraud probe")).toBeNull();
+    expect(tag("Demo Cables denies ED raid rumours")).toBeNull();
+    expect(tag("Demo Cables shares crash amid ED raid; company calls reports baseless")).toBeNull();
+  });
+
+  it("fraud against a company is not fraud by it", () => {
+    expect(tag("Cybercriminals siphon off ₹92 crore from Demo Cables accounts")).toBeNull();
+    expect(tag("Demo Cables loses ₹5 crore as funds are siphoned by a clerk")).toBeNull();
+    expect(tag("Forensic audit of Demo Cables ordered")).toBe("FRAUD");
+  });
+
+  it("a shortened name must still be a name", () => {
+    const n = createHeadlineMatcher([{ symbol: "BANKX", name: "Bank of India" }, { symbol: "BIRX", name: "Birla Corporation Limited" }, { symbol: "URBX", name: "Urban Company Limited" }]);
+    const names = (t: string) => n.match(t).map((x) => x.symbol);
+    expect(names("Bank of America raises stake in lender, shares jump")).toEqual([]);
+    expect(names("Aditya Birla Renewables to raise ₹2,100 crore")).toEqual([]);
+    expect(names("₹76 crore sanctioned under urban mission")).toEqual([]);
+    expect(names("Bank of India shares gain 2%")).toEqual(["BANKX"]);
+    expect(names("Birla Corporation Q3 profit rises")).toEqual(["BIRX"]);
+  });
+
+  it("price and forum pages are not news", () => {
+    expect(isPricePage("Demo Cables Share Price, Demo Cables Stock Price, Demo Cables Ltd. Stock Price, Share Price, Live BSE/NSE")).toBe(true);
+    expect(isPricePage("demo cables Forum Discussion on Market View, Business sectors")).toBe(true);
+    expect(isPricePage("Demo Cables Ltd Share Price Today,, DEMOCAB Share Price NSE, BSE")).toBe(true);
+    expect(isPricePage("Why is Demo Cables share price rising today?")).toBe(false);
   });
 
   it("tells economy headlines from others", () => {

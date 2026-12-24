@@ -1,0 +1,38 @@
+# Tests, on the trades of a finished backtest, whether macro readings (rupee, oil, US yields, repo rate, inflation)
+# would have improved the calls. Started by hand ("Run workflow") with the run id of the Backtest workflow, whose result
+# file is kept for 30 days. Reads the stored readings from the database, changes nothing, and prints statistics only.
+name: Macro study
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of the Backtest workflow run to study"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/backtest
+          merge-multiple: true
+      - name: Study
+        run: pnpm ingest macro-study --trades "$RUNNER_TEMP/backtest/backtest.json"

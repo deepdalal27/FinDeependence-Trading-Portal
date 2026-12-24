@@ -392,6 +392,20 @@ buy, keyed by the session's final log entry.
 The record is short for months: a few weeks of swing trades say little, and positional trades take up to 12 weeks
 to close. Say so with any number from it.
 
+## Would macro readings improve the calls?
+
+`Actions > Macro study > Run workflow` with a Backtest run's id (or `pnpm ingest macro-study --trades backtest.json`)
+splits that run's closed trades by whether a macro condition stood when each signal was made. The conditions were
+fixed before any result was seen and all of them are reported: the rupee down over 1% in a month, the US 10-year yield
+up over 0.25 points in a month, Brent up over 10% in a month, at least two of those three, the RBI's last change a
+rise, and consumer inflation above 6%. Each uses only readings already published on the day (Brent 8 days late,
+inflation 20 days after its month).
+
+A rule counts as supported only if skipping the trades made under it helped in the first 60% of the period and again,
+separately, in the last 40%, both with a 95% interval above zero. The interval resamples whole months (quarters for
+positional calls), because trades of the same weeks move together. Until a rule passes, macro readings are shown and
+not scored.
+
 ## Where the code is
 
 | Part | File |

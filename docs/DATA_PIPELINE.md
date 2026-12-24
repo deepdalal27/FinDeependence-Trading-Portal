@@ -90,6 +90,29 @@ the same refresh rules, one request every 1.1 seconds, at most 25 minutes. Witho
 warn 30, 7 and 1 days before the token runs out and when Upstox refuses it. Upstox's data is for the account
 holder's private use: never shown to others, never in the repository or logs. `pnpm ingest fundamentals` runs it alone.
 
+## Macro readings and news headlines (open data)
+
+Two steps of the daily load, before analytics, read free public files (`packages/data/src/open/`,
+`apps/ingest/src/open-data.ts`). No key or account is needed.
+
+| Data | Source | Terms |
+|---|---|---|
+| Rupees per US dollar (from the euro rates) | European Central Bank | free with attribution |
+| US 10-year and 2-year yields | US Treasury | public domain |
+| Brent crude | US EIA, through the `datasets/oil-prices` repository | public domain |
+| RBI repo rate, India CPI inflation | Bank for International Settlements (bulk files) | free with attribution |
+| Headlines of Indian news sites | GDELT Article List | free with citation and link |
+
+- **Macro** (`macro_points`): five years on the first run, then what is new; the BIS files are read every three days
+  (the policy-rate file is about 480 MB unpacked, so it is streamed, not held). The repo rate lags by weeks at BIS and inflation by a month or
+  more; the pages show each reading's own date and mark an old one.
+- **News** (`news_items`, `news_mentions`): GDELT publishes a file of the articles it saw for each minute. The step
+  reads the ones since the last run (ten days on the first), keeps those from a fixed list of Indian outlets that name a covered
+  company or the economy, and stores title, link, outlet and time only, never the article. Companies are matched
+  by name with fixed rules, so some headlines are missed.
+- NSE's, SEBI's and RBI's own sites are not read: their terms forbid collection or need written permission.
+- Neither step can fail the load, and only seriously adverse headlines count as a changed input for analytics.
+
 ## Flow
 
 1. **Fetch** — `packages/data` providers call the MCP servers from the backend (`McpHttpToolCaller`):
@@ -316,6 +339,8 @@ pnpm ingest fundamentals                 # company results from Upstox (needs UP
 pnpm ingest dalalos                      # company results from DalalOS within the day's credits (needs DALALOS_API_KEY)
 pnpm ingest stockscans-sync --sign-in    # on the owner's computer, once: connect StockScans
 pnpm ingest stockscans-sync              # on the owner's computer: company results from StockScans
+pnpm ingest macro                        # rupee, oil, US yields, repo rate, inflation (open data)
+pnpm ingest news                         # headlines naming covered companies or the economy (GDELT)
 pnpm ingest quality                      # recent runs, database size and data-quality issues
 pnpm test:live                           # proves the NSE endpoints are reachable from this machine
 ```

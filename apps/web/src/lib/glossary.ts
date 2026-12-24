@@ -136,7 +136,7 @@ export const GLOSSARY = {
   hardFilters: {
     group: "calls",
     term: "Hard filters",
-    text: "Checks that block a call whatever the score: a median traded value of at least ₹1 crore a day, volatility under 80% a year and a daily range under 7% of the price, not in the trade-for-trade segment, a close on the latest session, and no critical red flag or adverse event where those are known.",
+    text: "Checks that block a call whatever the score: a median traded value of at least ₹1 crore a day, volatility under 80% a year and a daily range under 7% of the price, not in the trade-for-trade segment, a close on the latest session, no critical red flag where the company's results have been read, and no serious adverse event reported by two news sites.",
   },
   swing: {
     group: "calls",
@@ -151,7 +151,7 @@ export const GLOSSARY = {
   investment: {
     group: "calls",
     term: "Investment",
-    text: "Holdings of 6 to 24 months, scored mostly on company fundamentals (results, debt, cash flow, valuation). Insufficient data until the calls use fundamentals (from StockScans, through the owner's login).",
+    text: "Holdings of 6 to 24 months, scored mostly on company fundamentals (results, debt, cash flow, valuation). Insufficient data for a company whose results have not been read yet.",
   },
   unvalidated: {
     group: "calls",

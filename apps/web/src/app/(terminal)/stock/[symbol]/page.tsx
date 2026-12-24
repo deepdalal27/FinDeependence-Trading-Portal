@@ -5,24 +5,30 @@ import Link from "next/link";
 import { CandleChart, type ChartEvent, type ChartPlan } from "@/components/CandleChart";
 import { CautionIcon, NavIcon } from "@/components/icons";
 import { LiveQuoteStrip } from "@/components/live";
+import { StoredFundamentals } from "@/components/company";
+import { CorporateActions, NewsList, NewsSource } from "@/components/news";
 import { StockScansReader } from "@/components/stockscans";
-import { OpenOnHash } from "@/components/OpenOnHash";
+import { StockTabs } from "@/components/StockTabs";
 import { Empty, Panel } from "@/components/Panel";
-import { ComponentTable, HistoryTable, HorizonDetail, HorizonSummary, LevelsBlock, OutcomesTable, RiskBlock, RuleBreakdown, ScoreSummary } from "@/components/stock";
+import { ComponentTable, HistoryTable, HorizonDetail, HorizonSummary, LevelsBlock, OutcomesTable, RiskBlock, RuleBreakdown, ScoreSummary, StockFindings } from "@/components/stock";
 import { NoDatabase } from "@/components/states";
 import { Info, Term } from "@/components/Term";
 import { CAP_LABEL, HORIZON_LABEL, TONE_TEXT, formatDate, formatIstTime, pct, price, toneOf } from "@/lib/format";
 import {
   loadBacktestVerdicts,
   loadFundamentalsSource,
+  loadNewsStatus,
+  loadRegime,
   loadSignalHistory,
   loadStatus,
   loadStockBars,
+  loadStockNews,
   loadStockOutcomes,
   loadStockProfile,
   loadStockScore,
   loadStockSignals,
 } from "@/lib/server/data";
+import type { StockScore } from "@fd/quant";
 import type { FundamentalsSource } from "@/lib/server/queries";
 import { verdictFor } from "@/lib/verdict";
 
@@ -38,6 +44,21 @@ function fundamentalsSourceLine(f: FundamentalsSource): string {
   const basis = f.basis === "STANDALONE" ? "standalone" : f.basis === "CONSOLIDATED" ? "consolidated" : null;
   const parts = [basis ? `${basis} results` : "results", f.latestPeriod ? `latest period ended ${formatDate(f.latestPeriod)}` : null].filter(Boolean);
   return `From ${BUNDLE_SOURCE[f.source] ?? f.source}: ${parts.join(", ")}; read ${formatIstTime(f.assembledAt, true)}.`;
+}
+
+/** What the calls make of the company's results, in words. */
+function fundamentalsText(sc: StockScore | null, pending: FundamentalsSource | null): string {
+  if (!sc) return "This stock has not been scored yet.";
+  const quality = sc.components.fundamentalQuality;
+  if (quality.rules.length) {
+    const of100 = (v: number | null) => (v == null ? "not assessed" : `${Math.round(v)} of 100`);
+    return `Quality ${of100(quality.score)}, valuation ${of100(sc.components.valuation.score)}. Each rule and its reading are under Technicals, in "What the score is made of". A critical red flag blocks every call.`;
+  }
+  if (pending) return `The company's results were read on ${formatIstTime(pending.assembledAt, true)}, after these scores were worked out. The calls use them from the next daily update (8:47 PM IST on weekdays).`;
+  if (quality.note?.startsWith("fundamentals insufficient")) {
+    return `The company's reported figures are not enough for a score (${quality.note.replace(/^fundamentals insufficient: /, "")}), so the investment call is insufficient data and no call here rests on fundamentals.`;
+  }
+  return "The calls here do not use fundamentals yet: this company's results have not been read, so quality and valuation are left out and the investment call is insufficient data.";
 }
 
 export const revalidate = 3600;
@@ -70,7 +91,7 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
   if (!symbol) notFound();
   const status = await loadStatus();
   if (!status) return <NoDatabase />;
-  const [profile, scoreRow, signals, history, outcomes, barsData, verdicts, fundSource] = await Promise.all([
+  const [profile, scoreRow, signals, history, outcomes, barsData, verdicts, fundSource, news, newsThrough, regime] = await Promise.all([
     loadStockProfile(symbol),
     loadStockScore(symbol),
     loadStockSignals(symbol),
@@ -79,6 +100,9 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
     loadStockBars(symbol, 500),
     loadBacktestVerdicts(),
     loadFundamentalsSource(symbol),
+    loadStockNews(symbol),
+    loadNewsStatus(),
+    loadRegime(),
   ]);
   // results stored after the latest scores: the calls take them in at the next daily update
   const fundPending = fundSource && scoreRow && fundSource.assembledAt > scoreRow.computedAt ? fundSource : null;
@@ -118,6 +142,8 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
   const lo = sc?.levels.low52 ?? null;
   const hi = sc?.levels.high52 ?? null;
   const pos = last && lo != null && hi != null && hi > lo ? ((last.close - lo) / (hi - lo)) * 100 : null;
+  const actions = barsData?.actions ?? [];
+  const asOf = status.session ?? last?.date ?? new Date().toISOString().slice(0, 10);
   const openKey = (signals ?? []).find((s) => s.recommendation !== "INSUFFICIENT_DATA")?.horizon;
 
   return (
@@ -188,6 +214,8 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
         </p>
       ) : null}
 
+      <StockFindings score={sc} regime={regime ?? null} actions={actions} news={news ?? []} newsThrough={newsThrough ?? null} asOf={asOf} hasResults={fundSource != null} />
+
       <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
         <Panel
           className="order-2 lg:order-1 lg:col-span-8"
@@ -218,89 +246,135 @@ export default async function StockPage({ params }: PageProps<"/stock/[symbol]">
         </Panel>
       </div>
 
-      <OpenOnHash />
-      {signals?.map((s) => <HorizonDetail key={s.horizon} row={s} verdict={verdict(s.horizon)} open={s.horizon === openKey} />)}
-
-      {sc ? (
-        <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
-          <Panel
-            className="lg:col-span-7"
-            title="What the score is made of"
-            info={<Info k="score" />}
-            lede="Eight readings, each scored 0 to 100. Each holding period weighs them differently to make its score."
-            source="Each reading comes from its rules, listed below; a reading without enough data is left out and the rest are reweighted."
-          >
-            <ScoreSummary score={sc} />
-            <ComponentTable score={sc} />
-            <details className="group/rules border-t border-line">
-              <summary className="flex list-none items-center justify-between gap-3 px-4 py-3 text-sm text-ink-2 transition-colors hover:text-ink sm:px-5">
-                Every rule and its reading
-                <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true" className="shrink-0 transition-transform group-open/rules:rotate-180">
-                  <path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </summary>
-              <RuleBreakdown score={sc} />
-            </details>
-          </Panel>
-          <Panel className="lg:col-span-5" title="Risk" lede="How much this stock moves, and the checks that can block any call." source="From the last year of adjusted daily prices; liquidity from the value traded.">
-            <RiskBlock score={sc} />
-          </Panel>
-          <Panel className="lg:col-span-7" title="Levels and returns" lede="Where the price sits among its supports, resistances and averages, and how it has done against the market.">
-            <LevelsBlock score={sc} />
-          </Panel>
-          <Panel
-            className="lg:col-span-5"
-            title="Fundamentals"
-            lede="Company results, debt, cash flow and valuation."
-            source={fundSource ? fundamentalsSourceLine(fundSource) : sc.components.fundamentalQuality.rules.length ? "From the company's reported results (consolidated where available)." : undefined}
-          >
-            <p className="px-4 pb-5 text-sm leading-6 text-ink-2 sm:px-5">
-              {!sc.components.fundamentalQuality.rules.length && fundPending
-                ? `The company's results were read on ${formatIstTime(fundPending.assembledAt, true)}, after these scores were worked out. The calls use them from the next daily update (8:47 PM IST on weekdays).`
-                : sc.components.fundamentalQuality.rules.length
-                ? "Quality and valuation are scored from the company's reported results: each rule and its reading are under \"What the score is made of\". A critical red flag blocks every call."
-                : sc.components.fundamentalQuality.note?.startsWith("fundamentals insufficient")
-                  ? `The company's reported figures are not enough for a score (${sc.components.fundamentalQuality.note.replace(/^fundamentals insufficient: /, "")}), so the investment call is insufficient data and no call here rests on fundamentals.`
-                  : "The calls here do not use fundamentals yet: quality and valuation are left out and the investment call is insufficient data. The owner can read StockScans' figures further down."}
-            </p>
-          </Panel>
-        </div>
-      ) : null}
-
-      <Panel
-        id="stockscans"
-        className="owner-only scroll-mt-20"
-        title="Results and fundamentals"
-        lede="The latest quarterly result, corporate actions and the company's statements, from StockScans when you ask."
-        source={
-          <>
-            StockScans, through your own login (
-            <Link href="/settings#stockscans" className="link">
-              Settings
-            </Link>
-            ): read when you press the button and not saved; the calls above do not use these figures. The analysis is the portal&apos;s own, from
-            StockScans&apos; statements. Data can be restated or wrong at source.
-          </>
-        }
-      >
-        <StockScansReader symbol={symbol} />
-      </Panel>
-
-      <Panel
-        title="Signal history"
-        info={<Info k="call" />}
-        aside={history?.length ? `${history.length} change${history.length === 1 ? "" : "s"}` : undefined}
-        lede="Every change of call for this stock, newest first, with what changed."
-        source="The signal log keeps every change of call, first calls included."
-      >
-        {history?.length ? <HistoryTable rows={history} /> : <Empty>No calls logged for this stock yet.</Empty>}
-      </Panel>
-
-      {outcomes?.length ? (
-        <Panel title="Paper record" info={<Info k="paperRecord" />} lede="What this stock's buy calls went on to do, followed on paper." source="With the backtest's fill rules and costs.">
-          <OutcomesTable rows={outcomes} />
-        </Panel>
-      ) : null}
+      <StockTabs
+        tabs={[
+          {
+            id: "calls",
+            label: "Calls",
+            content: signals?.length ? (
+              signals.map((s) => <HorizonDetail key={s.horizon} row={s} verdict={verdict(s.horizon)} open={s.horizon === openKey} />)
+            ) : (
+              <Panel title="Calls">
+                <Empty>No calls for this stock yet.</Empty>
+              </Panel>
+            ),
+          },
+          {
+            id: "technicals",
+            label: "Technicals",
+            content: sc ? (
+              <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
+                <Panel
+                  className="lg:col-span-7"
+                  title="What the score is made of"
+                  info={<Info k="score" />}
+                  lede="Eight readings, each scored 0 to 100. Each holding period weighs them differently to make its score."
+                  source="Each reading comes from its rules, listed below; a reading without enough data is left out and the rest are reweighted."
+                >
+                  <ScoreSummary score={sc} />
+                  <ComponentTable score={sc} />
+                  <details className="group/rules border-t border-line">
+                    <summary className="flex list-none items-center justify-between gap-3 px-4 py-3 text-sm text-ink-2 transition-colors hover:text-ink sm:px-5">
+                      Every rule and its reading
+                      <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true" className="shrink-0 transition-transform group-open/rules:rotate-180">
+                        <path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </summary>
+                    <RuleBreakdown score={sc} />
+                  </details>
+                </Panel>
+                <Panel className="lg:col-span-5" title="Risk" lede="How much this stock moves, and the checks that can block any call." source="From the last year of adjusted daily prices; liquidity from the value traded; adverse news from the headlines read.">
+                  <RiskBlock score={sc} />
+                </Panel>
+                <Panel className="lg:col-span-12" title="Levels and returns" lede="Where the price sits among its supports, resistances and averages, and how it has done against the market.">
+                  <LevelsBlock score={sc} />
+                </Panel>
+              </div>
+            ) : (
+              <Panel title="Technicals">
+                <Empty>This stock has not been scored yet.</Empty>
+              </Panel>
+            ),
+          },
+          {
+            id: "fundamentals",
+            label: "Fundamentals",
+            content: (
+              <>
+                <Panel title="How the results are scored" lede="Company results, debt, cash flow and valuation, as the calls use them." source={fundSource ? fundamentalsSourceLine(fundSource) : undefined}>
+                  <p className="max-w-[78ch] px-4 pb-5 text-sm leading-6 text-ink-2 sm:px-5">{fundamentalsText(sc, fundPending)}</p>
+                </Panel>
+                <Panel className="owner-only" title="Company figures" lede="Growth, margins, returns, debt, cash flow, shareholding and valuation, with any warning signs first.">
+                  <StoredFundamentals symbol={symbol} />
+                </Panel>
+                <details id="stockscans" className="owner-only panel scroll-mt-20">
+                  <summary className="cursor-pointer px-4 py-3 text-sm text-ink-2 hover:text-ink sm:px-5">Read this company from StockScans now</summary>
+                  <div className="pt-1">
+                    <StockScansReader symbol={symbol} />
+                  </div>
+                  <p className="border-t border-line px-4 py-2.5 text-2xs text-ink-3 sm:px-5">
+                    Through your own StockScans login (
+                    <Link href="/settings#stockscans" className="link">
+                      Settings
+                    </Link>
+                    ), read when you press the button and not saved. Data can be restated or wrong at source.
+                  </p>
+                </details>
+              </>
+            ),
+          },
+          {
+            id: "actions",
+            label: "Corporate actions",
+            count: actions.length,
+            content: (
+              <Panel
+                title="Corporate actions"
+                lede="Dividends, bonus issues, splits, rights, demergers and buybacks by ex-date, newest first."
+                source={`NSE's bhavcopy feed, last five years at most; refreshed weekly. It lists an action once its ex-date is known to NSE's feed, so one just announced can be missing.`}
+              >
+                {actions.length ? <CorporateActions actions={actions} close={last?.close ?? null} asOf={asOf} /> : <Empty>No corporate action is stored for this stock.</Empty>}
+              </Panel>
+            ),
+          },
+          {
+            id: "news",
+            label: "News",
+            count: news?.length,
+            content: (
+              <Panel title="News" lede="Headlines of the last 90 days that name this company, newest first." source={<NewsSource through={newsThrough} />}>
+                {news?.length ? (
+                  <NewsList items={news} />
+                ) : (
+                  <Empty>{newsThrough ? "No headline read so far names this company." : "No headlines have been loaded yet: the next daily update brings them."}</Empty>
+                )}
+              </Panel>
+            ),
+          },
+          {
+            id: "history",
+            label: "History",
+            content: (
+              <>
+                <Panel
+                  title="Signal history"
+                  info={<Info k="call" />}
+                  aside={history?.length ? `${history.length} change${history.length === 1 ? "" : "s"}` : undefined}
+                  lede="Every change of call for this stock, newest first, with what changed."
+                  source="The signal log keeps every change of call, first calls included."
+                >
+                  {history?.length ? <HistoryTable rows={history} /> : <Empty>No calls logged for this stock yet.</Empty>}
+                </Panel>
+                {outcomes?.length ? (
+                  <Panel title="Paper record" info={<Info k="paperRecord" />} lede="What this stock's buy calls went on to do, followed on paper." source="With the backtest's fill rules and costs.">
+                    <OutcomesTable rows={outcomes} />
+                  </Panel>
+                ) : null}
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

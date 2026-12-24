@@ -166,6 +166,31 @@ describe.skipIf(!base)("web app smoke test", () => {
     }
   });
 
+  it("puts each stock's evidence behind tabs, and the economy and news on Today", async () => {
+    const stock = bodies.get("/stock/DEVIT03") ?? (await (await get("/stock/DEVIT03", cookie)).text());
+    for (const tab of ["calls", "technicals", "fundamentals", "actions", "news", "history"]) expect(stock).toContain(`id="tab-${tab}"`);
+    expect(stock).toContain("Dev data IT 4 wins a large order (made-up headline)");
+    expect(stock).toContain("Dividend - Rs 2 Per Share");
+    const today = bodies.get("/") ?? (await (await get("/", cookie)).text());
+    expect(today).toContain(">Economy</h2>");
+    expect(today).toContain("Brent crude");
+    expect(today).toContain("Dev data: the rupee ends little changed (made-up headline)");
+    // two sites report a default: blocked, and the page says why
+    const blocked = await (await get("/stock/DEVMET00", cookie)).text();
+    expect(blocked).toContain("reported a default on debt");
+    expect(blocked).toContain("Adverse reports");
+  });
+
+  it("answers the stored company figures to the owner only, uncached", async () => {
+    const path = "/api/company/fundamentals?symbol=DEVIT03";
+    expect((await get(path)).status).toBe(307);
+    const res = await get(path, cookie);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(await res.json()).toEqual({ ok: true, found: false });
+    expect((await get("/api/company/fundamentals?symbol=../etc", cookie)).status).toBe(400);
+  });
+
   it("opens a backtest from the list", async () => {
     const list = bodies.get("/backtests") ?? (await (await get("/backtests", cookie)).text());
     const id = /href="\/backtests\/(\d+)"/.exec(list)?.[1];
@@ -437,6 +462,7 @@ describe.skipIf(!base)("web app smoke test", () => {
         expect(location(res), path).toBe(to);
       }
       expect((await fetch(new URL("/api/stockscans/company", base), { method: "POST", redirect: "manual", headers: { cookie: member, origin } })).status).toBe(403);
+      expect((await get("/api/company/fundamentals?symbol=DEVIT03", member)).status).toBeGreaterThanOrEqual(401);
 
       // signing in later with the email and password
       const again = await post("/api/session", { email: email.toUpperCase(), password: "smoke member password", next: "/scanner" });

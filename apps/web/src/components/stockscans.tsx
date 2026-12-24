@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import type { Metric, MetricSection } from "@fd/quant";
+import type { FundamentalReport, Metric, MetricSection } from "@fd/quant";
 import { CautionIcon } from "@/components/icons";
 import { NA, formatCrore, formatDate, formatInr, formatIstTime, formatNumber, formatPct } from "@/lib/format";
 import { CONNECT_OUTCOMES, type ConnectStart, type CorporateEvents, type LatestResult, type StockScansAnswer, type StockScansRead } from "@/lib/stockscans";
@@ -161,7 +161,7 @@ function ReadView({ read, again }: { read: StockScansRead; again: ReactNode }) {
       ) : null}
       {read.result ? <ResultBlock r={read.result} /> : null}
       {read.events ? <EventsBlock e={read.events} /> : null}
-      {read.report ? <ReportBlock read={read} /> : null}
+      {read.report ? <ReportBlock report={read.report} price={read.price} from="StockScans'" /> : null}
     </div>
   );
 }
@@ -337,8 +337,8 @@ export function metricValue(m: Pick<Metric, "value" | "unit">, signed = false): 
 const FLAG_STYLE = { CRITICAL: "bg-down-soft text-down", WARNING: "bg-warn-soft text-warn", INFO: "border border-line-strong text-ink-2" } as const;
 const FLAG_LABEL = { CRITICAL: "Critical", WARNING: "Warning", INFO: "Note" } as const;
 
-function ReportBlock({ read }: { read: StockScansRead }) {
-  const r = read.report!;
+/** The portal's analysis of a company's statements: red flags, the figures by subject, and valuation. `from`: whose statements. */
+export function ReportBlock({ report: r, price, from }: { report: FundamentalReport; price: StockScansRead["price"]; from: string }) {
   const sections = SECTION_ORDER.filter((s) => r.sections[s]?.length);
   const basis = r.basis === "STANDALONE" ? "standalone" : "consolidated";
   return (
@@ -347,9 +347,9 @@ function ReportBlock({ read }: { read: StockScansRead }) {
         title="Fundamentals"
         note={
           <>
-            The portal&apos;s own analysis of StockScans&apos; {basis} statements
+            The portal&apos;s own analysis of {from} {basis} statements
             {r.latestFiscalYear ? ` (latest year ${r.latestFiscalYear}${r.latestQuarter ? `, latest quarter ${r.latestQuarter}` : ""})` : ""}
-            {read.price ? `, valued at NSE's close of ${formatInr(read.price.close)} on ${formatDate(read.price.date)}` : ""}. Calculated figures show their formula when
+            {price ? `, valued at NSE's close of ${formatInr(price.close)} on ${formatDate(price.date)}` : ""}. Calculated figures show their formula when
             you point at them.
           </>
         }
@@ -402,7 +402,7 @@ function ReportBlock({ read }: { read: StockScansRead }) {
           </div>
         ))}
       </div>
-      <Valuation read={read} />
+      <Valuation report={r} />
       {r.notAssessed.length ? (
         <details className="group/na mx-4 rounded-panel border border-line sm:mx-5">
           <summary className="cursor-pointer list-none px-3.5 py-2.5 text-xs text-ink-2">Not assessed ({r.notAssessed.length}), and why</summary>
@@ -420,8 +420,8 @@ function ReportBlock({ read }: { read: StockScansRead }) {
   );
 }
 
-function Valuation({ read }: { read: StockScansRead }) {
-  const { peBand: band, dcf } = read.report!;
+function Valuation({ report }: { report: FundamentalReport }) {
+  const { peBand: band, dcf } = report;
   if (!band && dcf.status !== "OK") return null;
   return (
     <div className="mx-4 space-y-2 rounded-panel border border-line px-3.5 py-3 text-sm sm:mx-5">

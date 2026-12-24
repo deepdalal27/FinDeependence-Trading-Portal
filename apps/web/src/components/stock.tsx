@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type { Horizon, StockScore, TradePlan } from "@fd/quant";
 import { COMPONENT_LABELS } from "@fd/quant";
-import type { LogRow, OutcomeRow, StockSignalRow } from "@/lib/server/queries";
-import { HORIZON_LABEL, HORIZON_SPAN, TONE_TEXT, formatCrore, formatDate, pct, price, score, toneOf, type Tone } from "@/lib/format";
+import type { CorporateActionRow, LogRow, NewsItem, OutcomeRow, RegimeNow, StockSignalRow } from "@/lib/server/queries";
+import { HORIZON_LABEL, HORIZON_SPAN, REGIME_LABEL, REGIME_TONE, TONE_TEXT, formatCrore, formatDate, formatIstTime, pct, price, score, toneOf, type Tone } from "@/lib/format";
 import type { TermKey } from "@/lib/glossary";
 import type { Verdict } from "@/lib/verdict";
 import { CautionIcon, NavIcon } from "./icons";
@@ -97,6 +97,69 @@ function SummaryStat({ label, value }: { label: string; value: string }) {
       <dt className="text-2xs text-ink-3">{label}</dt>
       <dd className="num text-sm text-ink">{value}</dd>
     </div>
+  );
+}
+
+/** One line of evidence per subject, each opening its tab: the whole stock at a glance. */
+export function StockFindings({
+  score: sc,
+  regime,
+  actions,
+  news,
+  newsThrough,
+  asOf,
+  hasResults,
+}: {
+  score: StockScore | null;
+  regime: RegimeNow | null;
+  actions: readonly CorporateActionRow[];
+  news: readonly NewsItem[];
+  newsThrough: string | null;
+  asOf: string;
+  hasResults: boolean;
+}) {
+  const word = (v: number | null) => (v == null ? "Not assessed" : v >= 60 ? "Supportive" : v <= 40 ? "Weak" : "Mixed");
+  const of100 = (v: number | null) => (v == null ? null : `${Math.round(v)} of 100`);
+  const upcoming = actions.filter((a) => a.exDate > asOf)[0];
+  const latest = upcoming ?? actions.at(-1);
+  const adverse = sc?.filters.find((f) => f.code === "ADVERSE_EVENTS");
+  const sector = sc?.components.regime.rules.find((r) => r.key === "sectorStrength");
+  const cells: Array<{ href: string; title: string; head: string; tone: Tone; note: ReactNode }> = [
+    {
+      href: "#technicals", title: "Technicals", head: word(sc?.summary.technical ?? null), tone: scoreTone(sc?.summary.technical) ?? "muted",
+      note: sc ? [of100(sc.summary.technical), sc.summary.momentum == null ? null : `momentum ${Math.round(sc.summary.momentum)}`].filter(Boolean).join(", ") || "needs more history" : "not scored yet",
+    },
+    {
+      href: "#fundamentals", title: "Fundamentals", head: word(sc?.summary.fundamental ?? null), tone: scoreTone(sc?.summary.fundamental) ?? "muted",
+      note: of100(sc?.summary.fundamental ?? null) ?? (hasResults ? "results stored, not enough to score" : "results not read yet"),
+    },
+    {
+      href: "#actions", title: "Corporate actions", head: latest ? (upcoming ? "Upcoming" : formatDate(latest.exDate)) : "None stored", tone: "muted",
+      note: latest ? `${upcoming ? `${formatDate(latest.exDate)}: ` : ""}${latest.purpose}` : "in the last five years",
+    },
+    {
+      href: "#news", title: "News", tone: adverse?.status === "FAIL" ? "down" : adverse?.caution ? "warn" : "muted",
+      head: adverse?.status === "FAIL" ? "Adverse reports" : adverse?.caution ? "One adverse report" : news.length ? `${news.length} headline${news.length === 1 ? "" : "s"}` : newsThrough ? "None found" : "Not loaded yet",
+      note: news[0] ? news[0].title : newsThrough ? `read up to ${formatIstTime(newsThrough, true)}` : "from the next daily update",
+    },
+    {
+      href: "/markets", title: "Market and sector", head: regime ? (REGIME_LABEL[regime.label] ?? regime.label) : "Not known", tone: regime ? (REGIME_TONE[regime.label] ?? "muted") : "muted",
+      note: sector?.points != null ? sector.detail.replace(/[A-Z]{4,}$/, (w) => w.toLowerCase()) : "sector not ranked",
+    },
+  ];
+  return (
+    <nav aria-label="What the evidence says" className="panel grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-3 lg:grid-cols-5">
+      {cells.map((c) => (
+        <a key={c.title} href={c.href} className="group min-w-0 bg-panel px-4 py-3 transition-colors last:col-span-2 hover:bg-raised/40 sm:last:col-span-2 lg:last:col-span-1">
+          <span className="block text-xs text-ink-3">{c.title}</span>
+          <span className={`mt-0.5 flex items-center gap-1.5 text-[15px] font-semibold ${c.tone === "muted" ? "text-ink" : TONE_TEXT[c.tone]}`}>
+            {c.tone === "muted" ? null : <ToneMark tone={c.tone} />}
+            <span className="truncate">{c.head}</span>
+          </span>
+          <span className="mt-0.5 line-clamp-2 text-2xs text-ink-3">{c.note}</span>
+        </a>
+      ))}
+    </nav>
   );
 }
 

@@ -487,6 +487,104 @@ export async function getStockBars(db: Db, symbol: string, sessions = 500): Prom
   return { bars: bars.reverse(), actions };
 }
 
+// ---------- macro readings and news (open data) ----------
+
+/** A table the next data load adds (or any read of these extras that fails) leaves its section empty, never the page. */
+const orNone = async <T>(read: Promise<T[]>): Promise<T[]> => read.catch(() => []);
+
+export interface MacroRow {
+  series: string;
+  date: string;
+  value: number;
+  source: string;
+  /** The reading in force about a month earlier, and its day. */
+  before: number | null;
+  beforeDate: string | null;
+  /** The first day of the current run of the same value (for a policy rate: since when it has been this). */
+  since: string | null;
+}
+
+/** The latest reading of each macro series, with the one a month before it. */
+export async function getMacro(db: Db): Promise<MacroRow[]> {
+  return orNone(rows<MacroRow>(db, sql`
+    select l.series, l.date::text as "date", l.value, l.source, b.value as "before", b.date::text as "beforeDate", s.date::text as "since"
+    from (select distinct on (series) series, date, value, source from macro_points order by series, date desc) l
+    left join lateral (select value, date from macro_points m where m.series = l.series and m.date <= l.date - interval '27 days' order by m.date desc limit 1) b on true
+    left join lateral (
+      select min(m.date) as date from macro_points m where m.series = l.series
+        and m.date > coalesce((select max(x.date) from macro_points x where x.series = l.series and x.value <> l.value), '1900-01-01')
+    ) s on true
+    order by l.series`));
+}
+
+export interface NewsItem {
+  id: number;
+  url: string;
+  outlet: string;
+  title: string;
+  publishedAt: string;
+  /** The seriously adverse event the headline reports about the company, if any (see packages/data/src/open/match.ts). */
+  adverse: string | null;
+  symbol: string | null;
+}
+
+/** The same agency story on several sites is shown once: the first to publish it. */
+function onceEach(items: NewsItem[], limit: number): NewsItem[] {
+  const seen = new Set<string>();
+  const out: NewsItem[] = [];
+  for (const i of items) {
+    const key = i.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 9).join(" ");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(i);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** The latest headlines about the economy and the market as a whole. */
+export async function getMacroNews(db: Db, limit = 7): Promise<NewsItem[]> {
+  return onceEach(await orNone(rows<NewsItem>(db, sql`
+    select id, url, outlet, title, ${utc("published_at")} as "publishedAt", null as "adverse", null as "symbol"
+    from news_items where macro and published_at >= now() - interval '7 days' order by published_at desc limit ${limit * 4}`)), limit);
+}
+
+/** The latest headline of each of the given stocks, newest first. */
+export async function getNewsFor(db: Db, symbols: readonly string[], limit = 7): Promise<NewsItem[]> {
+  if (!symbols.length) return [];
+  return onceEach(await orNone(rows<NewsItem>(db, sql`
+    select * from (
+      select distinct on (m.symbol) n.id, n.url, n.outlet, n.title, ${utc("n.published_at")} as "publishedAt", m.adverse, m.symbol
+      from news_mentions m join news_items n on n.id = m.news_id
+      where m.symbol in (${list(symbols)}) and n.published_at >= now() - interval '10 days'
+      order by m.symbol, n.published_at desc
+    ) x order by "publishedAt" desc`)), limit);
+}
+
+/** Headlines that name the stock, newest first. */
+export async function getStockNews(db: Db, symbol: string, limit = 25): Promise<NewsItem[]> {
+  return onceEach(await orNone(rows<NewsItem>(db, sql`
+    select n.id, n.url, n.outlet, n.title, ${utc("n.published_at")} as "publishedAt", m.adverse, m.symbol
+    from news_mentions m join news_items n on n.id = m.news_id
+    where m.symbol = ${symbol} and n.published_at >= now() - interval '90 days'
+    order by n.published_at desc limit ${limit * 3}`)), limit);
+}
+
+/** When headlines were last loaded, and up to when they reach (ISO UTC); null before the first load. */
+export async function getNewsStatus(db: Db): Promise<string | null> {
+  const [r] = await orNone(rows<{ through: string | null }>(db, sql`
+    select to_char(to_timestamp((stats->>'throughMs')::float8 / 1000) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "through"
+    from ingestion_runs where kind = 'news' and status in ('SUCCEEDED', 'PARTIAL') and stats ? 'throughMs' order by started_at desc limit 1`));
+  return r?.through ?? null;
+}
+
+/** A stock's stored company results as kept (compressed), with where they came from. The owner's API route only. */
+export async function getFundamentalsPayload(db: Db, symbol: string): Promise<{ payload: string; source: string; assembledAt: string } | null> {
+  const [r] = await rows<{ payload: string; source: string; assembledAt: string }>(db, sql`
+    select payload, source, ${utc("assembled_at")} as "assembledAt" from fundamental_bundles where symbol = ${symbol}`);
+  return r ?? null;
+}
+
 // ---------- backtests ----------
 
 export interface BacktestVerdictRow {

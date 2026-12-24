@@ -23,6 +23,8 @@
  *   pnpm ingest dalalos [--symbols A,B] [--max-companies N] [--force]
  *                                                 # company results from DalalOS (DALALOS_API_KEY) within the month's credits
  *                                                 # (DALALOS_MONTHLY_CREDITS, default 50: the free plan); also a step of `daily`
+ *   pnpm ingest macro                             # rupee, Brent, US yields, India's repo rate and inflation (open data, no key)
+ *   pnpm ingest news                              # headlines that name a listed company or are about the economy (GDELT)
  *   pnpm ingest stockscans-sync --sign-in         # ON THE OWNER'S COMPUTER, once: connect StockScans (click Allow in the browser)
  *   pnpm ingest stockscans-sync [--symbols A,B] [--max-companies N] [--force]
  *                                                 # ON THE OWNER'S COMPUTER: company results from StockScans into the portal's
@@ -37,7 +39,7 @@
  * message. Source steps stop starting once the time budget is reached; the steps from analytics on make no source
  * calls and always run. A step that fails does not stop the steps after it; the command exits with an error at the end.
  *
- * Sources: NSE's official MCP feeds only (nse-bhavcopy and cm-market). NSE's website terms forbid systematic or
+ * Prices: NSE's official MCP feeds only (nse-bhavcopy and cm-market). NSE's website terms forbid systematic or
  * automated data collection, so since 9 December 2026 nothing here downloads from nseindia.com, its archives or
  * niftyindices.com. The code that read those files (filings, index archive, classification) stays in the
  * repository, unused.
@@ -59,6 +61,7 @@ import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, t
 import { runDalalosFundamentals } from "./fundamentals-dalalos.js";
 import { runUpstoxFundamentals } from "./fundamentals-upstox.js";
 import { liveSessionToday, runLiveAlerts } from "./live-alerts.js";
+import { runMacro, runNews } from "./open-data.js";
 import { connectionFile, runStockScansSync, signInToStockScans } from "./stockscans-sync.js";
 
 const { positionals, values } = parseArgs({
@@ -194,6 +197,9 @@ async function main() {
           ["fundamentals (Upstox)", () => runUpstoxFundamentals(deps, { token: process.env.UPSTOX_ANALYTICS_TOKEN || null, maxMinutes: 25 }), true],
           // Company results from DalalOS, within the free plan's monthly credits; does nothing without the key.
           ["fundamentals (DalalOS)", () => runDalalosFundamentals(deps, { apiKey: process.env.DALALOS_API_KEY || null, monthlyCredits: positiveArg(process.env.DALALOS_MONTHLY_CREDITS) }), true],
+          // Open data (free to reuse with attribution): macro readings, and headlines before the analytics check them.
+          ["macro readings", () => runMacro(deps), true],
+          ["news headlines", () => runNews(deps), true],
           ["analytics", async () => {
             // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
             const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { full: values.full, skipUnchangedFor: process.env.GITHUB_SHA ?? null });
@@ -258,6 +264,12 @@ async function main() {
           file: connectionFile(), mcpUrl: process.env.STOCKSCANS_MCP_URL || undefined,
           maxMinutes: maxMinutes ?? 30, maxCompanies: positiveArg(values["max-companies"]), symbols: symbolsArg, force: values.force,
         }), null, 2));
+        break;
+      case "macro":
+        console.log(JSON.stringify(await runMacro(deps), null, 2));
+        break;
+      case "news":
+        console.log(JSON.stringify(await runNews(deps), null, 2));
         break;
       case "alerts":
         console.log(JSON.stringify(await runAlerts(deps), null, 2));

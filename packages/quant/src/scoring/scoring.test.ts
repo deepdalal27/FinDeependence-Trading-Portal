@@ -3,7 +3,7 @@ import type { PriceBar } from "../engine.js";
 import type { FundamentalReport } from "../fundamentals/report.js";
 import type { RegimeReport } from "../regime/market.js";
 import type { SectorStrength } from "../regime/sectors.js";
-import { DEFAULT_SCORING_CONFIG, fundamentalScores, scoreStocks, stockFeatures, type FundamentalScores, type StockFeatures } from "./score.js";
+import { adverseEventsFilter, DEFAULT_SCORING_CONFIG, fundamentalScores, scoreStocks, stockFeatures, type FundamentalScores, type StockFeatures } from "./score.js";
 
 function dates(n: number): string[] {
   const out: string[] = [];
@@ -143,6 +143,24 @@ describe("composite score", () => {
     expect(calm.filters.filter((f) => f.status === "FAIL")).toEqual([]);
     expect(calm.filters.find((f) => f.code === "ADVERSE_EVENTS")!.status).toBe("NOT_ASSESSED");
     expect(calm.risk.level).toBe("LOW");
+  });
+
+  it("adverse news: two outlets on the same event block, one is a caution, silence is not proof", () => {
+    const adverse = (tag: string, ...domains: string[]) => domains.map((d) => ({ tag, domain: d, outlet: d.toUpperCase(), title: "t", publishedAt: "2026-12-01T00:00:00Z" }));
+    const news = (own?: { headlines: number; adverse: ReturnType<typeof adverse> }) => ({
+      since: "2026-11-24", days: 10, covered: new Set(["AAA"]), bySymbol: new Map(own ? [["AAA", own]] : []),
+    });
+    expect(adverseEventsFilter("AAA", null).status).toBe("NOT_ASSESSED");
+    expect(adverseEventsFilter("BBB", news()).status).toBe("NOT_ASSESSED"); // a name not known is not a clean record
+    expect(adverseEventsFilter("AAA", news())).toMatchObject({ status: "PASS", detail: expect.stringContaining("no headline named the company") as string });
+    const one = adverseEventsFilter("AAA", news({ headlines: 3, adverse: adverse("RAID", "a.in", "a.in") }));
+    expect(one.status).toBe("PASS"); // the same site twice is one report
+    expect(one.caution).toContain("A.IN");
+    expect(adverseEventsFilter("AAA", news({ headlines: 2, adverse: [...adverse("RAID", "a.in"), ...adverse("DEFAULT", "b.in")] })).status).toBe("PASS");
+    const two = adverseEventsFilter("AAA", news({ headlines: 2, adverse: adverse("DEFAULT", "a.in", "b.in") }));
+    expect(two).toMatchObject({ status: "FAIL", detail: expect.stringContaining("A.IN, B.IN") as string });
+    const blocked = scoreStocks([feats("AAA", walk(45, 0.0005, 0.004, { value: 500 }))], { ...ctx, news: news({ headlines: 2, adverse: adverse("DEFAULT", "a.in", "b.in") }) })[0]!;
+    expect(blocked.horizons.SWING.status).toBe("BLOCKED");
   });
 
   it("fundamentals, when supplied, complete the investment horizon; a critical red flag blocks it", () => {

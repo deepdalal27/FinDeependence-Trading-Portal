@@ -233,10 +233,13 @@ export default function GuidePage() {
               Nifty 50 after costs. The <Link href="/backtests" className="link">Backtests</Link> page shows exactly where they stand.
             </li>
             <li>
-              <strong className="font-semibold text-ink">Its calls do not use company accounts yet.</strong> A stock page can read the latest result,
-              corporate actions and statements from StockScans through the owner&apos;s login when you ask (connect it in{" "}
-              <Link href="/settings#stockscans" className="link">Settings</Link>), but the calls do not use those figures yet, so there are no
-              6-to-24-month investment calls.
+              <strong className="font-semibold text-ink">It has read the accounts of only some companies.</strong> The free sources allow a limited
+              number a day, so more are added each evening. Where a company&apos;s results have been read, its calls use them; where they have not,
+              the Fundamentals tab says so and there is no 6-to-24-month investment call.
+            </li>
+            <li>
+              <strong className="font-semibold text-ink">Its news is headlines, not filings.</strong> They are matched to companies by name, so some are
+              missed and a few may be wrong. Open the article before relying on one.
             </li>
             <li>
               <strong className="font-semibold text-ink">It covers NSE only.</strong> SENSEX and BSE-only stocks are not shown.

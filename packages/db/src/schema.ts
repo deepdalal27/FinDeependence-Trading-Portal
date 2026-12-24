@@ -765,3 +765,48 @@ export const memberInvites = pgTable("member_invites", {
   revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "string" }),
   memberId: integer("member_id").references(() => members.id),
 });
+
+// ---------------------------------------------------------------- open data: macro readings and news headlines
+//
+// Both come from sources whose terms allow reuse with attribution (packages/data/src/open). The web app's role only
+// reads them (migration 0012).
+
+/** One reading of a macro series on a day: rupees per dollar, Brent, US yields, India's repo rate and inflation. */
+export const macroPoints = pgTable(
+  "macro_points",
+  {
+    series: text("series").notNull(),
+    date: date("date", { mode: "string" }).notNull(),
+    value: doublePrecision("value").notNull(),
+    ...provenance,
+  },
+  (t) => [primaryKey({ columns: [t.series, t.date] })],
+);
+
+/** A news headline with its link. Only articles that name a listed company or are about the economy are kept. */
+export const newsItems = pgTable(
+  "news_items",
+  {
+    id: serial("id").primaryKey(),
+    url: text("url").notNull().unique(),
+    domain: text("domain").notNull(),
+    outlet: text("outlet").notNull(),
+    title: text("title").notNull(),
+    publishedAt: timestamp("published_at", { withTimezone: true, mode: "string" }).notNull(),
+    /** About the economy, policy or the market as a whole. */
+    macro: boolean("macro").notNull().default(false),
+    ...provenance,
+  },
+  (t) => [index("news_items_published_idx").on(t.publishedAt)],
+);
+
+/** A listed company a headline names, and the seriously adverse event it reports about that company, if any. */
+export const newsMentions = pgTable(
+  "news_mentions",
+  {
+    newsId: integer("news_id").notNull().references(() => newsItems.id),
+    symbol: text("symbol").notNull(),
+    adverse: text("adverse"),
+  },
+  (t) => [primaryKey({ columns: [t.newsId, t.symbol] }), index("news_mentions_symbol_idx").on(t.symbol)],
+);

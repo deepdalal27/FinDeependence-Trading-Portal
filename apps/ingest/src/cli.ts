@@ -55,7 +55,7 @@ import { countRows, databaseSizeBytes, listActiveSymbolsByLiquidity, openDb, rea
 import { desc } from "drizzle-orm";
 import { readFileSync, writeFileSync } from "node:fs";
 import { runAlerts, runNotify, sendTelegram, TEST_MESSAGE, telegramFromEnv } from "./alerts.js";
-import { runAnalytics, summarizeSignals } from "./analytics.js";
+import { runAnalytics } from "./analytics.js";
 import { runBacktest } from "./backtest.js";
 import { runForward } from "./forward.js";
 import { DEFAULT_INDICES } from "./indices.js";
@@ -63,6 +63,7 @@ import { ingestBreadth, ingestIndices, ingestLiveSnapshot, ingestStockHistory, t
 import { runDalalosFundamentals } from "./fundamentals-dalalos.js";
 import { runUpstoxFundamentals } from "./fundamentals-upstox.js";
 import { liveSessionToday, runLiveAlerts } from "./live-alerts.js";
+import { publicIssues, summarizeAnalytics } from "./log-summary.js";
 import { runMacroStudy } from "./macro-study.js";
 import { runMacro, runNews } from "./open-data.js";
 import { connectionFile, runStockScansSync, signInToStockScans } from "./stockscans-sync.js";
@@ -95,6 +96,12 @@ const { positionals, values } = parseArgs({
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const log = (m: string) => console.log(`[${new Date().toISOString()}] ${m}`);
+
+/**
+ * This repository is public, and so are its GitHub Actions logs: there the output keeps to counts, dates and field
+ * names. No company's call, level, score or reported figure (docs/DATA_PIPELINE.md, "What the logs show").
+ */
+const PUBLIC_LOG = process.env.GITHUB_ACTIONS === "true";
 
 const yearsArg = (v: string | undefined, d: number) => Math.min(5, Math.max(1, Number(v) || d));
 const positiveArg = (v: string | undefined): number | undefined => {
@@ -182,7 +189,7 @@ async function main() {
       case "analytics": {
         const { result, ...stats } = await runAnalytics(deps, { full: values.full });
         console.log(stats);
-        console.log(JSON.stringify(summarize(result), null, 2));
+        console.log(JSON.stringify(summarizeAnalytics(result, PUBLIC_LOG), null, 2));
         break;
       }
       case "daily": {
@@ -208,7 +215,7 @@ async function main() {
             // On GitHub Actions a repeat with the same commit and unchanged data is skipped (network transfer).
             const { result, ...stats } = await runAnalytics({ ...deps, budget: undefined }, { full: values.full, skipUnchangedFor: process.env.GITHUB_SHA ?? null });
             analyticsSkipped = !!stats.skipped;
-            return stats.skipped ? stats : { ...stats, summary: summarize(result) };
+            return stats.skipped ? stats : { ...stats, summary: summarizeAnalytics(result, PUBLIC_LOG) };
           }, false],
           ["forward (paper) record", async () => {
             // Same commit and unchanged data (analytics skipped): the outcomes cannot have changed either.
@@ -297,7 +304,7 @@ async function main() {
           .from(schema.ingestionRuns)
           .orderBy(desc(schema.ingestionRuns.startedAt))
           .limit(20);
-        console.log(JSON.stringify({ database: handle.kind, sizeMb: await sizeMb(), rows: await countRows(handle.db), recentRuns: runs, issues: await summarizeIssues(handle.db) }, null, 2));
+        console.log(JSON.stringify({ database: handle.kind, sizeMb: await sizeMb(), rows: await countRows(handle.db), recentRuns: runs, issues: publicIssues(await summarizeIssues(handle.db), PUBLIC_LOG) }, null, 2));
         break;
       }
       default:
@@ -342,47 +349,6 @@ function briefForward(s: Awaited<ReturnType<typeof runForward>>["summaries"][num
     closed: { trades: c.trades, winRate: pct(c.winRate), expectancyPct: pct(c.expectancyPct), expectancyLowPct: pct(c.expectancyLowPct), expectancyHighPct: pct(c.expectancyHighPct) },
     excessVsNifty: { trades: s.excessVsBenchmark.trades, meanPct: pct(s.excessVsBenchmark.meanPct) },
   };
-}
-
-/** The headline numbers of an analytics run, for logs. */
-function summarize(r: Awaited<ReturnType<typeof runAnalytics>>["result"]) {
-  const g = r.regime;
-  const top = (rep: typeof r.sectorIndices) => rep?.sectors.filter((s) => s.rank != null).slice(0, 5).map((s) => `${s.name} (${s.score?.toFixed(0)}, ${s.quadrant ?? "n/a"})`) ?? [];
-  return {
-    latest: r.latest,
-    regime: g && {
-      label: g.label, score: g.score, trend: g.trend.score, breadth: g.breadth.score, since: g.since, sessions: g.sessionsInRegime,
-      volatility: g.volatility.state, vix: g.volatility.vix, leadership: g.leadership.state, notes: g.notes,
-    },
-    leadingSectorIndices: top(r.sectorIndices),
-    leadingThemes: top(r.thematicIndices),
-    leadingSectorComposites: top(r.sectorComposites),
-    scores: r.scoreSummary,
-    fundamentals: r.fundamentals,
-    highestSwing: highest(r.scores, "SWING"),
-    highestPositional: highest(r.scores, "POSITIONAL"),
-    // Signals: decision support from rule-based scores, not investment advice.
-    signals: summarizeSignals(r.signals, r.signalChanges),
-    swingBuys: buys(r.signals, "SWING"),
-    positionalBuys: buys(r.signals, "POSITIONAL"),
-    signalChanges: r.signalChanges.slice(0, 15).map((c) => `${c.symbol} ${c.horizon.toLowerCase()}: ${c.change}`),
-  };
-}
-
-function buys(sigs: Awaited<ReturnType<typeof runAnalytics>>["result"]["signals"], h: "SWING" | "POSITIONAL", n = 10) {
-  return sigs
-    .filter((s) => s.horizon === h && (s.recommendation === "BUY" || s.recommendation === "STRONG_BUY") && s.plan)
-    .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0) || (b.composite ?? 0) - (a.composite ?? 0))
-    .slice(0, n)
-    .map((s) => `${s.symbol} ${s.recommendation} (confidence ${s.confidence}, ${s.plan!.entryType.toLowerCase()} ${s.plan!.entryLow.toFixed(2)}–${s.plan!.entryHigh.toFixed(2)}, stop ${s.plan!.stop.toFixed(2)}, ${s.plan!.rewardRisk1.toFixed(1)}R)`);
-}
-
-function highest(scores: Awaited<ReturnType<typeof runAnalytics>>["result"]["scores"], h: "SWING" | "POSITIONAL" | "INVESTMENT", n = 10) {
-  return scores
-    .filter((s) => s.horizons[h].status === "SCORED")
-    .sort((a, b) => b.horizons[h].composite! - a.horizons[h].composite!)
-    .slice(0, n)
-    .map((s) => `${s.symbol} ${s.horizons[h].composite!.toFixed(0)} (${s.sector ?? "no sector"}, risk ${s.risk.level ?? "n/a"})`);
 }
 
 main().catch((err) => {

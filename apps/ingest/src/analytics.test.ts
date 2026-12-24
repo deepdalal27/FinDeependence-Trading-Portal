@@ -9,6 +9,7 @@ import type { StockScore } from "@fd/quant";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ALL_STOCKS_COMPOSITE, RECOMPUTE_SESSIONS, runAnalytics, SCORE_BARS, SECTOR_HISTORY_SESSIONS } from "./analytics.js";
+import { publicIssues, summarizeAnalytics } from "./log-summary.js";
 import { runBacktest } from "./backtest.js";
 import { ingestClassification } from "./jobs.js";
 
@@ -224,6 +225,15 @@ describe("analytics job (real database, stored bars only)", () => {
     expect(logged).toHaveLength(sigs.filter((x) => x.recommendation !== "INSUFFICIENT_DATA").length);
     expect(res).toMatchObject({ signalChanges: logged.length });
     expect(logged.find((l) => l.symbol === "MET0" && l.horizon === "SWING")!.change).toMatch(/^First call: Avoid/);
+
+    // The public Actions log: the same counts, but no company.
+    const company = /\b(IT|MET)\d+\b/;
+    expect(JSON.stringify(summarizeAnalytics(res.result, false))).toMatch(company);
+    const shown = summarizeAnalytics(res.result, true);
+    expect(JSON.stringify(shown)).not.toMatch(company);
+    expect(shown).toMatchObject({ latest, signals: { changes: logged.length } });
+    expect(publicIssues([{ entity: "FUNDAMENTAL", code: "X", example: "IT7: 5 crore" }, { entity: "INDEX_BAR", code: "Y", example: "India VIX: no bars" }], true))
+      .toEqual([{ entity: "FUNDAMENTAL", code: "X" }, { entity: "INDEX_BAR", code: "Y", example: "India VIX: no bars" }]);
   });
 
   it("later runs recompute only the recent sessions, and agree with the first run", async () => {

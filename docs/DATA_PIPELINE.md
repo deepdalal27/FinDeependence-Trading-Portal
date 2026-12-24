@@ -16,6 +16,12 @@ on its free plan ([DalalOS](#dalalos-fundamentals-free-plan)), and optionally fr
 API ([Upstox](#upstox-fundamentals-optional)). The sections below on NSE's files
 describe how those steps worked.
 
+## What the logs show
+
+This repository is public, and so are its GitHub Actions logs. On Actions the load prints counts, dates, field names
+and the market as a whole (`apps/ingest/src/log-summary.ts`): no company's call, entry, stop or score, no change of
+recommendation, and no figure a company reported. `pnpm ingest analytics` on the owner's computer prints the lists.
+
 ## StockScans sync on the owner's computer
 
 StockScans lets "an MCP app on your computer" connect with the person's own login and refuses the hosted portal,
